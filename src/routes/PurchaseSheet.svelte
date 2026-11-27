@@ -22,17 +22,23 @@
    * sold, listed or not, with its PDF: view, share, save, replace. Tick
    * some to put them on a listing, mark them sold in a sale, or sold
    * outside viagogo. A counted lot can get its PDF (Upload PDF); a frozen
-   * one (from before tickets) only shows, and can be deleted. */
+   * one (from before tickets) only shows, and can be deleted.
+   *
+   * Spent (L) is what the bank charged for the lot, in lek: auto at the
+   * rate of the day it was bought until you type the real charge (in the
+   * form, or straight on the lot's Spent line, frozen lots too). A sale
+   * outside viagogo keeps what it brought in lek the same way (Received). */
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
+  import SpentField from '../ui/SpentField.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { savePurchase, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket } from '../lib/actions.js';
+  import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket } from '../lib/actions.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
-  import { buysOf } from '../lib/model.js';
+  import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
   import { assignedOf, placedOf } from '../lib/lots.js';
   import { money, lek, plural, fromToday } from '../lib/fmt.js';
   import { href } from '../lib/router.svelte.js';
@@ -71,7 +77,8 @@
   /* a saved lot opens read-only; Edit shows the form */
   let editing = $state(!id);
   const fromP = x => ({ accountId: x.accountId, qty: x.qty, sectorId: x.sectorId || '', section: x.section || '', requestId: x.requestId || '', price: x.price ?? '',
-    currency: x.currency, boughtOn: x.boughtOn, orderRef: x.orderRef, notes: x.notes, assigned: assignedOf(x) });
+    currency: x.currency, boughtOn: x.boughtOn, orderRef: x.orderRef, notes: x.notes, assigned: assignedOf(x),
+    spentAll: x.spentAuto === false ? x.spentAll : null, spentAuto: x.spentAuto !== false });
   function startEdit() { f = fromP(p); priceAuto = false; allSales = false; editing = true; }
   $effect(() => {
     if (f || !v || !gkey || (!ev && !g)) return;
@@ -86,7 +93,8 @@
       price: r && r.buy ? r.buy.amount : '',
       currency: (r && r.buy && r.buy.currency) || (ev ? ev.priceCurrency : 'ALL'),
       boughtOn: new Date().toISOString().slice(0, 10), orderRef: '', notes: '',
-      assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] }
+      assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] },
+      spentAll: null, spentAuto: true
     };
     /* from a listing or a sale with no lot: its tickets, its section, its buy price */
     const from = listing0 || sale0;
@@ -139,6 +147,23 @@
   const code = $derived(f ? (ev && f.sectorId ? (ev.sectors.find(s => s.id === f.sectorId) || {}).code || '' : f.section) : '');
   const same = x => !!code && SK.viagogo.sectionKey && SK.viagogo.sectionKey(x.code || x.section || '') === SK.viagogo.sectionKey(code);
   const lotOf = $derived(g && p ? g.lots.find(x => x.id === p.id) || null : null);
+
+  /* ---- Spent (L): what the bank charged ---- */
+  const lotTickets = $derived(lotOf && lotOf.kind === 'tickets' ? lotOf.tickets.map(e => e.ticket) : []);
+  /* the lot's price in its own currency, all tickets: for the rate shown */
+  const foreignOf = (price, qty) => (lotTickets.length ? lotTickets.reduce((n, t) => n + (Number(t.price) > 0 ? Number(t.price) : Number(price) || 0), 0) : (Number(price) || 0) * (Number(qty) || 0));
+  /* while auto: the lot at the rate of the day it was bought, as the save works it out */
+  const formAutoL = $derived(f ? autoSpentOf(store.mirror, { price: f.price, currency: f.currency, qty: f.qty, boughtOn: f.boughtOn }, lotTickets) : null);
+  const viewAutoL = $derived(p ? autoSpentOf(store.mirror, p, lotTickets) : null);
+  /* straight on the lot's Spent line (a frozen lot's too) */
+  let spending = $state(false);
+  let sp = $state(null);
+  function startSpent() { sp = { total: p.spentAuto === false ? p.spentAll : null, auto: p.spentAuto !== false }; spending = true; }
+  async function saveSpent() {
+    const ok = await run(() => saveLotSpent(p.id, { spentAll: sp.total, spentAuto: sp.auto }), sp.auto ? 'Spent back to the rate' : 'Spent saved, as charged');
+    if (ok !== undefined) spending = false;
+  }
+  const spentTag = x => (x.spentL !== null ? (x.spentAuto ? 'auto' : 'as charged') : x.estimate ? 'estimate' : '');
   /* this event's listings: active ones, ones with sales, ones this lot is on; your section first */
   const lst = $derived(!g || !f ? [] : g.listings
     .filter(l => ['active', 'pending'].includes(l.statusKind) || f.assigned.listings[l.id] || g.sales.some(s => s.listingId === l.id))
@@ -230,9 +255,13 @@
     .map(e => ({ e, near: same(e.sale) })).sort((a, b) => Number(b.near) - Number(a.near)));
   function startSell() {
     placing = false;
-    sell = { qty: Math.max(1, Math.min(sellMax, freeRoom || (lotOf ? lotOf.listed : 0) || 1)), price: '', currency: p.currency, where: '', seats: '', on: today() };
+    sell = { qty: Math.max(1, Math.min(sellMax, freeRoom || (lotOf ? lotOf.listed : 0) || 1)), price: '', currency: p.currency, where: '', seats: '', on: today(), lek: null };
     selling = true;
   }
+  /* Received (L): what the sale brought in lek, all its tickets: typed, else
+   * its price at the rate of the day it sold */
+  const sellAutoL = $derived(sell ? lekOn(store.mirror, Number(sell.price) * Number(sell.qty), sell.currency, sell.on) : null);
+  const sellLek = () => (Number(sell.lek) > 0 ? { lek: Number(sell.lek), lekAuto: false } : { lek: sellAutoL, lekAuto: true });
   async function saveSell() {
     const q = Number(sell.qty) || 0;
     if (q < 1 || q > sellMax) return;
@@ -241,8 +270,8 @@
       /* the ticked tickets (else the first not sold); the ones listed say so */
       const took = sellable.slice(0, q);
       const oid = 'o' + Date.now().toString(36);
-      a.other.push({ id: oid, qty: took.length, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where,
-        seats: sell.seats || took.map(e => e.ticket.seat).filter(Boolean).join(', '), tickets: took.map(e => e.ticket.id) });
+      a.other.push(Object.assign({ id: oid, qty: took.length, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where,
+        seats: sell.seats || took.map(e => e.ticket.seat).filter(Boolean).join(', '), tickets: took.map(e => e.ticket.id) }, sellLek()));
       const listed = took.filter(e => e.listings.length).length;
       if (await persist(a, `${plural(took.length, 'ticket')} sold${listed ? ': take them off their listing too' : ''}`)) { selling = false; chosen = new Set(); flashRow('o:' + oid); }
       return;
@@ -259,7 +288,7 @@
       off.push(`${d} off #${String(o.listing.id).slice(-5)}`);
     }
     const oid = 'o' + Date.now().toString(36);
-    a.other.push({ id: oid, qty: q, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where, seats: sell.seats });
+    a.other.push(Object.assign({ id: oid, qty: q, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where, seats: sell.seats }, sellLek()));
     if (await persist(a, `${plural(q, 'ticket')} sold${off.length ? ` · ${off.join(', ')}: take them off viagogo too` : ''}`)) { selling = false; flashRow('o:' + oid); }
   }
   async function takeSale(e) {
@@ -351,7 +380,10 @@
     if (ok !== undefined) panel = '';
   }
   async function dropTicket(t) {
-    if (!confirm(`Delete ${seatLine(t)} and its PDF? The lot holds one ticket fewer.`)) return;
+    const spentNote = p.spentAuto === false && Number(p.spentAll) > 0
+      ? ` Its Spent stays ${lek(p.spentAll)}, as charged: change it on the lot if the charge changed.`
+      : ' Its Spent drops by this ticket\'s share.';
+    if (!confirm(`Delete ${seatLine(t)} and its PDF? The lot holds one ticket fewer.${spentNote}`)) return;
     const ok = await run(() => deleteTicket(t.id).then(() => true), 'Ticket deleted');
     if (ok !== undefined) panel = '';
   }
@@ -470,7 +502,7 @@
     </div>
 
     {#if frozen}
-      <p class="note">This lot is from before tickets were kept one by one. It stays as it is, counted; you can only delete it.</p>
+      <p class="note">This lot is from before tickets were kept one by one. It stays as it is, counted: you can only correct its Spent (what the bank charged) or delete it.</p>
     {/if}
 
     {#if x.unsold && !selling && !frozen}
@@ -504,7 +536,11 @@
           <label class="field"><span>Where</span><input class="input" bind:value={sell.where} autocomplete="off" placeholder="cash, a friend, a site" /></label>
           <label class="field"><span>Seats</span><input class="input" bind:value={sell.seats} autocomplete="off" placeholder={x.seats || 'e.g. 10-15'} /></label>
           <label class="field"><span>Sold on</span><input class="input" type="date" bind:value={sell.on} /></label>
+          <label class="field"><span>Received (L){Number(sell.lek) > 0 ? '' : sellAutoL !== null ? ' · auto' : ''}</span>
+            <input class="input num auto" type="number" inputmode="decimal" min="0" step="any" bind:value={sell.lek}
+              placeholder={sellAutoL !== null ? String(Math.round(sellAutoL)) : 'all its tickets'} /></label>
         </div>
+        {#if sell.currency !== 'ALL'}<p class="tiny muted pad">Received: the lek it brought, all its tickets. Left as it is, it is the price at the rate of the day it sold; type what you really got.</p>{/if}
         <div class="sellbtns">
           <button class="btn" onclick={() => (selling = false)}>Cancel</button>
           <button class="btn primary grow1" onclick={saveSell} disabled={busy || sell.qty > sellMax}>{busy ? 'Saving…' : `Sold ${plural(sell.qty, 'ticket')}`}</button>
@@ -520,6 +556,20 @@
       {:else if ev}<div class="line"><span>Request</span><b class="muted">none</b></div>{/if}
       <div class="line"><span>Account</span><b class="ell">{email}</b></div>
       <div class="line"><span>Paid</span><b class="num">{Number(p.price) > 0 ? `${money(p.price, p.currency)} each` : x.each !== null ? `${lek(x.each)} each (price list)` : 'no price'}</b></div>
+      {#if spending && sp}
+        <div class="spentedit" use:reveal={'center'}>
+          <SpentField bind:total={sp.total} bind:auto={sp.auto} autoL={viewAutoL} qty={x.qty} foreign={foreignOf(p.price, x.qty)} currency={p.currency} day={p.boughtOn} />
+          <div class="sellbtns">
+            <button class="btn" onclick={() => (spending = false)} disabled={busy}>Cancel</button>
+            <button class="btn primary grow1" onclick={saveSpent} disabled={busy}>{busy ? 'Saving…' : 'Save Spent'}</button>
+          </div>
+        </div>
+      {:else}
+        <button class="line link" onclick={startSpent} disabled={busy || selling || placing} aria-label="Spent: what the bank charged, in lek">
+          <span>Spent</span>
+          <b class="num">{x.costL !== null ? lek(x.costL) : '—'}{#if spentTag(x)}<small class="tag" class:charged={x.spentL !== null && !x.spentAuto}>{spentTag(x)}</small>{/if}<Icon name="edit" size={14} /></b>
+        </button>
+      {/if}
       <div class="line"><span>Bought</span><b>{shortDate(p.boughtOn) || '—'}{p.orderRef ? ` · ${p.orderRef}` : ''}</b></div>
       {#if p.notes}<div class="line"><span>Notes</span><b class="wrap">{p.notes}</b></div>{/if}
     </div>
@@ -678,7 +728,7 @@
         {#each x.other as o (o.id)}
           <div class="line" use:reveal={fresh === 'o:' + o.id}>
             <span class="grow"><b>{plural(o.qty, 'ticket')}{o.where ? ` · ${o.where}` : ''}</b>
-              <small>{o.on ? shortDate(o.on) + ' · ' : ''}{Number(o.price) > 0 ? `${money(o.price, o.currency)} each` : 'no price'}{o.seats ? ` · seats ${o.seats}` : ''}</small></span>
+              <small>{o.on ? shortDate(o.on) + ' · ' : ''}{Number(o.price) > 0 ? `${money(o.price, o.currency)} each` : 'no price'}{Number(o.lek) > 0 && o.currency !== 'ALL' ? ` · ${lek(o.lek)}${o.lekAuto ? ' at the day\'s rate' : ' received'}` : ''}{o.seats ? ` · seats ${o.seats}` : ''}</small></span>
             {#if !frozen}<button class="x" onclick={() => dropSale(o)} disabled={busy} aria-label="Remove this sale"><Icon name="trash" size={16} /></button>{/if}
           </div>
         {/each}
@@ -725,6 +775,7 @@
         <select class="input" bind:value={f.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
     </div>
     {#if autoPrice && priceAuto && f.price !== ''}<p class="tiny muted src">{SOURCE[autoPrice.source]}{autoPrice.range ? ` (${money(autoPrice.range[0], autoPrice.currency)} – ${money(autoPrice.range[1], autoPrice.currency)})` : ''}</p>{/if}
+    <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} autoL={formAutoL} qty={f.qty} foreign={foreignOf(f.price, f.qty)} currency={f.currency} day={f.boughtOn} />
     <h3 class="section-title">Account</h3>
     <div class="accounts" role="radiogroup" aria-label="Account">
       {#each rows as r (r.account.id)}
@@ -856,4 +907,9 @@
   .upl small { font-size: 12.5px; color: var(--muted); }
   .seatnote { flex: none; font-size: 13px; color: var(--muted); }
   .grow1 { flex: 1; }
+  .spentedit { padding: 10px 0 12px; border-top: 1px solid var(--line); }
+  .tag { font-size: 11.5px; font-weight: 650; color: var(--muted); background: var(--panel); padding: 1px 7px; border-radius: 99px; }
+  .tag.charged { color: var(--ok); background: var(--okbg); }
+  .link:disabled { opacity: 1; cursor: default; }
+  .input.auto::placeholder { color: var(--ink); opacity: .7; }
 </style>

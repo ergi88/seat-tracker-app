@@ -211,11 +211,13 @@
   const sellCurrency = $derived((l && l.currency) || 'USD');
   /* this listing's own share when it has one, else what your listings say viagogo pays */
   const keep = $derived((mon && mon.ratio) || P.keepRatio(v ? v.listings : []) || 1);
-  const costL = $derived(buy ? buy.amount * (P.rateOf(rates, buy.currency) || NaN) : NaN);
+  /* tickets from lots cost what their lots did in lek (their Spent), whatever today's rate */
+  const cost = $derived(buy ? (Number(buy.lek) > 0 ? { amount: Number(buy.lek), currency: P.BASE } : buy) : null);
+  const costL = $derived(cost ? cost.amount * (P.rateOf(rates, cost.currency) || NaN) : NaN);
   let ask = $state(null);
   const askShown = $derived(ask ?? (l && l.price ? String(l.price) : ''));
-  const q = $derived(buy ? P.quote({ buy: buy.amount, buyCurrency: buy.currency, sell: askShown, sellCurrency, tickets: count || 1, keep }, rates) : null);
-  const breakEven = $derived(buy ? P.breakEvenAsk({ buy: buy.amount, buyCurrency: buy.currency, sellCurrency, keep }, rates) : null);
+  const q = $derived(cost ? P.quote({ buy: cost.amount, buyCurrency: cost.currency, sell: askShown, sellCurrency, tickets: count || 1, keep }, rates) : null);
+  const breakEven = $derived(cost ? P.breakEvenAsk({ buy: cost.amount, buyCurrency: cost.currency, sellCurrency, keep }, rates) : null);
   const targets = $derived(breakEven > 0 ? P.WIN_TARGETS.map(w => ({ w, price: P.askFor(breakEven, w), profit: costL * (w - 1) })) : []);
 </script>
 
@@ -493,7 +495,7 @@
         <div class="tot">
           <span>Spent</span>
           <b class="num">{Number.isFinite(costL) && count ? lek(costL * count) : '—'}</b>
-          <small class="num">{buy && count ? `${count} × ${money(buy.amount, buy.currency)}` : 'no buy price'}</small>
+          <small class="num">{buy && count ? `${count} × ${money(buy.amount, buy.currency)}${buy.currency !== P.BASE && Number(buy.lek) > 0 ? ' (lots\' Spent)' : ''}` : 'no buy price'}</small>
         </div>
         <div class="tot">
           <span>You'll get</span>

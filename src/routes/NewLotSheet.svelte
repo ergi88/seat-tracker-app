@@ -11,15 +11,20 @@
    * With purchaseId it uploads the PDF into a counted lot instead: each page
    * comes ticked with where the lot said its tickets went (sold, sold
    * elsewhere, listed), in page order, to confirm; the lot then holds one
-   * ticket a page and its counts go. */
+   * ticket a page and its counts go.
+   *
+   * Spent (L): what the bank charged for the lot, in lek, auto at the rate
+   * of the day it was bought until you type it (a lot getting its PDF keeps
+   * the Spent it has). */
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
+  import SpentField from '../ui/SpentField.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { createTicketLot, uploadIntoLot, saveAccount } from '../lib/actions.js';
-  import { buysOf } from '../lib/model.js';
+  import { buysOf, autoSpentOf } from '../lib/model.js';
   import { pageTexts, splitPages, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
   import { preTicksOf, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
@@ -64,6 +69,10 @@
 
   const kept = $derived(pages.filter(x => x.keep));
   const mismatch = $derived(!!f && kept.length !== want);
+  /* Spent while auto: the kept pages' prices at the rate of the day it was bought */
+  const keptPrices = $derived(f ? kept.map(x => ({ price: x.price, currency: f.currency })) : []);
+  const autoL = $derived(f && !into ? autoSpentOf(store.mirror, { price: null, currency: f.currency, qty: kept.length, boughtOn: f.boughtOn }, keptPrices) : null);
+  const foreign = $derived(kept.reduce((n, x) => n + (Number(x.price) || 0), 0));
   /* an event more than 7 days gone: its PDFs would go at the next sync (lib/tickets.js) */
   const longPast = $derived.by(() => {
     const at = kept.map(x => Date.parse(x.eventAt)).find(Number.isFinite) ?? (ev && ev.time) ?? (g && g.time) ?? null;
@@ -114,7 +123,8 @@
     f = {
       gkey: hit ? hit.key : '', sectorId: sec ? sec.id : '', section: hit ? '' : sectionGuess(x.sectorText), requestId: '',
       accountId: '', boughtOn: x.boughtOn || today(), orderRef: orderRefFromName(fileName), notes: '',
-      currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec
+      currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec,
+      spentAll: null, spentAuto: true
     };
     want = kept.length;
     pickAccount();
@@ -200,7 +210,8 @@
       } else {
         const p = await createTicketLot({
           eventKey: ev ? ev.key : null, vgEventId: vgId, eventTitle: evName, accountId: f.accountId, sectorId: f.sectorId,
-          section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, orderRef: f.orderRef, notes: f.notes, currency: f.currency
+          section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, orderRef: f.orderRef, notes: f.notes, currency: f.currency,
+          spentAll: f.spentAll, spentAuto: f.spentAuto
         }, list);
         store.toast(`Lot saved: ${plural(list.length, 'ticket')}, each with its PDF`);
         router.sheet = { kind: 'purchase', id: p.id };
@@ -292,6 +303,10 @@
         <label class="line"><span>Currency</span>
           <select class="input mini" bind:value={f.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
       </div>
+      {#if !into && kept.length}
+        <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} {autoL} qty={kept.length} {foreign} currency={f.currency} day={f.boughtOn} />
+        {#if kept.length > 1}<p class="tiny muted pad spentnote">A total you type is shared over the tickets by their price.</p>{/if}
+      {/if}
       {#if mismatch}
         <div class="warn">
           The PDF has {plural(kept.length, 'ticket')}{into ? ', the lot' : ', you bought'} {want}. A lot of tickets holds one per page.
@@ -376,4 +391,5 @@
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .grid .wide { grid-column: span 2; }
   .close { flex: none; margin-left: auto; }
+  .spentnote { margin: -6px 4px 12px; }
 </style>

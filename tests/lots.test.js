@@ -162,12 +162,12 @@ test('coverage: which lots fill a listing and a sale, and what their tickets cos
   assert.deepEqual(c.lots.map(x => [x.lot.id, x.qty, x.sold, x.listed]), [[a.id, 3, 3, 0], [b.id, 2, 0, 2]]);
   assert.deepEqual([c.sold, c.listed], [0, 1], 'one listed ticket has no lot');
   assert.deepEqual(inv.saleLots.S1.map(x => [x.lot.id, x.qty]), [[a.id, 3]]);
-  assert.deepEqual(buyOfLots(inv.saleLots.S1), { amount: 3000, currency: 'ALL', qty: 3, unpriced: 0 });
+  assert.deepEqual(buyOfLots(inv.saleLots.S1), { amount: 3000, currency: 'ALL', qty: 3, unpriced: 0, lek: 3000 });
   /* weighted over the tickets, unpriced lots left out */
   const mixed = buyOfLots([{ lot: { priceFrom: 'paid', p: { price: 3000, currency: 'ALL' }, each: 3000 }, qty: 1 },
     { lot: { priceFrom: 'paid', p: { price: 4000, currency: 'ALL' }, each: 4000 }, qty: 3 },
     { lot: { priceFrom: 'list', p: { price: 0 }, each: 2000 }, qty: 5 }]);
-  assert.deepEqual(mixed, { amount: 3750, currency: 'ALL', qty: 4, unpriced: 5 });
+  assert.deepEqual(mixed, { amount: 3750, currency: 'ALL', qty: 4, unpriced: 5, lek: 3750 });
   assert.equal(buyOfLots([]), null);
 });
 
@@ -297,9 +297,55 @@ test('what tickets cost: each its own price, else the lot\'s; another currency i
   const x = inv.groups[0].lots[0];
   assert.deepEqual(x.tickets.map(e => e.eachL), [2575, 2000, 3000]);
   assert.equal(x.costL, 2575 + 2000 + 3000);
-  assert.deepEqual(buyOfLots([{ lot: x, qty: 2, tickets: x.tickets.slice(0, 2) }]), { amount: (2575 + 2000) / 2, currency: 'ALL', qty: 2, unpriced: 0 });
+  assert.deepEqual(buyOfLots([{ lot: x, qty: 2, tickets: x.tickets.slice(0, 2) }]), { amount: (2575 + 2000) / 2, currency: 'ALL', qty: 2, unpriced: 0, lek: (2575 + 2000) / 2 });
   const all = buyOfLots([{ lot: x, qty: 3, tickets: x.tickets }]);
   assert.deepEqual([all.currency, all.amount], ['ALL', Math.round((2575 + 2000 + 3000) / 3)]);
+});
+
+/* ---------------- Spent: what the bank charged, kept in lek ---------------- */
+const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≉ ${b}`);
+
+test('a lot\'s Spent is what it cost, whatever the rate; with none, the rate of the day it was bought', () => {
+  const kept = lot(3, 70, {}, { currency: 'USD', spentAll: 19500, spentAuto: false });
+  const est = lot(2, 70, {}, { currency: 'USD', spentAll: null });
+  const inv = run({ purchases: [kept, est] });
+  const [x, y] = inv.groups[0].lots.slice().sort((p, q) => p.p.createdAt - q.p.createdAt);
+  assert.deepEqual([x.costL, x.each, x.spentL, x.spentAuto, x.estimate], [19500, 6500, 19500, false, false], '3 × $70 cost 19,500 L: kept');
+  assert.deepEqual([y.costL, y.spentL, y.estimate], [14000, null, true], 'no Spent yet: $70 × 100 at the day\'s rate, an estimate');
+  assert.equal(inv.groups[0].total.spentL, 19500 + 14000);
+  assert.equal(run({ purchases: [lot(2, 2575, {})] }).groups[0].lots[0].estimate, false, 'a lot bought in lek is exact');
+});
+
+test('a lot of tickets shares its Spent by each ticket\'s price; one with none counts as the average', () => {
+  const p = lot(3, 50, {}, { currency: 'USD', spentAll: 9000 });
+  const t = tix(p.id, 3, i => [{ price: 40, currency: 'USD' }, { price: null }, { price: 50, currency: 'USD' }][i]);
+  const x = run({ purchases: [p], tickets: t }).groups[0].lots[0];
+  [40, 45, 50].forEach((w, i) => near(x.tickets[i].eachL, 9000 * w / 135));
+  near(x.costL, 9000);
+  const lb = buyOfLots([{ lot: x, qty: 1, tickets: [x.tickets[0]] }]);
+  assert.deepEqual([lb.amount, lb.currency], [40, 'USD']);
+  near(lb.lek, 9000 * 40 / 135);
+});
+
+test('a sale outside viagogo brought its own lek, else its price at the rate of its day', () => {
+  const p = lot(4, 2000, { other: [
+    { id: 'o1', qty: 2, price: 50, currency: 'USD', lek: 9200, lekAuto: false, on: '2026-11-10' },
+    { id: 'o2', qty: 1, price: 50, currency: 'USD', on: '2026-11-10' }] });
+  const x = run({ purchases: [p] }).groups[0].lots[0];
+  assert.equal(x.payoutL, 9200 + 5000);
+  assert.deepEqual(x.other.map(o => o.eachL), [4600, 5000]);
+});
+
+test('the view: a sale and a listing cost what their lots cost (their Spent), at any rate', () => {
+  const m = demoMirror(NOW);
+  m.purchases.p2 = Object.assign({}, m.purchases.p2, { spentAll: 9100, spentAuto: false });      // the 2 tickets of sale 1460021001
+  m.purchases.p1 = Object.assign({}, m.purchases.p1, { price: 45, currency: 'EUR', spentAll: 17600 });   // 4 on listing 20000000001
+  const v = buildView(m, ME, { now: NOW });
+  const s = v.sales.find(x => x.id === '1460021001');
+  assert.deepEqual([s.buy.lek, s.money.costL], [4550, 9100]);
+  const l = v.listings.find(x => x.id === '20000000001');
+  assert.equal(l.buy.source, 'your lot for 4, section price for 2');
+  assert.equal(Math.round(l.buy.lek * 6), 4 * 4400 + 2 * 4000, 'the lot\'s 4 at their Spent, the other 2 at the section\'s price');
 });
 
 test('the view: a listing of linked tickets costs what those tickets cost', () => {

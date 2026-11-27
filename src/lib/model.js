@@ -207,8 +207,40 @@ export function buysOf(accounts, purchases, eventKey, limit) {
   return { limit, rows, total, used: rows.filter(r => r.qty > 0).length, next: rows.find(r => !r.full) || null };
 }
 
-function ratesAt(m, at) {
-  return SK.profit.pickRates(m.fx, SK.settings.normalize(m.team || {}).fxOverride, at);
+/* the rates of the day `at`; the team's manual rates count only for today (`now`) */
+function ratesAt(m, at, now) {
+  return SK.profit.pickRates(m.fx, SK.settings.normalize(m.team || {}).fxOverride, at, now);
+}
+
+/* An amount in lek at the rate of a day ('YYYY-MM-DD'; none: today), as
+ * a lot's Spent, a deposit or a sale outside viagogo is filled before you
+ * type what the bank really said. null: no price, or no rate. */
+export function lekOn(m, amount, currency, day, now = Date.now()) {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(day || '') ? Date.parse(day + 'T12:00:00Z') : now;
+  const r = SK.profit.lekAt(amount, currency || SK.profit.BASE, m.fx, SK.settings.normalize(m.team || {}).fxOverride, at, now);
+  return r === null ? null : Math.round(r * 100) / 100;
+}
+
+/* A lot's Spent while it is auto: its tickets at their own prices (else the
+ * lot's), or the lot's price × tickets, at the rate of the day it was bought
+ * (as schema.sql filled the lots there were). p = { price, currency, qty,
+ * boughtOn }; tickets = [{ price, currency }]. null: no price, or no rate. */
+export function autoSpentOf(m, p, tickets, now = Date.now()) {
+  const own = tickets || [];
+  if (own.length) {
+    let sum = 0, priced = 0;
+    for (const t of own) {
+      const mine = Number(t.price) > 0;
+      const price = mine ? Number(t.price) : Number(p.price);
+      if (!(price > 0)) continue;
+      const lek = lekOn(m, price, mine ? t.currency || 'ALL' : p.currency, p.boughtOn, now);
+      if (lek === null) return null;
+      sum += lek;
+      priced++;
+    }
+    return priced ? Math.round(sum * 100) / 100 : null;
+  }
+  return Number(p.price) > 0 && Number(p.qty) > 0 ? lekOn(m, Number(p.price) * Number(p.qty), p.currency, p.boughtOn, now) : null;
 }
 
 function buyOf(m, r, ev, sectorId, listing) {
@@ -237,9 +269,13 @@ export function sectorPriceOf(m, ev, sec, purchases) {
   return paid ? { amount: paid.price, currency: paid.currency, source: 'paid', range: null } : null;
 }
 
-function moneyOf(m, listing, buy) {
-  const at = ratesAt(m, listing.seenAt);
-  return Object.assign(SK.profit.profitOf(listing, buy, at.rates), {
+/* a listing's profit at today's rate: nothing of it is settled yet (live).
+ * A buy price from lots carries what a ticket of them cost in lek (lek):
+ * that is its cost, whatever today's rate. */
+function moneyOf(m, listing, buy, now) {
+  const at = ratesAt(m, now, now);
+  const cost = buy && Number(buy.lek) > 0 ? { amount: Number(buy.lek), currency: SK.profit.BASE } : buy;
+  return Object.assign(SK.profit.profitOf(listing, cost, at.rates), {
     rateDay: at.day, manualRates: at.manual,
     listing: {
       id: listing.id, price: listing.price, payout: listing.payout, tickets: listing.tickets, currency: listing.currency,
@@ -262,6 +298,7 @@ export function buildView(m, me, opts = {}) {
   const scans = opts.scans || {};
   const hidden = opts.hidden || {};                   // request ids waiting for their delete (undo window)
   const hiddenListings = opts.hiddenListings || {};   // listing ids waiting for theirs
+  const hiddenDeposits = opts.hiddenDeposits || {};   // deposit ids waiting for theirs
   const settings = settingsFor(m, me, opts.deviceSettings);
   const archived = new Set(settings.archivedEvents);
   const ownerName = uid => (m.profiles[uid] || {}).displayName || 'someone';
@@ -311,7 +348,7 @@ export function buildView(m, me, opts = {}) {
     const buy = buyOf(m, r, ev, r.sec, listing);
     return Object.assign({}, r, {
       buy,
-      profit: listing ? moneyOf(m, listing, buy) : null,
+      profit: listing ? moneyOf(m, listing, buy, now) : null,
       teamPrices: teamPricesAt(r.eventKey, r.sec),
       code: codeOf(m, r),
       sectorName: sector ? sector.name : String(r.sec),
@@ -442,23 +479,35 @@ export function buildView(m, me, opts = {}) {
       statusKind: SK.viagogo.listingStatus(l.status),
       market: l.market || 'viagogo',
       url: SK.util.viagogoUrl(l.id),
-      buy, money: moneyOf(m, l, buy)
+      buy, money: moneyOf(m, l, buy, now)
     };
   });
 
-  const sales = Object.values(m.sales || {}).filter(s => s.userId === me).map(s => {
+  /* Your sales, with their money in lek. What a sale paid: once it reached
+   * the bank, its share of the deposit (settled); until then, at today's
+   * rate (live). What it cost: its lots' Spent (below), else an estimated
+   * buy price at today's rate. */
+  const live = ratesAt(m, now, now);
+  const mySales = Object.values(m.sales || {}).filter(s => s.userId === me);
+  const deposits = Object.values(m.deposits || {}).filter(d => d.userId === me && !hiddenDeposits[d.id]);
+  const depositSales = (m.depositSales || []).filter(k => deposits.some(d => d.id === k.depositId));
+  const got = SK.sales.depositShares(deposits, depositSales, mySales);
+  const saleMoneyOf = (s, buy) => {
+    const g = got[s.id] || null;
+    return Object.assign(SK.sales.saleMoney(s, buy, live.rates, g), { rateDay: g ? g.on : live.day, depositId: g ? g.depositId : null });
+  };
+  const sales = mySales.map(s => {
     const l = s.listingId ? m.listings[s.listingId] : null;
     const r = s.listingId ? allRequests.find(x => x.userId === me && x.listing === s.listingId) : null;
     const ev = m.events[r ? r.eventKey : (l && l.eventKey) || s.eventKey] || null;
     const sectorId = r ? r.sec : (l && l.sectorId) || s.sectorId;
     let buy = ev && sectorId ? buyOf(m, r, ev, sectorId, l) : l ? SK.profit.buyPriceOf({ listing: l }) : null;
     if (!buy && Number(s.buyPrice) > 0) buy = { amount: s.buyPrice, currency: s.buyCurrency || 'ALL', source: 'typed on the section' };
-    const at = ratesAt(m, Date.parse(s.soldOn) || s.seenAt);
     return Object.assign({}, s, {
       eventKey: ev ? ev.key : s.eventKey || null, sectorId: sectorId || null,
       time: ev ? evTime(ev.key) ?? eventTime(s.when, now) : eventTime(s.when, now),
       eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : '', requestNum: r ? r.num : null,
-      buy, money: Object.assign(SK.sales.saleMoney(s, buy, at.rates), { rateDay: at.day })
+      buy, money: saleMoneyOf(s, buy)
     });
   }).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
 
@@ -478,37 +527,37 @@ export function buildView(m, me, opts = {}) {
   for (const ev of events) ev.vgScans = vgEvents.find(g => g.eventKey === ev.key) || null;
 
   /* what you hold for each event, bought against listed and sold */
+  /* a price in lek at the rate of its day (the manual rates only for today) */
   const lekOf = (amount, currency, at) => {
-    const r = SK.profit.rateOf(ratesAt(m, at || now).rates, currency || SK.profit.BASE);
+    const r = SK.profit.rateOf(ratesAt(m, at || now, now).rates, currency || SK.profit.BASE);
     return r && Number(amount) > 0 ? Number(amount) * r : null;
   };
-  const rateNow = c => SK.profit.rateOf(ratesAt(m, now).rates, c);
+  const rateNow = c => SK.profit.rateOf(live.rates, c);
   const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
   /* Tickets that came from a lot cost what the lot paid: that price wins
-   * for them, over one typed on the listing or the site's. Tickets no lot
-   * covers keep the old buy price; with none, the lots' price stands for
-   * them too (and the source says so). */
-  const withLots = (lb, total, old, at) => {
+   * for them, over one typed on the listing or the site's, and what one cost
+   * in lek (lek: its lot's Spent) goes with it. Tickets no lot covers keep the
+   * old buy price, an estimate at today's rate; with none, the lots' price
+   * stands for them too (and the source says so). */
+  const withLots = (lb, total, old) => {
     if (!lb) return null;
     const all = lb.qty >= total;
     if (all || !old || !(Number(old.amount) > 0)) {
-      return { amount: lb.amount, currency: lb.currency, source: all ? 'your lot' : `your lot (${lb.qty} of ${total})`, fromLots: lb.qty };
+      return { amount: lb.amount, currency: lb.currency, lek: lb.lek, source: all ? 'your lot' : `your lot (${lb.qty} of ${total})`, fromLots: lb.qty };
     }
-    const rates = ratesAt(m, at).rates;
-    const rl = SK.profit.rateOf(rates, lb.currency), ro = SK.profit.rateOf(rates, old.currency || SK.profit.BASE);
-    if (!rl || !ro) return { amount: lb.amount, currency: lb.currency, source: `your lot (${lb.qty} of ${total})`, fromLots: lb.qty };
-    const amount = (lb.qty * lb.amount * rl + (total - lb.qty) * Number(old.amount) * ro) / total;
-    return { amount: Math.round(amount), currency: SK.profit.BASE, source: `your lot for ${lb.qty}, ${old.source} for ${total - lb.qty}`, fromLots: lb.qty };
+    const lotL = Number(lb.lek) > 0 ? lb.lek : (SK.profit.rateOf(live.rates, lb.currency) || NaN) * lb.amount;
+    const ro = SK.profit.rateOf(live.rates, old.currency || SK.profit.BASE);
+    if (!Number.isFinite(lotL) || !ro) return { amount: lb.amount, currency: lb.currency, lek: lb.lek, source: `your lot (${lb.qty} of ${total})`, fromLots: lb.qty };
+    const amount = (lb.qty * lotL + (total - lb.qty) * Number(old.amount) * ro) / total;
+    return { amount: Math.round(amount), currency: SK.profit.BASE, lek: amount, source: `your lot for ${lb.qty}, ${old.source} for ${total - lb.qty}`, fromLots: lb.qty };
   };
   for (const s of sales) {
-    const lb = buyOfLots(inventory.saleLots[s.id]);
-    const buy = withLots(lb, Number(s.tickets) || 0, s.buy, Date.parse(s.soldOn) || s.seenAt);
+    const buy = withLots(buyOfLots(inventory.saleLots[s.id]), Number(s.tickets) || 0, s.buy);
     if (!buy) continue;
-    const at = ratesAt(m, Date.parse(s.soldOn) || s.seenAt);
     s.buy = buy;
-    s.money = Object.assign(SK.sales.saleMoney(s, buy, at.rates), { rateDay: at.day });
+    s.money = saleMoneyOf(s, buy);
   }
   for (const l of listings) {
     const c = inventory.cover[l.id];
@@ -517,10 +566,10 @@ export function buildView(m, me, opts = {}) {
     /* a lot of tickets counts the very tickets on the listing, each at its own price */
     const lb = buyOfLots(c.lots.map(x => ({ lot: x.lot, qty: listed ? x.listed : x.qty, tickets: x.tickets ? (listed ? x.listedTickets : x.tickets) : undefined })));
     const total = listed ? Math.max(listed, Number(l.tickets) || 0) : Math.max(lb ? lb.qty : 0, Number(l.tickets) || 0);
-    const buy = withLots(lb, total, l.buy, l.seenAt);
+    const buy = withLots(lb, total, l.buy);
     if (!buy || !m.listings[l.id]) continue;
     l.buy = buy;
-    l.money = moneyOf(m, m.listings[l.id], buy);
+    l.money = moneyOf(m, m.listings[l.id], buy, now);
     /* the request on this listing shows the same money */
     const r = l.requestId ? requests.find(x => x.id === l.requestId) : null;
     if (r) { r.buy = buy; r.profit = l.money; }
@@ -534,7 +583,38 @@ export function buildView(m, me, opts = {}) {
   const open = requests.filter(r => !r.done && !r.muffled);
   /* what needs you, across every event, in the same order */
   const attention = open.filter(r => r.tone === 'low' || r.tone === 'bad').sort(requestOrder(settings.listSort));
-  const today = ratesAt(m, now);
+  const today = live;
+
+  /* The bank: your deposits, newest first, each with the sales it paid, its
+   * fee (what those sales paid out, less what came) and the bank's rate; and
+   * viagogo's paid sales in no deposit yet, by currency, worth what they are
+   * at today's rate until they come. */
+  const saleById = Object.fromEntries(sales.map(s => [s.id, s]));
+  const bankDeposits = deposits.map(d => {
+    const paid = depositSales.filter(k => k.depositId === d.id).map(k => saleById[k.saleId]).filter(Boolean)
+      .sort((a, b) => String(a.soldOn).localeCompare(String(b.soldOn)));
+    const salesAmount = Math.round(paid.reduce((n, s) => n + (Number(s.amount) || 0), 0) * 100) / 100;
+    return Object.assign({}, d, {
+      sales: paid, salesAmount, fee: paid.length ? Math.round((salesAmount - (Number(d.amount) || 0)) * 100) / 100 : 0,
+      rate: Number(d.rate) > 0 ? Number(d.rate) : Number(d.amount) > 0 ? d.amountAll / d.amount : null
+    });
+  }).sort((a, b) => String(b.receivedOn).localeCompare(String(a.receivedOn)) || (b.createdAt || 0) - (a.createdAt || 0));
+  const waitingBy = {};
+  for (const s of sales) {
+    if (got[s.id] || !SK.sales.isPaid(s) || !(Number(s.amount) > 0)) continue;
+    const c = s.currency || 'USD';
+    const w = (waitingBy[c] = waitingBy[c] || { currency: c, sales: [], amount: 0, liveL: 0 });
+    w.sales.push(s);
+    w.amount = Math.round((w.amount + Number(s.amount)) * 100) / 100;
+    if (s.money && Number.isFinite(s.money.payoutL)) w.liveL += s.money.payoutL;
+  }
+  const bank = {
+    deposits: bankDeposits,
+    waiting: Object.values(waitingBy).sort((a, b) => b.amount - a.amount),
+    /* the bank account the last deposit went to, offered for the next */
+    lastBank: (bankDeposits.find(d => d.bank) || {}).bank || '',
+    bankedL: bankDeposits.reduce((n, d) => n + (Number(d.amountAll) || 0), 0)
+  };
 
   /* teammates' active listings: their price and tickets, never their payout */
   const teamListings = Object.values(m.teamPrices)
@@ -542,7 +622,7 @@ export function buildView(m, me, opts = {}) {
     .map(t => Object.assign({}, t, { owner: ownerName(t.userId) }));
 
   return {
-    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory,
+    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank,
     open, attention,
     pcsOnline: devices.filter(d => d.online),
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,

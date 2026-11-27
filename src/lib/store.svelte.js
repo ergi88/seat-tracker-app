@@ -29,6 +29,7 @@ class Store {
   hidden = $state.raw({});                 // requests waiting out their undo window
   hiddenAlerts = $state.raw({});           // inbox alerts waiting out theirs: { [id]: true }
   hiddenListings = $state.raw({});         // listings waiting out theirs: { [listingId]: true }
+  hiddenDeposits = $state.raw({});         // deposits waiting out theirs: { [depositId]: true }
   deviceSettings = $state(readJson(DEVICE_KEY, {}));
   sync = $state({ busy: false, at: 0, error: null, notMember: false });
   online = $state(typeof navigator === 'undefined' ? true : navigator.onLine);
@@ -43,7 +44,7 @@ class Store {
   get stale() { return !!this.user && !this.demo && (!this.sync.at || this.now - this.sync.at > 3 * SYNC_MS + 5000); }
 
   view = $derived(this.user && this.mirror
-    ? buildView(this.mirror, this.user.id, { scans: this.scans, hidden: this.hidden, hiddenListings: this.hiddenListings, deviceSettings: this.deviceSettings, now: this.sync.at || Date.now() })
+    ? buildView(this.mirror, this.user.id, { scans: this.scans, hidden: this.hidden, hiddenListings: this.hiddenListings, hiddenDeposits: this.hiddenDeposits, deviceSettings: this.deviceSettings, now: this.sync.at || Date.now() })
     : null);
 
   /* ---------------- toasts ---------------------------------------- */

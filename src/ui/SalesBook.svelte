@@ -3,6 +3,8 @@
    * shows them — totals (profit, sold, spent, you get), then each event with
    * its sections or all its sales, every sale with its date, tickets, row,
    * sale number, buy price, what it sold for, profit and spent + profit.
+   * A sale in the bank counts its share of the deposit ("in bank"); one not
+   * yet, today's rate. What it cost is its lots' Spent, when lots cover it.
    *
    * Sales are numbered per event, oldest first, so a number stays the same
    * when new sales come in. "Select" lets you tick any sales — say 1, 6 and 8
@@ -135,13 +137,13 @@
         <span class="sp num">{money(s.amount, s.currency)}</span>
       </span>
       <span class="l2">
-        <span class="sn num">#{s.id} · {s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each` : 'no buy price'}</span>
+        <span class="sn num">#{s.id} · {s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each${s.buy.currency !== 'ALL' && Number(s.buy.lek) > 0 ? ` (${lek(s.buy.lek)})` : ''}` : 'no buy price'}</span>
         <b class="num {m.missing === null ? tone(m.profitL) : 'muted'}">{m.missing === null ? lek(m.profitL, true) : '—'}{#if m.missing === null && m.winRate}{' '}<small>{win(m.winRate)}</small>{/if}</b>
       </span>
       {#if m.missing === null}
         <span class="sg num">spent {bare(m.costL)} + profit {bare(m.profitL, true)} = <b class="nw">you get {lek(m.costL + m.profitL)}</b></span>
       {/if}
-      {#if !paid}<span class="pill low">not paid yet</span>{/if}
+      {#if !paid}<span class="pill low">not paid yet</span>{:else if m.deposited}<span class="pill ok">in bank</span>{/if}
       {#if toPick.has(s.id)}<span class="pill low">which tickets? pick them</span>{/if}
       {#if !selecting && openSale === s.id}
         <span class="more">
@@ -152,7 +154,9 @@
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>
           {#if m.missing === null}<span>Sold {lek(m.payoutL)} − spent {lek(m.costL)} = {lek(m.profitL, true)} · {win(m.winRate)}</span>
           {:else if Number.isFinite(m.payoutL)}<span>Sold {lek(m.payoutL)} in lek</span>{/if}
-          {#if m.rateDay}<span>Lek at the rates of {m.rateDay}</span>{/if}
+          {#if m.deposited}<span>In the bank {m.rateDay}: {P.rateText(s.amount, m.payoutL, s.currency) || 'its deposit\'s lek'}, fees included</span>
+          {:else if m.rateDay}<span>At today's rate ({m.rateDay}): not in the bank yet</span>{/if}
+          {#if s.buy && s.buy.fromLots && Number(s.buy.lek) > 0}<span>Cost: what {s.buy.fromLots === 1 ? 'its lot' : 'its lots'} cost in lek (Spent)</span>{/if}
         </span>
       {/if}
     </span>
@@ -166,7 +170,7 @@
   {@const t = g.total}
   <div class="tiles">
     <div><b class="num {t.counted ? tone(t.profitL) : ''}">{t.counted ? lek(t.profitL, true) : '—'}</b><span>profit{t.counted ? ` · ${win(t.winRate).replace(/[()]/g, '')}` : ''}</span></div>
-    <div class:warn={t.unpaid}><b class="num">{soldText(t.sold)}</b><span>sold · {t.tickets} tickets{t.unpaid ? ` · ${lek(t.unpaidL)} not paid` : ''}</span></div>
+    <div class:warn={t.unpaid}><b class="num">{soldText(t.sold)}</b><span>sold · {t.tickets} tickets{t.unpaid ? ` · ${lek(t.unpaidL)} not paid` : ''}{t.banked ? ` · ${lek(t.bankedL)} in the bank` : ''}</span></div>
     <div><b class="num">{t.counted ? lek(t.costL) : '—'}</b><span>spent{t.noBuy ? ` · ${t.noBuy} no buy price` : ''}</span></div>
     <div><b class="num">{t.counted ? lek(t.costL + t.profitL) : '—'}</b><span>you get · spent + profit</span></div>
   </div>

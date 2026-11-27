@@ -141,7 +141,7 @@ A lot is one of two kinds:
   check them and save. The lot becomes a lot of tickets and its counts go. A PDF with more or fewer
   pages than the lot has tickets asks to fix the lot's number.
 - **Frozen lots:** the lots there were when tickets came are frozen: they stay counted, read only,
-  and can only be deleted.
+  and can only be deleted, except for their **Spent**, which you can still correct.
 - **Opening a lot** shows it read-only: the event (tap to open it), section and tickets, seats, a bar
   of sold / listed / not listed, the request (tap to open it), account, price, date and order number,
   Spent / From its sales / Covered or At risk, its listings (tap to open each), its sales with a seats
@@ -165,7 +165,8 @@ A lot is one of two kinds:
   The row on the Inventory page shows the lot's seats and the seats sold.
 - **Sold outside viagogo** (cash, a friend, another site): add it on the lot with tickets, what you got
   a ticket (optional), where, seats and the date. Those tickets count as sold and the money counts in
-  the lot's.
+  the lot's. **Received (L)** is what it brought in lek, all its tickets: left empty, it is the price at
+  the rate of the day it sold; type what you really got (say, the euros you changed).
 - **Once the event is over**, a lot's tickets not counted as sold are **unsold**: no longer in hand or
   at risk, and their cost is **lost**. If you did sell them, open the lot and put them on their sale
   or under Sold outside viagogo.
@@ -180,9 +181,31 @@ A lot is one of two kinds:
 - **To buy** (folded, at the bottom): the tickets you listed or sold with no lot, event by event, each
   with **Add lot**. An event drops off the list once its day has passed.
 
+### Spent: what the bank charged
+
+A lot bought in euros, dollars or dinars costs you what your bank charged in lek, not what today's
+rate says. **Spent (L)** keeps that number on the lot, for good.
+
+- **In the lot's form** (Add lot, Edit, New Lot): two boxes, **Per ticket** and **Total**. Type either
+  and the other follows; the lot keeps the total. Example: 3 tickets at €70, the bank charged
+  6,500 L each: type 6500 per ticket and the lot keeps 19,500 L, even when the euro later costs 97 L.
+- **Until you type**, it is **auto**: the lot's price at the rate of the day it was bought (the saved
+  daily rate of that day, else the closest earlier one), shown in the boxes, and it follows the lot
+  when you change its price, tickets, currency or date. Once typed it says **as charged**, with the rate
+  it comes to (`92.86 L per €`), and never changes on its own. **Auto again** hands it back to the rate.
+- **On an open lot**, tap the **Spent** line to fix it in place (frozen lots too).
+- **A lot of tickets** shares its Spent over its tickets in proportion to each ticket's price. Deleting
+  a ticket takes its share off an auto Spent; a typed one stays (the bank charged what it charged).
+- A lot with no Spent kept yet (one from before Spent) is worked out at the rate of the day it was
+  bought and marked **estimate**, until you type it or save the lot again.
+
+Everything that counts the lot's money uses its Spent: the lot's tiles, the Stock card, the Inventory
+totals, and the cost of every listing and sale its tickets went to.
+
 Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
-`listings.market`, `sales.seats` and the private `tickets` bucket) **before this version of the app is
-published**; until then a new lot of tickets says so.
+`purchases.spent_all`, `listings.market`, `sales.seats`, the `deposits` tables and the private `tickets`
+bucket) **before this version of the app is published**; until then a new lot of tickets says so, and
+a typed Spent or a deposit asks for it.
 
 ## Money
 
@@ -197,12 +220,34 @@ published**; until then a new lot of tickets says so.
   event, oldest = 1, so the numbers stay put when new ones arrive. **Select** ticks sales (or a whole
   event or section) and a bar adds them up. A sale whose tickets came off a lot costs what the lot
   paid (see [Buy price from your lots](#buy-price-from-your-lots)). Buy prices for other sales without
-  one are typed in the extension's sales sidebar.
+  one are typed in the extension's sales sidebar. A sale whose money reached your bank says **in bank**
+  and counts what the bank credited for it; the others count at today's rate.
+- **Bank**: the viagogo payouts that reached your bank. On top, what is in the bank and what is on its
+  way (paid by viagogo, no deposit yet, at today's rate). **It came** opens a deposit with those sales
+  ticked: untick any it did not pay, type what came (it starts at what the sales paid out; less is a
+  **fee**) and the lek the bank credited (it starts at the day's rate). Its rate is then the bank's own,
+  and each sale in it counts its share of the lek, fee and all. One currency per deposit, a sale in one
+  deposit at most; an optional **Bank** name (the last one is offered). Tap a deposit to change it;
+  delete has 5 seconds to undo.
+
+### Money in lek: three moments
+
+Every amount is worth lek at one of three moments, and the app keeps them apart:
+
+1. **Bought**: a lot's **Spent**, what the bank charged, kept on the lot.
+2. **Live**: today's rate, for whatever is not settled yet: listings, sales not in the bank, and a buy
+   price that only estimates (no lot behind it). These move with the rate.
+3. **Deposited**: a **deposit**, what the bank credited for a payout, kept in both currencies with its
+   rate.
+
+The team's manual rates (set on a PC, Settings → Money) stand for **today's** rate only; a day gone by
+keeps the rate saved for it. Daily rates are kept for good, so any day's rate can be found.
 
 ### Buy price from your lots
 
 A lot is what you really paid, so for the tickets that came from a lot, the lot's price is the buy
-price: on its listing, on that listing's request, and on every sale that took them. It wins over a
+price: on its listing, on that listing's request, and on every sale that took them, and what they cost
+in lek is the lot's **Spent**, whatever the rate does since. It wins over a
 price typed on the listing and over the site's price. Tickets no lot covers keep the old buy price
 ("your lot for 4, section price for 2"); with none, the lot's price stands for them too. Lots with
 no paid price are left out. The extension does not know your lots, so its numbers keep the typed or
@@ -258,13 +303,14 @@ fills the ticket holders from these accounts and adds the order as purchases.
 ## What the app writes, and what it never writes
 
 It writes your requests, your settings and profile, mute, buy prices on your listings, team messages,
-your buying accounts and lots (purchases, with where their tickets went), your tickets, the listings
-they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), the price list, buy
-limits (team settings), and it can delete your saved viagogo scans and Seat Tracker's copy of a
-listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
+your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
+the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
+deposits and the sales they paid, the price list, buy limits (team settings), and it can delete your
+saved viagogo scans and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
 rates or members: those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
-`tests/boundary.test.js` holds the code to this (tickets, their links and Storage only in `lib/actions.js`).
+`tests/boundary.test.js` holds the code to this (tickets, their links, deposits and Storage only in
+`lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.

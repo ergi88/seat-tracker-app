@@ -1,7 +1,7 @@
 /* The screens' numbers, from a made-up team (src/lib/demo.js). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildView, evalOf, eventTime, byNearest } from '../src/lib/model.js';
+import { buildView, evalOf, eventTime, byNearest, lekOn, autoSpentOf } from '../src/lib/model.js';
 import { demoMirror, demoScans, ME } from '../src/lib/demo.js';
 
 const NOW = Date.parse('2026-10-09T12:00:00Z');
@@ -72,10 +72,55 @@ test('a request with no state yet gets a preview from the last scan', () => {
   assert.equal(e.status, 'OK');
 });
 
-test('sales: profit at the rates of the day they sold', () => {
+test('sales: paid at today\'s rate until in the bank; cost what their lot cost', () => {
   const s1 = view().sales.find(s => s.id === '1460021001');
-  assert.equal(Math.round(s1.money.payoutL), Math.round(151.2 * 83.36));
-  assert.equal(Math.round(s1.money.costL), 8000);
+  assert.equal(Math.round(s1.money.payoutL), Math.round(151.2 * 83.36), 'not in the bank yet: live');
+  assert.equal(s1.money.deposited, false);
+  assert.equal(s1.money.costL, 8000, 'its lot (p2, €41.50 a ticket) cost 8,000 L, as the bank charged, whatever the euro does');
+  assert.equal(s1.buy.lek, 4000);
+});
+
+test('sales: once in the bank, their share of the deposit, fee and all; the bank view adds it up', () => {
+  const v = view();
+  const s3 = v.sales.find(s => s.id === '1460021003');      // $82 of the deposit's $252
+  const s6 = v.sales.find(s => s.id === '1460021006');      // $170
+  assert.equal(s3.money.deposited, true);
+  assert.ok(Math.abs(s3.money.payoutL - 20460 * 82 / 252) < 1e-6 && Math.abs(s6.money.payoutL - 20460 * 170 / 252) < 1e-6);
+  assert.equal(s3.money.depositId, 'd1');
+  const d = v.bank.deposits[0];
+  assert.deepEqual([d.id, d.salesAmount, d.fee, d.bank, d.sales.length], ['d1', 252, 3, 'BKT USD', 2]);
+  assert.ok(Math.abs(d.rate - 20460 / 249) < 1e-9, 'the bank\'s own rate');
+  assert.equal(v.bank.lastBank, 'BKT USD');
+  const usd = v.bank.waiting.find(w => w.currency === 'USD');
+  assert.ok(usd && !usd.sales.some(s => s.id === '1460021003' || s.id === '1460021006'), 'deposited sales wait no more');
+  assert.ok(!usd.sales.some(s => s.status === 'Get Paid'), 'what viagogo has not paid out is not waiting for the bank yet');
+});
+
+test('auto Spent: the lot at the rate of the day it was bought; its tickets at their own prices', () => {
+  const m = { fx: { '2026-09-01': { EUR: 99 }, '2026-10-01': { EUR: 96 } }, team: { fxOverride: { EUR: 120 } } };
+  assert.equal(lekOn(m, 70, 'EUR', '2026-10-05', NOW), 6720, 'the latest day on or before it, not today\'s manual rate');
+  assert.equal(lekOn(m, 70, 'EUR', '', NOW), 8400, 'no day: today, where the manual rate counts');
+  assert.equal(lekOn(m, 0, 'EUR', '', NOW), null);
+  const p = { price: 70, currency: 'EUR', qty: 3, boughtOn: '2026-10-05' };
+  assert.equal(autoSpentOf(m, p, [], NOW), 20160);
+  assert.equal(autoSpentOf(m, p, [{ price: 40, currency: 'EUR' }, { price: null }, { price: 2575, currency: 'ALL' }], NOW), 40 * 96 + 70 * 96 + 2575,
+    'each ticket at its own price, else the lot\'s');
+  assert.equal(autoSpentOf(m, Object.assign({}, p, { price: null }), [], NOW), null, 'no price: no Spent');
+  assert.equal(autoSpentOf(m, Object.assign({}, p, { currency: 'GBP' }), [], NOW), null, 'no rate: no Spent');
+});
+
+test('manual rates are today\'s rate only: a lot bought on another day keeps that day\'s', () => {
+  const m = demoMirror(NOW);
+  m.team = Object.assign({}, m.team, { fxOverride: { USD: 90 } });
+  const yesterday = new Date(NOW - 86400000).toISOString().slice(0, 10);
+  m.fx = { [yesterday]: { USD: 80, EUR: 95 } };
+  m.purchases.p1 = Object.assign({}, m.purchases.p1, { price: 50, currency: 'USD', spentAll: null, boughtOn: yesterday });
+  const v = buildView(m, ME, { now: NOW });
+  const lot = v.inventory.lotById.p1;
+  assert.deepEqual([lot.costL, lot.estimate], [4 * 50 * 80, true], 'yesterday\'s saved rate, never today\'s manual one');
+  assert.equal(v.fx.rates.USD, 90, 'today: the manual rate');
+  const s1 = v.sales.find(s => s.id === '1460021001');
+  assert.equal(Math.round(s1.money.payoutL), Math.round(151.2 * 90), 'a payout not in the bank yet is live');
 });
 
 test('events: nearest date first, like the viagogo listings page', () => {

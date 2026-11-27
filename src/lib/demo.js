@@ -245,16 +245,24 @@ export function demoMirror(now = Date.now()) {
   const buy = (id, accountId, qty, extra) => ({ id, userId: ME, accountId, eventKey: 'ebileta:2160', requestId: null, sectorId: '12', qty,
     price: 4000, currency: 'ALL', boughtOn: new Date(now).toISOString().slice(0, 10), orderRef: '', notes: '', createdAt: now, ...extra });
   m.purchases = {
-    /* lots: 4 on the E106 listing, 2 that went to a sale by hand */
-    p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
-    p2: buy('p2', 'a2', 2, { requestId: 'r1', assigned: { listings: {}, sales: { 1460021001: 2 } } }),
+    /* lots: 4 on the E106 listing, 2 that went to a sale by hand. Spent: what
+     * the bank charged, in lek; p2 was paid in euros and its charge typed */
+    p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', spentAll: 16000, spentAuto: true, assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
+    p2: buy('p2', 'a2', 2, { requestId: 'r1', price: 41.5, currency: 'EUR', spentAll: 8000, spentAuto: false, assigned: { listings: {}, sales: { 1460021001: 2 } } }),
     /* a past event's lot nobody said was sold: it shows as unsold; from before tickets, so frozen */
-    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, boughtOn: '2026-10-01', frozen: true, assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
+    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, spentAll: 30000, spentAuto: true, boughtOn: '2026-10-01', frozen: true, assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
     /* a lot made from its PDF, for a viagogo event nobody tracks: three tickets, on no listing yet */
     p4: buy('p4', 'a3', 3, { eventKey: null, vgEventId: '161600003', eventTitle: 'Kosovo vs Sweden', section: 'Lindore', sectorId: null,
-      price: 2575, orderRef: 'ALB01DEMO', assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] } }),
+      price: 2575, spentAll: 7725, spentAuto: true, orderRef: 'ALB01DEMO', assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] } }),
     p9: Object.assign(buy('p9', 'a9', 3), { userId: MATE })
   };
+  /* a payout that reached the bank yesterday: two USD sales ($252), less a $3
+   * fee, as the bank credited it in lek */
+  m.deposits = {
+    d1: { id: 'd1', userId: ME, receivedOn: new Date(now - 86400000).toISOString().slice(0, 10), currency: 'USD', amount: 249, amountAll: 20460,
+      allAuto: false, rate: 20460 / 249, bank: 'BKT USD', notes: '', createdAt: now }
+  };
+  m.depositSales = [{ depositId: 'd1', saleId: '1460021003', userId: ME }, { depositId: 'd1', saleId: '1460021006', userId: ME }];
   m.tickets = Object.fromEntries([1, 2, 3].map(n => [`t${n}`, {
     id: `t${n}`, userId: ME, purchaseId: 'p4', page: n, sectorText: 'TRIBUNA LINDORE', sectorId: null, row: 'O', seat: String(n),
     serial: `ALB 90000${n}`, price: 2575, currency: 'ALL', eventAt: 0, saleId: null, filePath: `demo/t${n}.pdf`, fileGoneAt: 0, createdAt: now

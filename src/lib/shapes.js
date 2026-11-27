@@ -73,16 +73,31 @@ export const toAccount = r => ({
  * viagogo event nobody tracks (vgEventId, with its title and a typed section);
  * assigned = where its tickets went: { listings: { id: qty }, sales: { id: qty },
  *   seats, notes: { saleId: seats }, other: [sold outside viagogo] } (lib/lots.js).
- * frozen: a lot from before tickets were kept one by one: read-only, counted for good */
+ * frozen: a lot from before tickets were kept one by one: read-only, counted for good
+ *   (but for its Spent).
+ * spentAll: what the bank charged for the whole lot, in lek (null: not known yet);
+ * spentAuto: filled at the rate of the day it was bought, not typed (as charged) */
 export const toPurchase = r => ({
   id: r.id, userId: r.user_id, accountId: r.account_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '',
   sectorId: r.sector_id || null, qty: Number(r.qty) || 1, price: numOr(r.price), currency: r.currency || 'ALL',
   boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', orderRef: r.order_ref || '', notes: r.notes || '',
+  spentAll: numOr(r.spent_all), spentAuto: r.spent_auto !== false,
   assigned: assignedFrom(r.assigned),
   frozen: r.frozen === true,
   createdAt: time(r.created_at)
 });
+
+/* a payout that reached the bank, in both currencies: amount in currency,
+ * amountAll the lek the bank credited (allAuto: filled at the day's rate, not
+ * typed), rate = amountAll / amount (the database works it out) */
+export const toDeposit = r => ({
+  id: r.id, userId: r.user_id, receivedOn: r.received_on ? String(r.received_on).slice(0, 10) : '', currency: r.currency || 'USD',
+  amount: numOr(r.amount), amountAll: numOr(r.amount_all), allAuto: r.all_auto === true, rate: numOr(r.rate),
+  bank: r.bank || '', notes: r.notes || '', createdAt: time(r.created_at)
+});
+/* a sale a deposit paid (a sale is in one deposit at most) */
+export const toDepositSale = r => ({ depositId: String(r.deposit_id), saleId: String(r.sale_id), userId: r.user_id });
 
 /* one ticket: a page of a PDF, with its own file (private, its owner's alone).
  * saleId: the viagogo sale that took it; filePath: '' once its PDF is deleted */
@@ -106,9 +121,11 @@ function assignedFrom(a) {
     listings: clean(a && a.listings), sales: clean(a && a.sales),
     seats: str(a && a.seats),
     notes: Object.fromEntries(Object.entries(obj(a && a.notes)).map(([k, t]) => [String(k), str(t)]).filter(([, t]) => t)),
-    /* sold outside viagogo */
+    /* sold outside viagogo; lek: what it brought in lek, all its tickets
+     * (null: not known), lekAuto: filled at the rate of its day, not typed */
     other: (a && Array.isArray(a.other) ? a.other : []).map(x => ({
       id: str(x && x.id), qty: Math.round(Number(x && x.qty)) || 0, price: numOr(x && x.price), currency: str(x && x.currency) || 'ALL',
+      lek: numOr(x && x.lek), lekAuto: !(x && x.lekAuto === false),
       on: str(x && x.on).slice(0, 10), where: str(x && x.where), seats: str(x && x.seats),
       /* a lot of tickets: which of them it took */
       tickets: (x && Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean)
@@ -182,7 +199,13 @@ export const SPECS = [
   { name: 'tickets', table: 'tickets', ts: 'updated_at', idCol: 'id', field: 'tickets', optional: true, clear: m => { m.tickets = {}; },
     put: (m, r) => { (m.tickets = m.tickets || {})[r.id] = toTicket(r); } },
   { name: 'ticketLinks', table: 'listing_tickets', select: 'listing_id,ticket_id,user_id,created_at', optional: true,
-    replace: (m, rows) => { m.ticketLinks = (rows || []).map(toTicketLink); } }
+    replace: (m, rows) => { m.ticketLinks = (rows || []).map(toTicketLink); } },
+  /* your payouts that reached the bank (a deleted one goes: idCol), and the
+   * sales each paid (small: fetched whole); optional, like the buy tracker */
+  { name: 'deposits', table: 'deposits', ts: 'updated_at', idCol: 'id', field: 'deposits', optional: true, clear: m => { m.deposits = {}; },
+    put: (m, r) => { (m.deposits = m.deposits || {})[r.id] = toDeposit(r); } },
+  { name: 'depositSales', table: 'deposit_sales', select: 'deposit_id,sale_id,user_id', optional: true,
+    replace: (m, rows) => { m.depositSales = (rows || []).map(toDepositSale); } }
 ];
 
 export const specOf = name => SPECS.find(s => s.name === name);
@@ -191,7 +214,7 @@ export function emptyMirror() {
   return {
     team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {},
-    tickets: {}, ticketLinks: [], members: [], devices: [], alerts: [],
+    tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], members: [], devices: [], alerts: [],
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -207,4 +230,6 @@ export function prune(m) {
   /* tickets go with their lot, links with their ticket */
   for (const [id, t] of Object.entries(m.tickets || {})) if (!(m.purchases || {})[t.purchaseId]) delete m.tickets[id];
   if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(l => (m.tickets || {})[l.ticketId]);
+  /* what a deposit paid goes with it */
+  if (m.depositSales) m.depositSales = m.depositSales.filter(k => (m.deposits || {})[k.depositId]);
 }

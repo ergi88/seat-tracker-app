@@ -7,13 +7,14 @@
  * extension's own "reset the baseline" (a DELETE) after you change what a
  * request needs, so your own edit never alerts you. Tickets, the listings
  * they are on and their PDFs (Storage, the "tickets" bucket only) are
- * written here and nowhere else. tests/boundary.test.js holds this file to that.
+ * written here and nowhere else, and so are deposits and the sales they
+ * paid. tests/boundary.test.js holds this file to that.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink } from './shapes.js';
-import { settingsFor, eventUrlOf } from './model.js';
+import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale } from './shapes.js';
+import { settingsFor, eventUrlOf, autoSpentOf } from './model.js';
 import { assignedOf } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles } from './tickets.js';
 
@@ -473,6 +474,28 @@ function ticketErr(e) {
 }
 const noTickets = e => /public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'/i.test(String(e && e.message));
 
+/* ---------------- Spent: what a lot cost, in lek --------------------
+ * purchases.spent_all is what the bank charged for the whole lot. Typed
+ * (spent_auto false), it is never changed on its own. Auto, it is the lot
+ * at the rate of the day it was bought, and is worked out again whenever
+ * the lot changes. */
+const round2 = n => Math.round(Number(n) * 100) / 100;
+/* the Spent to save: typed when you typed one, else auto from the lot */
+function spentOf(fields, p, tickets) {
+  if (fields.spentAuto === false && Number(fields.spentAll) > 0) return { spent_all: round2(fields.spentAll), spent_auto: false };
+  return { spent_all: autoSpentOf(store.mirror, p, tickets), spent_auto: true };
+}
+/* A database before Spent: an auto one is left out (it is worked out
+ * anyway); a typed one cannot be kept, so it says what to do. */
+async function withoutSpent(row, run) {
+  try { return await run(row); } catch (e) {
+    if (!/spent_(all|auto)/i.test(String(e && e.message))) throw e;
+    if (row.spent_auto === false) throw new Error('Run schema.sql again in Supabase: this database cannot keep what a lot cost in lek yet.');
+    const { spent_all, spent_auto, ...rest } = row;
+    return run(rest);
+  }
+}
+
 /* where a lot's tickets went, cleaned: whole numbers above 0, no more than the lot */
 function cleanAssigned(a, qty) {
   const clean = o => Object.fromEntries(Object.entries(o || {}).map(([k, q]) => [String(k), Math.round(Number(q))]).filter(([, q]) => q > 0));
@@ -481,9 +504,12 @@ function cleanAssigned(a, qty) {
     const price = Number(x.price) > 0 ? Math.round(Number(x.price) * 100) / 100 : null;
     /* a lot of tickets says which of them went */
     const tickets = [...new Set((Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean))].slice(0, 200);
+    /* what it brought in lek, all its tickets: typed (lekAuto false) or at the rate of its day */
+    const lek = Number(x.lek) > 0 ? round2(x.lek) : null;
     return {
       id: text(x.id, 40) || U.newId('o'), qty: tickets.length || U.clampInt(x.qty, 1, 1, 999), price,
       currency: SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL',
+      ...(lek ? { lek, lekAuto: x.lekAuto !== false } : {}),
       on: DATE.test(x.on || '') ? x.on : '', where: text(x.where, 60), seats: text(x.seats, 80),
       ...(tickets.length ? { tickets } : {})
     };
@@ -501,8 +527,9 @@ function cleanAssigned(a, qty) {
 
 const ticketsOfLot = id => Object.values((store.mirror && store.mirror.tickets) || {}).filter(t => t.purchaseId === id);
 
-/* a lot's row, from the sheet's fields */
-function purchaseRow(fields, userId) {
+/* a lot's row, from the sheet's fields; tickets: its tickets (or PDF pages),
+ * for an auto Spent */
+function purchaseRow(fields, userId, tickets) {
   const account = (store.mirror.accounts || {})[fields.accountId];
   if (!account || account.userId !== userId) throw new Error('Pick an account.');
   const vgEventId = String(fields.vgEventId || '').replace(/\D/g, '');
@@ -511,7 +538,9 @@ function purchaseRow(fields, userId) {
   const price = fields.price === '' || fields.price === null || fields.price === undefined || !(Number(fields.price) > 0)
     ? null : Math.round(Number(fields.price) * 100) / 100;
   const qty = U.clampInt(fields.qty, 1, 1, 999);
-  return {
+  const currency = SK.profit.CURRENCIES.includes(fields.currency) ? fields.currency : 'ALL';
+  const boughtOn = DATE.test(fields.boughtOn || '') ? fields.boughtOn : new Date().toISOString().slice(0, 10);
+  return Object.assign({
     account_id: account.id,
     event_key: fields.eventKey || null,
     vg_event_id: fields.eventKey ? '' : vgEventId,
@@ -521,12 +550,12 @@ function purchaseRow(fields, userId) {
     sector_id: fields.eventKey && fields.sectorId ? String(fields.sectorId) : null,
     qty,
     price,
-    currency: SK.profit.CURRENCIES.includes(fields.currency) ? fields.currency : 'ALL',
-    bought_on: DATE.test(fields.boughtOn || '') ? fields.boughtOn : new Date().toISOString().slice(0, 10),
+    currency,
+    bought_on: boughtOn,
     order_ref: String(fields.orderRef || '').trim(),
     notes: String(fields.notes || '').trim(),
     assigned: cleanAssigned(fields.assigned, qty)
-  };
+  }, spentOf(fields, { price, currency, qty, boughtOn }, tickets));
 }
 
 /* after a lot is saved: the price list learns its price, its request follows it */
@@ -557,15 +586,43 @@ export async function savePurchase(fields) {
     const a = Object.assign({}, fields.assigned, { listings: {}, sales: {} });
     fields = Object.assign({}, fields, { qty: own.length, assigned: a });
   }
-  const row = purchaseRow(fields, userId);
-  const saved = await (fields.id
-    ? must(supa.from('purchases').update(row).eq('id', fields.id).select().maybeSingle())
-    : must(supa.from('purchases').insert([Object.assign({ id: U.newId('p'), user_id: userId }, row)]).select().single())).catch(needSchema);
+  const row = purchaseRow(fields, userId, own);
+  const id = fields.id || U.newId('p');
+  const saved = await withoutSpent(row, r => (fields.id
+    ? must(supa.from('purchases').update(r).eq('id', fields.id).select().maybeSingle())
+    : must(supa.from('purchases').insert([Object.assign({ id, user_id: userId }, r)]).select().single()))).catch(needSchema);
   if (!saved) throw new Error('That lot no longer exists.');
   const p = toPurchase(saved);
   store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
   await afterPurchase(p, before);
   return p;
+}
+
+/* A lot's Spent alone: what the bank charged (typed), or back to auto
+ * (spentAuto true). A frozen lot takes this too: it is the one thing of it
+ * that may be corrected. */
+export async function saveLotSpent(id, { spentAll, spentAuto }) {
+  const p = (store.mirror.purchases || {})[id];
+  if (!p || p.userId !== me()) throw new Error('That lot no longer exists.');
+  const body = spentOf({ spentAll, spentAuto }, p, ticketsOfLot(p.id));
+  const saved = await must(supa.from('purchases').update(body).eq('id', p.id).select().maybeSingle()).catch(e => {
+    if (/spent_(all|auto)/i.test(String(e && e.message))) throw new Error('Run schema.sql again in Supabase: this database cannot keep what a lot cost in lek yet.');
+    throw e;
+  });
+  if (!saved) throw new Error('That lot no longer exists.');
+  const next = toPurchase(saved);
+  store.mutate(m => { m.purchases[next.id] = next; });
+  return next;
+}
+
+/* a lot's auto Spent worked out again after its tickets changed (a typed one stays) */
+async function refreshSpent(purchaseId) {
+  const p = (store.mirror.purchases || {})[purchaseId];
+  if (!p || p.spentAuto === false) return;
+  const next = autoSpentOf(store.mirror, p, ticketsOfLot(p.id));
+  if (next === p.spentAll) return;
+  const saved = await must(supa.from('purchases').update({ spent_all: next }).eq('id', p.id).select().maybeSingle()).catch(() => null);
+  if (saved) store.mutate(m => { m.purchases[saved.id] = toPurchase(saved); });
 }
 
 /* the PDFs of some lots, gone from the bucket (before the lots go: the
@@ -676,8 +733,10 @@ export async function createTicketLot(fields, pages) {
   const priced = list.filter(x => Number(x.price) > 0);
   const curs = [...new Set(priced.map(x => (SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL')))];
   const price = priced.length && curs.length === 1 ? Math.round(priced.reduce((n, x) => n + Number(x.price), 0) / priced.length * 100) / 100 : null;
-  const row = purchaseRow(Object.assign({}, fields, { qty: list.length, price, currency: curs.length === 1 ? curs[0] : fields.currency, assigned: {} }), userId);
-  const saved = await must(supa.from('purchases').insert([Object.assign({ id: U.newId('p'), user_id: userId }, row)]).select().single()).catch(needSchema);
+  const row = purchaseRow(Object.assign({}, fields, { qty: list.length, price, currency: curs.length === 1 ? curs[0] : fields.currency, assigned: {} }), userId,
+    list.map(x => ({ price: x.price, currency: x.currency })));
+  const id = U.newId('p');
+  const saved = await withoutSpent(row, r => must(supa.from('purchases').insert([Object.assign({ id, user_id: userId }, r)]).select().single())).catch(needSchema);
   const p = toPurchase(saved);
   store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
   try {
@@ -723,6 +782,8 @@ export async function uploadIntoLot(purchaseId, pages, ticks) {
     const assigned = cleanAssigned({ listings: {}, sales: {}, seats: a.seats, notes: a.notes, other }, list.length);
     const saved = await must(supa.from('purchases').update({ qty: list.length, assigned }).eq('id', p.id).select().single());
     store.mutate(mm => { mm.purchases[p.id] = toPurchase(saved); });
+    /* an auto Spent now goes by the tickets' own prices */
+    await refreshSpent(p.id);
   } catch (e) {
     await supa.storage.from('tickets').remove(out.map(t => t.filePath).filter(Boolean)).catch(() => {});
     await must(supa.from('tickets').delete().in('id', out.map(t => t.id))).catch(() => {});
@@ -814,6 +875,7 @@ export async function updateTicket(id, fields) {
   if (!row) throw new Error('That ticket no longer exists.');
   const next = toTicket(row);
   store.mutate(m => { m.tickets[next.id] = next; });
+  if ('price' in body || 'currency' in body) await refreshSpent(next.purchaseId);
   return next;
 }
 
@@ -827,7 +889,8 @@ export async function replaceTicketPdf(id, bytes) {
   if (row) store.mutate(m => { m.tickets[row.id] = toTicket(row); });
 }
 
-/* one ticket out of its lot (its file too); the lot holds one fewer */
+/* one ticket out of its lot (its file too); the lot holds one fewer. An
+ * auto Spent drops by that ticket's share; a typed one (the bank's charge) stays. */
 export async function deleteTicket(id) {
   const t = ownTicket(id);
   const p = (store.mirror.purchases || {})[t.purchaseId];
@@ -843,7 +906,100 @@ export async function deleteTicket(id) {
       .filter(x => Number(x.qty) > 0);
     const saved = await must(supa.from('purchases').update({ qty: rest.length, assigned: cleanAssigned(a, rest.length) }).eq('id', p.id).select().maybeSingle());
     if (saved) store.mutate(m => { m.purchases[saved.id] = toPurchase(saved); });
+    await refreshSpent(p.id);
   }
+}
+
+/* ---------------- deposits -----------------------------------------
+ * A payout that reached the bank, in both currencies (amount in the
+ * currency viagogo paid out in, amount_all the lek the bank credited), and
+ * the viagogo sales it paid: one currency per deposit, a sale in one
+ * deposit at most. The rate is the bank's own: the database works it out. */
+
+/* the database's refusals about deposits (supabase/schema.sql), in words */
+function depositErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/deposit_currency/.test(msg)) return new Error('A deposit is in one currency: every sale in it was paid in that currency.');
+  if (/deposit_sales_one|duplicate key/i.test(msg)) return new Error('A sale you ticked is in another deposit already.');
+  if (/deposit_not_yours|sale_not_yours/.test(msg)) return new Error('That belongs to someone else.');
+  if (/public\.deposit|'deposit/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database has no deposits yet.');
+  return e instanceof Error ? e : new Error(msg);
+}
+
+/* fields = { id?, receivedOn, currency, amount, amountAll, allAuto, bank, notes, saleIds } */
+export async function saveDeposit(fields) {
+  const userId = me();
+  const m = store.mirror;
+  const before = fields.id ? (m.deposits || {})[fields.id] : null;
+  if (fields.id && (!before || before.userId !== userId)) throw new Error('That deposit no longer exists.');
+  const currency = fields.currency !== 'ALL' && SK.profit.CURRENCIES.includes(fields.currency) ? fields.currency : null;
+  if (!currency) throw new Error('Pick the currency viagogo paid out in.');
+  const ids = [...new Set((fields.saleIds || []).map(String))];
+  for (const sid of ids) {
+    const s = (m.sales || {})[sid];
+    if (!s || s.userId !== userId) throw new Error('That sale is not saved yet: scan My Sales on a PC first.');
+    if ((s.currency || 'USD') !== currency) throw new Error(`Sale #${sid.slice(-5)} was paid in ${s.currency}: a deposit is in one currency.`);
+    if ((m.depositSales || []).some(k => k.saleId === sid && k.depositId !== fields.id)) throw new Error(`Sale #${sid.slice(-5)} is in another deposit already.`);
+  }
+  const amount = round2(fields.amount);
+  const amountAll = round2(fields.amountAll);
+  if (!(amount > 0)) throw new Error(`Type the ${currency} that came.`);
+  if (!(amountAll > 0)) throw new Error('Type the lek the bank credited.');
+  const text = (x, n) => String(x === null || x === undefined ? '' : x).trim().slice(0, n);
+  const row = {
+    received_on: DATE.test(fields.receivedOn || '') ? fields.receivedOn : new Date().toISOString().slice(0, 10),
+    currency, amount, amount_all: amountAll, all_auto: fields.allAuto === true,
+    bank: text(fields.bank, 60), notes: text(fields.notes, 200)
+  };
+  /* the sales it no longer pays go first: the deposit may change currency */
+  const had = (m.depositSales || []).filter(k => k.depositId === fields.id).map(k => k.saleId);
+  const drop = had.filter(sid => !ids.includes(sid));
+  if (before && drop.length) await must(supa.from('deposit_sales').delete().eq('deposit_id', before.id).in('sale_id', drop)).catch(e => { throw depositErr(e); });
+  const saved = await (before
+    ? must(supa.from('deposits').update(row).eq('id', before.id).select().maybeSingle())
+    : must(supa.from('deposits').insert([Object.assign({ id: U.newId('d'), user_id: userId }, row)]).select().single())).catch(e => { throw depositErr(e); });
+  if (!saved) throw new Error('That deposit no longer exists.');
+  const d = toDeposit(saved);
+  const add = ids.filter(sid => !had.includes(sid));
+  let rows = [];
+  if (add.length) {
+    rows = await must(supa.from('deposit_sales').insert(add.map(sid => ({ deposit_id: d.id, sale_id: sid, user_id: userId }))).select()).catch(async e => {
+      /* a new deposit whose sales were refused is not kept */
+      if (!before) await must(supa.from('deposits').delete().eq('id', d.id)).catch(() => {});
+      throw depositErr(e);
+    });
+  }
+  store.mutate(mm => {
+    (mm.deposits = mm.deposits || {})[d.id] = d;
+    mm.depositSales = (mm.depositSales || []).filter(k => !(k.depositId === d.id && drop.includes(k.saleId))).concat((rows || []).map(toDepositSale));
+  });
+  return d;
+}
+
+/* A deposit gone (its sales go back to waiting for the bank): hidden at
+ * once, deleted once the undo time is up. The sales themselves stay. */
+export function deleteDepositWithUndo(id, label) {
+  const d = (store.mirror.deposits || {})[id];
+  if (!d) throw new Error('That deposit no longer exists.');
+  if (d.userId !== me()) throw new Error('That deposit belongs to someone else.');
+  const set = on => {
+    const h = Object.assign({}, store.hiddenDeposits);
+    if (on) h[d.id] = true; else delete h[d.id];
+    store.hiddenDeposits = h;
+  };
+  set(true);
+  let undone = false;
+  store.toast(`Deleted ${label}`, { action: { label: 'Undo', run: () => { undone = true; set(false); } } });
+  setTimeout(async () => {
+    if (undone) return;
+    try {
+      await must(supa.from('deposits').delete().eq('id', d.id));
+      store.mutate(m => { delete (m.deposits || {})[d.id]; m.depositSales = (m.depositSales || []).filter(k => k.depositId !== d.id); });
+    } catch (e) {
+      store.toast(`Could not delete: ${depositErr(e).message}`, { tone: 'bad' });
+    }
+    set(false);
+  }, 5200);
 }
 
 /* a short-lived link to a ticket's PDF (download: saved as a file, not opened) */

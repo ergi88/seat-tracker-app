@@ -47,7 +47,15 @@
  *   saleLots[saleId] = [{ lot, qty, tickets? }]: which lots a sale's tickets came from
  *   buyOfLots(parts)  what those tickets cost: a ticket's own price, else its lot's
  * All money in lek.
+ *
+ * What a lot cost in lek is its Spent (purchase.spentAll): what the bank
+ * charged, kept as it was, whatever the rate does since. A lot of tickets
+ * shares it out in proportion to each ticket's price. A lot with no Spent
+ * yet is worked out at the rate of the day it was bought (an estimate).
+ * A sale outside viagogo brought its own lek (other.lek), else its price at
+ * the rate of its day.
  * ------------------------------------------------------------------ */
+import { SK } from './sk.js';
 
 const ACTIVE = new Set(['active', 'pending']);
 const norm = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -125,27 +133,38 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
   for (const t of tickets || []) (ticketsOf[t.purchaseId] = ticketsOf[t.purchaseId] || []).push(t);
   for (const list of Object.values(ticketsOf)) list.sort(byPage);
 
-  /* the lots, with what one ticket of each cost */
+  /* the lots, with what one ticket of each cost: its share of the lot's
+   * Spent, else its price at the rate of the day it was bought */
   const lots = (purchases || []).map(p => {
     const key = keyOf(p);
     const g = group(key, { title: p.eventTitle });
     const ev = evByKey[key];
     const sec = ev && p.sectorId ? (ev.sectors || []).find(s => s.id === String(p.sectorId)) : null;
+    const own = ticketsOf[p.id] || [];
+    const qty = own.length || Number(p.qty) || 0;
+    const at = Date.parse(p.boughtOn) || 0;
+    const kept = Number(p.spentAll) > 0;
     let each = null;
     let priceFrom = null;
-    if (Number(p.price) > 0) { each = lekOf(Number(p.price), p.currency, Date.parse(p.boughtOn) || 0); priceFrom = 'paid'; }
+    if (kept && qty) { each = Number(p.spentAll) / qty; priceFrom = 'paid'; }
+    else if (Number(p.price) > 0) { each = lekOf(Number(p.price), p.currency, at); priceFrom = 'paid'; }
     else if (sec && sec.price) { each = lekOf(sec.price.amount, sec.price.currency, 0); priceFrom = 'list'; }
+    /* a ticket's own price in lek, at the rate of the day: its weight in the lot's Spent */
+    const priceL = t => (Number(t.price) > 0 ? lekOf(Number(t.price), t.currency || 'ALL', at) : null);
+    const shares = kept && own.length ? SK.profit.splitLek(Number(p.spentAll), own.map(t => priceL(t) || Number(t.price) || 0)) : null;
     const a = assignedOf(p);
-    const own = ticketsOf[p.id] || [];
     const lot = {
-      id: p.id, p, key, qty: own.length || Number(p.qty) || 0, each, priceFrom,
+      id: p.id, p, key, qty, each, priceFrom,
+      /* spentL: the Spent kept (null: none yet, so worked out, an estimate unless in lek) */
+      spentL: kept ? Number(p.spentAll) : null, spentAuto: p.spentAuto !== false,
+      estimate: !kept && priceFrom === 'paid' && (p.currency || 'ALL') !== 'ALL',
       kind: own.length ? 'tickets' : 'count', frozen: !!p.frozen,
       code: sec ? sec.code : p.section || '', seats: a.seats.trim(), notes: a.notes,
       on: [], hand: [], sales: [], other: [], sold: 0, listed: 0, payoutL: 0, listedL: 0, unpaidL: 0,
       elsewhere: 0, noPrice: 0, unsold: 0,
-      tickets: own.map(t => ({
+      tickets: own.map((t, i) => ({
         ticket: t, lotId: p.id, state: 'free', listings: [], links: [], sale: null, guess: false, other: null,
-        eachL: Number(t.price) > 0 ? lekOf(Number(t.price), t.currency || 'ALL', Date.parse(p.boughtOn) || 0) : each
+        eachL: shares ? shares[i] : Number(t.price) > 0 ? priceL(t) : each
       }))
     };
     g.lots.push(lot);
@@ -201,11 +220,13 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     }
   }
 
-  /* tickets sold outside viagogo, typed on the lot; a lot of tickets says which */
+  /* tickets sold outside viagogo, typed on the lot; a lot of tickets says which.
+   * What one brought: its own lek (all its tickets), else its price at the rate of its day */
   for (const lot of lots) {
     for (const x of assignedOf(lot.p).other) {
       let q = Math.round(Number(x.qty)) || 0;
       if (q <= 0) continue;
+      const keptEach = Number(x.lek) > 0 ? Number(x.lek) / q : null;
       if (lot.kind === 'tickets') {
         let took = x.tickets.map(id => ticketById[id]).filter(e => e && e.lotId === lot.id && e.state === 'free');
         if (!x.tickets.length) took = lot.tickets.filter(e => e.state === 'free').slice(0, q);
@@ -213,7 +234,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
         q = took.length;
         if (!q) continue;
       }
-      const each = Number(x.price) > 0 ? lekOf(Number(x.price), x.currency || 'ALL', Date.parse(x.on) || 0) : null;
+      const each = keptEach !== null ? keptEach : Number(x.price) > 0 ? lekOf(Number(x.price), x.currency || 'ALL', Date.parse(x.on) || 0) : null;
       lot.sold += q;
       lot.elsewhere += q;
       if (each !== null && fin(each)) lot.payoutL += q * each; else lot.noPrice += q;
@@ -426,8 +447,10 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
  * A part with tickets counts each at its own price, else its lot's paid
  * price; a part of a counted lot, at the lot's paid price. In the one
  * currency they share, else in lek. Tickets with no paid price are left
- * out (counted in `unpriced`).
- * -> { amount, currency, qty, unpriced } or null when no part has a price */
+ * out (counted in `unpriced`). lek: what one cost in lek, as their lots
+ * cost it (their Spent, else the rate of the day they were bought), so a
+ * sale costs exactly what its lots did; null when a part has no lek.
+ * -> { amount, currency, qty, unpriced, lek } or null when no part has a price */
 export function buyOfLots(parts) {
   const units = [];                          // { amount, currency, eachL, n }
   let unpriced = 0;
@@ -451,12 +474,13 @@ export function buyOfLots(parts) {
   }
   const qty = units.reduce((n, u) => n + u.n, 0);
   if (!qty) return null;
+  const lek = units.every(u => u.eachL !== null && fin(u.eachL)) ? units.reduce((n, u) => n + u.n * u.eachL, 0) / qty : null;
   const curs = new Set(units.map(u => u.currency));
   if (curs.size === 1) {
     const amount = units.reduce((n, u) => n + u.n * u.amount, 0) / qty;
-    return { amount: Math.round(amount * 100) / 100, currency: [...curs][0], qty, unpriced };
+    return { amount: Math.round(amount * 100) / 100, currency: [...curs][0], qty, unpriced, lek };
   }
-  return { amount: Math.round(units.reduce((n, u) => n + u.n * u.eachL, 0) / qty), currency: 'ALL', qty, unpriced };
+  return { amount: Math.round(units.reduce((n, u) => n + u.n * u.eachL, 0) / qty), currency: 'ALL', qty, unpriced, lek };
 }
 
 /* one event's lots added up, and what the tickets left must bring */

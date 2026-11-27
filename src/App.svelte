@@ -26,6 +26,7 @@
   import AccountSheet from './routes/AccountSheet.svelte';
   import PurchaseSheet from './routes/PurchaseSheet.svelte';
   import NewLotSheet from './routes/NewLotSheet.svelte';
+  import DepositSheet from './routes/DepositSheet.svelte';
   import PricesSheet from './routes/PricesSheet.svelte';
 
   const route = $derived(router.route);
@@ -84,6 +85,7 @@
       {:else if sheet.kind === 'prices'}<PricesSheet eventKey={sheet?.eventKey} />
       {:else if sheet.kind === 'purchase'}<PurchaseSheet id={sheet?.id} eventKey={sheet?.eventKey} vgEventId={sheet?.vgEventId} requestId={sheet?.requestId} listingId={sheet?.listingId} saleId={sheet?.saleId} />
       {:else if sheet.kind === 'newlot'}<NewLotSheet purchaseId={sheet?.purchaseId} />
+      {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
       {/if}
     {/key}
   {/if}

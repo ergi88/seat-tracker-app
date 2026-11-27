@@ -1,10 +1,12 @@
 <script>
   /* Your viagogo listings and sales, as the PCs last read them, with the
-   * profit in lek worked out exactly as the extension does. */
+   * profit in lek worked out exactly as the extension does; and the Bank:
+   * the payouts that reached your bank, at the bank's own rate. */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import Calculator from './Calculator.svelte';
   import SalesBook from '../ui/SalesBook.svelte';
+  import BankBook from '../ui/BankBook.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
@@ -63,10 +65,11 @@
   <div class="seg" role="tablist">
     <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => setTab('listings')}>Listings</button>
     <button role="tab" class:on={tab === 'sales'} aria-selected={tab === 'sales'} onclick={() => setTab('sales')}>Sales</button>
+    <button role="tab" class:on={tab === 'bank'} aria-selected={tab === 'bank'} onclick={() => setTab('bank')}>Bank</button>
     <button role="tab" class:on={tab === 'calc'} aria-selected={tab === 'calc'} onclick={() => setTab('calc')}>Calculator</button>
   </div>
 
-  {#if tab !== 'calc'}
+  {#if tab === 'listings' || tab === 'sales'}
   <label class="search">
     <Icon name="search" size={18} />
     <input class="input" type="search" bind:value={q} enterkeyhint="search" autocapitalize="characters" autocomplete="off"
@@ -79,6 +82,8 @@
     <div class="skeleton"></div>
   {:else if tab === 'calc'}
     <Calculator />
+  {:else if tab === 'bank'}
+    <BankBook />
   {:else if tab === 'listings'}
     <div class="hero">
       <div><span class="l">Profit if all sell</span><b class="num {listingTotals.profit >= 0 ? 'ok' : 'bad'}">{lek(listingTotals.profit, true)}</b></div>
@@ -129,7 +134,7 @@
 </Page>
 
 <style>
-  .seg { display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 3px; margin-top: 14px; border-radius: 11px; background: var(--softer); }
+  .seg { display: grid; grid-template-columns: repeat(4, 1fr); padding: 3px; margin-top: 14px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; transition: background .2s, color .2s; }
   .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
   .hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }

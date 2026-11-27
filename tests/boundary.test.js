@@ -3,7 +3,8 @@
  * request_state being written only by them, with one exception: the
  * extension's own reset of a request's baseline after you change it.
  * Tickets, the listings they are on and their PDFs are written in one
- * place (lib/actions.js), and the PDFs only ever go to the "tickets" bucket. */
+ * place (lib/actions.js), and the PDFs only ever go to the "tickets" bucket.
+ * So are deposits and the sales they paid. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -46,6 +47,14 @@ test('request_state: only the baseline reset (a delete of one request\'s row)', 
 
 test('tickets and the listings they are on: written by lib/actions.js alone', () => {
   for (const t of ['tickets', 'listing_tickets']) {
+    const w = writesTo(t);
+    assert.ok(w.length > 0, `${t} is written somewhere`);
+    assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `${t} is written only in ${ACTIONS}`);
+  }
+});
+
+test('deposits and the sales they paid: written by lib/actions.js alone', () => {
+  for (const t of ['deposits', 'deposit_sales']) {
     const w = writesTo(t);
     assert.ok(w.length > 0, `${t} is written somewhere`);
     assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `${t} is written only in ${ACTIONS}`);
