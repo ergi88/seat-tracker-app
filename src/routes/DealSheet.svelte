@@ -10,7 +10,8 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale } from '../lib/actions.js';
+  import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale,
+    reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day } from '../lib/fmt.js';
 
@@ -64,7 +65,9 @@
   const picks = $derived(l && inv ? inv.toPick.filter(k => k.listing.id === l.id) : []);
   const offHere = $derived(l && inv ? inv.takeOff.filter(e => e.listing.id === l.id) : []);
   const seatOf = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || t.serial || 'Ticket';
-  const tState = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold') : e.state === 'listed' ? 'listed' : e.state === 'unsold' ? 'unsold' : 'not listed');
+  const tState = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold')
+    : e.state === 'reserved' ? (e.reservation && e.reservation.confirmedAt ? 'sold, waiting for its sale' : e.guess ? 'reserved? pick which' : 'reserved')
+    : e.state === 'listed' ? 'listed' : e.state === 'unsold' ? 'unsold' : 'not listed');
   /* your tickets for this event not sold yet and not on it; one on another
    * active listing of the same market cannot come (it is shown, greyed) */
   const candidates = $derived.by(() => {
@@ -92,6 +95,36 @@
     picked = Object.assign({}, picked, { [k.sale.id]: n });
   }
   const savePick = k => act(() => setTicketSale([...pickOf(k)], k.sale.id), `Sale #${String(k.sale.id).slice(-5)}: tickets picked`);
+
+  /* ---------------- buyers viagogo is checking (reservations, by hand) ---------------- */
+  const resHere = $derived(cov ? cov.reservations || [] : []);
+  const plural = (n, w) => SK.util.plural(n, w);
+  /* which tickets each holds, as you tick them (unsaved: its own, else the guess) */
+  let resPicked = $state({});
+  const resPickOf = x => resPicked[x.r.id] || new Set([...x.picked, ...x.guessed].map(e => e.ticket.id));
+  function toggleRes(x, id) {
+    const n = new Set(resPickOf(x));
+    if (n.has(id)) n.delete(id); else n.add(id);
+    resPicked = Object.assign({}, resPicked, { [x.r.id]: n });
+  }
+  async function saveResPick(x) {
+    const out = await act(() => pickReserved(x.r.id, [...resPickOf(x)]), 'Its tickets saved');
+    if (out !== undefined) { const next = Object.assign({}, resPicked); delete next[x.r.id]; resPicked = next; }
+  }
+  const confirmRes = x => act(() => confirmReservation(x.r.id), s => (s ? `Confirmed: joined sale #${String(s).slice(-5)}` : 'Confirmed: sold, waiting for its sale on My Sales'));
+  const joinTo = (x, s) => act(() => joinReservation(x.r.id, s.id), `Joined sale #${String(s.id).slice(-5)}`);
+  function cancelRes(x) {
+    if (!confirm(`Cancel the reservation of ${plural(x.r.tickets, 'ticket')}? Nothing of it is kept; viagogo puts the tickets back on the listing.`)) return;
+    act(() => cancelReservation(x.r.id), 'Reservation cancelled: the tickets are listed again');
+  }
+  /* a new one: how many, and its seats when viagogo gave them */
+  let reserving = $state(false);
+  let rq = $state(1);
+  let rseats = $state('');
+  async function saveReserve() {
+    const out = await act(() => reserveTickets(l.id, { tickets: rq, seats: rseats }), `Reserved: ${plural(rq, 'ticket')}`);
+    if (out !== undefined) { reserving = false; rq = 1; rseats = ''; }
+  }
 
   let tab = $state(firstTab || (requestId ? 'seats' : 'listing'));
   /* the open tab rides on the sheet, so a reload of the app (back from viagogo) reopens it */
@@ -417,6 +450,55 @@
           </div>
           <p class="tiny muted pad">A lot's price is this listing's buy price for its tickets.</p>
 
+          <!-- buyers viagogo is checking: marked by hand, confirmed or cancelled here -->
+          {#if resHere.length || live}
+            <h3 class="section-title">Reserved{resHere.length ? ` · ${resHere.reduce((n, x) => n + x.r.tickets, 0)}` : ''}</h3>
+          {/if}
+          {#each resHere as x (x.r.id)}
+            {@const sel = resPickOf(x)}
+            <div class="pick rsv" class:rsv-ok={!!x.r.confirmedAt}>
+              <b>{x.r.confirmedAt ? 'Sold' : 'Reserved'} · {plural(x.r.tickets, 'ticket')}{x.r.seats ? ` · seats ${x.r.seats}` : ''}</b>
+              <span class="tiny muted">{x.r.confirmedAt ? `Confirmed ${ago(x.r.confirmedAt)}: sold, waiting for its sale on My Sales` : `Since ${ago(x.r.createdAt)}: viagogo is checking the buyer`}{x.noLot ? ` · ${x.noLot} with no lot` : ''}</span>
+              {#if x.candidates.length}
+                <span class="tiny muted">{x.picked.length ? 'Its tickets:' : 'Which tickets? Until you pick, the first unsold ones on the listing stand for it.'}</span>
+                {#each x.candidates as e (e.ticket.id)}
+                  <label class="check"><input type="checkbox" checked={sel.has(e.ticket.id)} disabled={busy || (!sel.has(e.ticket.id) && sel.size >= x.r.tickets)}
+                    onchange={() => toggleRes(x, e.ticket.id)} /> {seatOf(e.ticket)}{e.ticket.serial ? ` · ${e.ticket.serial}` : ''}</label>
+                {/each}
+                {#if resPicked[x.r.id]}<button class="btn small" onclick={() => saveResPick(x)} disabled={busy}>Save {sel.size} as its tickets</button>{/if}
+              {/if}
+              {#if x.r.confirmedAt && x.sales.length === 1}
+                <span class="tiny">Its sale #{String(x.sales[0].id).slice(-5)} is read: it holds the tickets, and the reservation joins it by itself.</span>
+                <button class="btn small" onclick={() => joinTo(x, x.sales[0])} disabled={busy}>Join it now</button>
+              {:else if x.r.confirmedAt && x.sales.length > 1}
+                <span class="tiny"><b>Which sale is it?</b> More than one sale of {plural(x.r.tickets, 'ticket')} came on this listing.</span>
+                {#each x.sales as s (s.id)}
+                  <button class="btn small" onclick={() => joinTo(x, s)} disabled={busy}>Sale #{String(s.id).slice(-5)}{s.soldOn ? ` · ${s.soldOn}` : ''}{s.seats ? ` · seats ${s.seats}` : ''}</button>
+                {/each}
+              {/if}
+              <div class="row2">
+                {#if !x.r.confirmedAt}<button class="btn small primary" onclick={() => confirmRes(x)} disabled={busy}>Confirm</button>{/if}
+                <button class="btn small" onclick={() => cancelRes(x)} disabled={busy}>Cancel</button>
+              </div>
+            </div>
+          {/each}
+          {#if live}
+            {#if reserving}
+              <div class="choose">
+                <b>A buyer reserved tickets</b>
+                <span class="tiny muted">viagogo asked you to reserve them while it checks the buyer. Confirm once it says yes; cancel if the sale falls through.</span>
+                <div class="line-card"><span>Tickets</span><Stepper value={rq} min={1} max={99} onchange={n => (rq = n)} /></div>
+                <label class="field"><span>Seats, if viagogo gave them</span><input class="input" bind:value={rseats} autocomplete="off" placeholder="e.g. 3-4" /></label>
+                <div class="row2">
+                  <button class="btn" onclick={() => (reserving = false)} disabled={busy}>Cancel</button>
+                  <button class="btn primary grow1" onclick={saveReserve} disabled={busy}>Reserve {plural(rq, 'ticket')}</button>
+                </div>
+              </div>
+            {:else}
+              <div class="box"><button class="line add-buy" onclick={() => (reserving = true)}><Icon name="plus" size={18} /> A buyer reserved tickets</button></div>
+            {/if}
+          {/if}
+
           {#each offHere as e (e.key)}
             <div class="alarm">
               <span class="grow lotline"><b>Take {seatOf(e.ticket)} off this listing</b>
@@ -741,6 +823,9 @@
   .alarm { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--badbg); }
   .alarm b { color: var(--bad); }
   .pick, .choose { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--accent-soft); }
+  .pick.rsv { background: var(--boughtbg); }
+  .pick.rsv.rsv-ok { background: var(--okbg); }
+  .pick.rsv .row2 .btn { flex: 1; }
   .check.dim { opacity: .5; }
   .row2 { display: flex; gap: 8px; }
   .grow1 { flex: 1; }

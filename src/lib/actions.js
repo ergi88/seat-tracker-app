@@ -13,7 +13,7 @@
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale } from './shapes.js';
+import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
@@ -468,7 +468,8 @@ function ticketErr(e) {
   if (/ticket_double_listed/.test(msg)) return new Error('A ticket is already on another active listing on that market: take it off there first.');
   if (/listing_over_count/.test(msg)) return new Error('That listing holds fewer tickets than that: pick fewer, or raise its tickets on viagogo first.');
   if (/lot_frozen/.test(msg)) return new Error(FROZEN);
-  if (/ticket_not_yours|listing_not_yours|sale_not_yours/.test(msg)) return new Error('That belongs to someone else.');
+  if (/ticket_not_yours|listing_not_yours|sale_not_yours|reservation_not_yours/.test(msg)) return new Error('That belongs to someone else.');
+  if (/reservation/i.test(msg) && /does not exist|schema cache|could not find/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database has no reservations yet.');
   if (/public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'|Bucket not found/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database has no tickets yet.');
   if (/status_pin|pinned_over/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database cannot keep a status set by hand yet.');
   if (/\b(delivery|received_at)\b/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database does not know how tickets come yet.');
@@ -1083,6 +1084,96 @@ export async function setTicketPin(id, status, over) {
   return next;
 }
 
+/* ---------------- reservations ---------------------------------------
+ * viagogo: "Please reserve these tickets while we run our final checks on
+ * the buyer". Marked by hand on a listing of yours: how many of its tickets,
+ * their seats when known, and which tickets when you pick them (else the
+ * listing's unsold ones stand for it, in page order: lib/lots.js). Confirm
+ * (viagogo said yes) makes them sold; the database joins it to its sale once
+ * that is read (schema.sql confirm_reservation, and a trigger on new sales).
+ * When more than one sale could be it, you say which (joinReservation).
+ * Cancel deletes it: no trace, the tickets are listed again. */
+
+function ownReservation(id) {
+  const r = ((store.mirror && store.mirror.reservations) || {})[String(id)];
+  if (!r) throw new Error('That reservation is gone.');
+  if (r.userId !== me()) throw new Error('That reservation belongs to someone else.');
+  return r;
+}
+
+export async function reserveTickets(listingId, { tickets, seats = '', ticketIds = [] } = {}) {
+  const userId = me();
+  const l = store.mirror.listings[String(listingId)];
+  if (!l) throw new Error('That listing is not saved yet: read your viagogo listings on a PC first.');
+  if (l.userId !== userId) throw new Error('That listing belongs to someone else.');
+  const n = Math.round(Number(tickets));
+  if (!(n >= 1 && n <= 99)) throw new Error('How many tickets did the buyer take?');
+  if ((ticketIds || []).length > n) throw new Error(`Pick ${n} at most.`);
+  const row = await must(supa.from('reservations').insert([{ id: U.newId('r'), user_id: userId, listing_id: l.id, tickets: n, seats: String(seats || '').trim().slice(0, 80) }])
+    .select().single()).catch(e => { throw ticketErr(e); });
+  const r = toReservation(row);
+  store.mutate(m => { (m.reservations = m.reservations || {})[r.id] = r; });
+  if ((ticketIds || []).length) await pickReserved(r.id, ticketIds);
+  return r;
+}
+
+/* which tickets a reservation holds: these (none: the listing's unsold ones stand for it) */
+export async function pickReserved(id, ticketIds) {
+  const r = ownReservation(id);
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (ids.length > r.tickets) throw new Error(`It holds ${r.tickets}: pick ${r.tickets} at most.`);
+  for (const tid of ids) {
+    const t = ownTicket(tid);
+    if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`);
+  }
+  const drop = Object.values(store.mirror.tickets || {}).filter(t => t.reservationId === r.id && !ids.includes(t.id)).map(t => t.id);
+  const put = (rows) => store.mutate(m => { for (const x of rows || []) m.tickets[x.id] = toTicket(x); });
+  if (drop.length) put(await must(supa.from('tickets').update({ reservation_id: null }).in('id', drop).select()).catch(e => { throw ticketErr(e); }));
+  if (ids.length) put(await must(supa.from('tickets').update({ reservation_id: r.id }).in('id', ids).select()).catch(e => { throw ticketErr(e); }));
+  return ids.length;
+}
+
+/* the reservation and its tickets as the database has them now: joined to
+ * its sale, it is gone and its tickets are that sale's */
+async function refreshReservation(r, joined) {
+  if (joined) {
+    const ids = Object.values(store.mirror.tickets || {}).filter(t => t.reservationId === r.id).map(t => t.id);
+    const rows = ids.length ? await must(supa.from('tickets').select('*').in('id', ids)) : [];
+    store.mutate(m => { delete (m.reservations || {})[r.id]; for (const x of rows || []) m.tickets[x.id] = toTicket(x); });
+    return;
+  }
+  const row = await must(supa.from('reservations').select('*').eq('id', r.id).maybeSingle());
+  store.mutate(m => { if (row) (m.reservations = m.reservations || {})[r.id] = toReservation(row); else delete (m.reservations || {})[r.id]; });
+}
+
+/* viagogo said yes: sold from now. -> the sale it joined, or null (it waits for its sale) */
+export async function confirmReservation(id) {
+  const r = ownReservation(id);
+  const sale = await must(supa.rpc('confirm_reservation', { p_id: r.id })).catch(e => { throw ticketErr(e); });
+  await refreshReservation(r, sale);
+  return sale || null;
+}
+
+/* the sale a confirmed reservation became, when more than one could be */
+export async function joinReservation(id, saleId) {
+  const r = ownReservation(id);
+  const s = (store.mirror.sales || {})[saleId];
+  if (!s || s.userId !== me()) throw new Error('That sale is not saved yet: scan My Sales on a PC first.');
+  await must(supa.rpc('join_reservation', { p_id: r.id, p_sale: s.id })).catch(e => { throw ticketErr(e); });
+  await refreshReservation(r, s.id);
+  return s.id;
+}
+
+/* the sale fell through: no trace, its tickets are listed again */
+export async function cancelReservation(id) {
+  const r = ownReservation(id);
+  await must(supa.from('reservations').delete().eq('id', r.id)).catch(e => { throw ticketErr(e); });
+  store.mutate(m => {
+    delete (m.reservations || {})[r.id];
+    for (const t of Object.values(m.tickets || {})) if (t.reservationId === r.id) m.tickets[t.id] = Object.assign({}, t, { reservationId: null });
+  });
+}
+
 /* a PDF for one ticket (one page): its first, or a new one over the old */
 export async function replaceTicketPdf(id, bytes) {
   const t = ownTicket(id);
@@ -1227,8 +1318,9 @@ export async function ticketFile(id) {
 
 /* ---------------- after each sync ------------------------------------
  * Your own data only, and safe to run again: a sale whose Seats name its
- * tickets marks them; a status set by hand whose facts have changed since
- * is cleared; PDFs 7 days past their event go (the ticket stays, with "PDF
+ * tickets marks them, and so does a reservation; a confirmed reservation
+ * that only one sale can be joins it (as the database would); a status set
+ * by hand whose facts have changed since is cleared; PDFs 7 days past their event go (the ticket stays, with "PDF
  * deleted after the event"); once a day, files no ticket points at any
  * more go too (a lot deleted with its event on a PC, say). */
 
@@ -1238,7 +1330,7 @@ let tidying = null;
 export function afterSync() {
   if (tidying || !store.user || store.demo || !store.mirror || !store.mirror.fingerprints || store.mirror.fingerprints.tickets === undefined) return tidying;
   tidying = (async () => {
-    for (const [what, run] of [['match sales', autoSell], ['stale pins', clearStalePins], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
+    for (const [what, run] of [['match sales', autoSell], ['match reservations', autoReserve], ['join reservations', autoJoin], ['stale pins', clearStalePins], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
       try { await run(); } catch (e) { console.warn('[seat-tracker] ' + what + ':', e.message); }
     }
   })().finally(() => { tidying = null; });
@@ -1250,6 +1342,32 @@ async function autoSell() {
   if (!v || !v.inventory) return 0;
   let n = 0;
   for (const x of autoSellPlan(v.inventory.toPick)) n += await setTicketSale(x.ticketIds, x.saleId).catch(() => 0);
+  return n;
+}
+
+/* a reservation whose seats name exactly its tickets on the listing, none picked yet: those */
+async function autoReserve() {
+  const v = store.view;
+  if (!v || !v.inventory || !v.inventory.reservations) return 0;
+  const picks = v.inventory.reservations.filter(x => x.r.seats && !x.picked.length)
+    .map(x => ({ sale: { id: x.r.id, seats: x.r.seats, tickets: x.r.tickets, row: '' }, matched: 0, candidates: x.candidates }));
+  let n = 0;
+  for (const p of autoSellPlan(picks)) n += await pickReserved(p.saleId, p.ticketIds).catch(() => 0);
+  return n;
+}
+
+/* a confirmed reservation that only one sale can be, and the only confirmed
+ * one of its size on its listing: joined (the database checks again) */
+async function autoJoin() {
+  const v = store.view;
+  if (!v || !v.inventory || !v.inventory.reservations) return 0;
+  const all = v.inventory.reservations;
+  let n = 0;
+  for (const x of all.filter(y => y.r.confirmedAt && y.sales.length === 1)) {
+    const same = all.filter(y => y.r.confirmedAt && y.r.listingId === x.r.listingId && y.r.tickets === x.r.tickets);
+    if (same.length !== 1) continue;
+    if (await confirmReservation(x.r.id).catch(() => null)) n++;
+  }
   return n;
 }
 

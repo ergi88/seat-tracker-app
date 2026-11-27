@@ -483,3 +483,70 @@ test('lots still counted: not frozen, not of a past event, not already tickets',
   const inv = lotsOf({ events: [ev, pastEv], purchases: [counted, frozen, ticketed, old], tickets: tix(ticketed.id, 1), listings: [], sales: [], lekOf, isPaid, now: NOW });
   assert.deepEqual(stillCounted(inv).map(l => l.id), [counted.id]);
 });
+
+/* ---------------- reservations (a buyer viagogo is checking) ---------------- */
+const res = (id, listingId, tickets, extra) => Object.assign({ id, listingId, tickets, seats: '', confirmedAt: 0, createdAt: NOW - 3600000 }, extra);
+
+test('a reservation takes the listing\'s first unsold tickets until they are picked; viagogo lists the rest', () => {
+  const p = lot(4, 2575, {});
+  const t = tix(p.id, 4);
+  /* viagogo took 2 off the listing of 4 while it checks the buyer */
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 2)], reservations: [res('R1', 'L1', 2)] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['reserved', 'reserved', 'listed', 'listed']);
+  assert.deepEqual(x.tickets.map(e => e.status.key), ['reserved', 'reserved', 'listed', 'listed']);
+  assert.deepEqual([x.reserved, x.listed, x.free, x.inHand], [2, 2, 0, 4], 'reserved: not listed, not free, still in hand');
+  assert.equal(inv.cover.L1.reservations[0].guessed.length, 2);
+  assert.equal(inv.toBuy.length, 0);
+});
+
+test('the tickets picked for a reservation are its own; confirmed, they are sold', () => {
+  const p = lot(3, 2575, {});
+  const t = tix(p.id, 3, i => (i === 2 ? { reservationId: 'R1' } : {}));
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 2)],
+    reservations: [res('R1', 'L1', 1, { confirmedAt: NOW - 600000 })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => [e.state, e.status.key]), [['listed', 'listed'], ['listed', 'listed'], ['reserved', 'sold']]);
+  assert.equal(inv.cover.L1.reservations[0].picked[0].ticket.id, t[2].id);
+});
+
+test('a reservation on a listing of counted lots, and one no lot covers: still to buy', () => {
+  const p = lot(3, 1000, { listings: { L1: 3 } });
+  const inv = run({ purchases: [p], listings: [listing('L1', 1), listing('L2', 1)], reservations: [res('R1', 'L1', 2), res('R2', 'L2', 2)] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual([x.reserved, x.listed, x.free], [2, 1, 0]);
+  assert.deepEqual(x.statuses, { reserved: 2, listed: 1 });
+  assert.deepEqual(x.badges, { no_pdf: 3 }, 'reserved and listed, no PDF yet');
+  const tb = inv.toBuy.find(e => e.listing.id === 'L2');
+  assert.deepEqual([tb.reserved, tb.listed, tb.qty], [2, 1, 3], 'a buyer for 2 more than you have: to buy');
+});
+
+test('after the event a reservation still open stays one: not counted unsold', () => {
+  const past = Object.assign({}, ev, { time: Date.parse('2026-11-12T20:00:00') });
+  const p = lot(3, 2575, {});
+  const t = tix(p.id, 3);
+  const inv = lotsOf({ events: [past], purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 1, { time: past.time })],
+    sales: [], reservations: [res('R1', 'L1', 1)], lekOf, isPaid, now: NOW });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => e.status.key), ['reserved', 'unsold', 'unsold']);
+  assert.equal(x.unsold, 2);
+});
+
+test('a confirmed reservation that more than one sale could be: you say which', () => {
+  const p = lot(4, 2575, {});
+  const t = tix(p.id, 4);
+  const sales = [sale('S1', 2, 9000, { listingId: 'L1', soldOn: '2026-11-14' }), sale('S2', 2, 9000, { listingId: 'L1', soldOn: '2026-11-14' })];
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 4)], sales,
+    reservations: [res('R1', 'L1', 2, { confirmedAt: NOW })] });
+  assert.deepEqual(inv.toJoin.map(x => [x.r.id, x.sales.map(s => s.id)]), [['R1', ['S1', 'S2']]]);
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['sold', 'sold', 'sold', 'sold'], 'its sales hold the tickets; the reservation holds none, so nothing counts twice');
+  assert.equal(x.reserved, 0);
+});
+
+test('a confirmed reservation whose sale is read is that sale: no lot behind it counts once', () => {
+  const s = sale('S1', 2, 9000, { listingId: 'L1', soldOn: '2026-11-14' });
+  const inv = run({ listings: [listing('L1', 2)], sales: [s], reservations: [res('R1', 'L1', 2, { confirmedAt: NOW })] });
+  assert.deepEqual(inv.toBuy.map(e => [e.sold, e.listed, e.reserved, e.qty]), [[2, 2, 0, 4]]);
+  assert.deepEqual(inv.reservations.map(x => [x.r.id, x.sales.length, x.noLot]), [['R1', 1, 0]]);
+});

@@ -25,12 +25,14 @@
       <div class="bar" role="img" aria-label="{t.sold} sold, {t.listed} listed, {t.free} not listed of {t.bought}">
         <i class="sold" style:width="{pct(t.sold)}%"></i>
         <i class="listed" style:width="{pct(t.listed)}%"></i>
+        <i class="reserved" style:width="{pct(t.reserved)}%"></i>
         <i class="unlisted" style:width="{pct(t.free)}%"></i>
         <i class="gone" style:width="{pct(t.unsold)}%"></i>
       </div>
       <div class="legend">
         <span><i class="sold"></i>Sold <b class="num">{t.sold}</b></span>
         <span><i class="listed"></i>Listed <b class="num">{t.listed}</b></span>
+        {#if t.reserved}<span><i class="reserved"></i>Reserved <b class="num">{t.reserved}</b></span>{/if}
         <span><i class="unlisted"></i>Not listed <b class="num">{t.free}</b></span>
         {#if t.unsold}<span><i class="gone"></i>Unsold <b class="num">{t.unsold}</b></span>{/if}
       </div>
@@ -100,6 +102,7 @@
   .bar i { display: block; height: 100%; }
   .sold { background: var(--s-ok); }
   .listed { background: var(--accent); }
+  .reserved { background: var(--s-bought); }
   .unlisted { background: var(--s-low); }
   .gone { background: var(--s-none); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }

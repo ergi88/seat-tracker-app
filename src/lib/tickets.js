@@ -16,6 +16,8 @@
  *   isReceived(t)         the ticket itself has come
  * ------------------------------------------------------------------ */
 
+import { SK } from './sk.js';
+
 const DAY = 24 * 60 * 60 * 1000;
 export const KEEP_PDF_DAYS = 7;
 
@@ -102,8 +104,9 @@ export function orphanFiles({ files, tickets, now = Date.now(), minAge = DAY }) 
 
 /* The ticket itself has come: received_at (a PDF attached, or a mobile
  * transfer you said came). A PDF ticket from before received_at counts as
- * come once it has (or had) its file. */
-export const isReceived = t => !!t && (!!t.receivedAt || (t.delivery !== 'mobile' && !!(t.filePath || t.fileGoneAt)));
+ * come once it has (or had) its file. Shared with the extension
+ * (core/stages.js), whose alerts about tickets not here yet use it too. */
+export const isReceived = t => SK.stages.isReceived(t);
 
 /* n tickets of a lot with no PDF yet: [{ row, seat }]. The lot's Seats note
  * ("row 5, 10-13", "R5 S10, R5 S11", "10-13") fills them when it names
@@ -156,4 +159,17 @@ export function matchPages(pages, tickets) {
     out[i] = t ? (give(i, t, 'order'), out[i]) : { ticketId: null, how: 'new' };
   });
   return out;
+}
+
+/* The sales a reservation may have become, as schema.sql reservation_sales
+ * has it: on its listing, of as many tickets, sold no earlier than the day
+ * before it was made (UTC), and none of their tickets picked yet.
+ * r: a reservation; sales, tickets: yours. -> [sale] */
+export function reservationSales(r, sales, tickets) {
+  if (!r) return [];
+  const since = r.createdAt ? new Date(r.createdAt - 86400000).toISOString().slice(0, 10) : '';
+  const taken = new Set((tickets || []).filter(t => t.saleId).map(t => String(t.saleId)));
+  return (sales || []).filter(s => String(s.listingId || '') === String(r.listingId) && Number(s.tickets) === Number(r.tickets)
+    && (!s.soldOn || !since || s.soldOn >= since) && !taken.has(String(s.id)))
+    .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 }

@@ -536,7 +536,7 @@
       <h2 class="big">{sectorName || 'No section'} · {plural(x.qty, 'ticket')}</h2>
       {#if x.seats}<p class="seats">Seats {x.seats}</p>{/if}
       <div class="minibar" aria-hidden="true">
-        <i class="sold" style:width="{pct(x.sold)}%"></i><i class="listed" style:width="{pct(x.listed)}%"></i>
+        <i class="sold" style:width="{pct(x.sold)}%"></i><i class="listed" style:width="{pct(x.listed)}%"></i><i class="reserved" style:width="{pct(x.reserved)}%"></i>
         <i class="unlisted" style:width="{pct(x.free)}%"></i><i class="gone" style:width="{pct(x.unsold)}%"></i>
       </div>
       <div class="counts"><StatusCounts counts={x.statuses} badges={x.badges} /></div>
@@ -634,7 +634,7 @@
               <button class="grow plainbtn" onclick={() => openEdit(t)} aria-expanded={panel === 'edit:' + t.id}>
                 <b>{seatLine(t)}{t.sectorText ? ` · ${t.sectorText}` : ''}</b>
                 <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '')).join(', ')}` : ''}</small>
-                <span class="stl"><StatusPill status={e.status.key} badges={e.status.badges} />{#if e.guess}<small class="guess">which sold? pick them</small>{/if}</span>
+                <span class="stl"><StatusPill status={e.status.key} badges={e.status.badges} />{#if e.guess}<small class="guess">{e.state === 'reserved' ? 'which are reserved? pick them on the listing' : 'which sold? pick them'}</small>{/if}</span>
               </button>
               {#if t.filePath}
                 <button class="ib" onclick={() => run(() => viewTicket(t.id))} aria-label="View the PDF of {seatLine(t)}"><Icon name="eye" size={18} /></button>
@@ -960,7 +960,7 @@
   .seats { margin: 0; font-size: 15px; font-weight: 600; }
   .hero .minibar { width: 100%; display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--softer); margin: 8px 0 2px; }
   .minibar i { display: block; height: 100%; }
-  .sold { background: var(--s-ok); } .listed { background: var(--accent); } .unlisted { background: var(--s-low); } .gone { background: var(--s-none); }
+  .sold { background: var(--s-ok); } .listed { background: var(--accent); } .reserved { background: var(--s-bought); } .unlisted { background: var(--s-low); } .gone { background: var(--s-none); }
   .counts { display: flex; justify-content: center; margin: 0; }
   .line > span:first-child:not(.grow) { color: var(--muted); }
   .line > b { font-weight: 600; text-align: right; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }

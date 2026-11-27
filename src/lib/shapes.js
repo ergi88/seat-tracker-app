@@ -103,6 +103,7 @@ export const toDepositSale = r => ({ depositId: String(r.deposit_id), saleId: St
  * or a ticket of a lot whose PDF has not come yet (no file).
  * saleId: the viagogo sale that took it; filePath: '' once its PDF is deleted.
  * delivery: 'pdf' | 'mobile' (a mobile transfer); receivedAt: when it came (0: not yet).
+ * reservationId: the reservation it was picked for (a buyer viagogo is checking).
  * statusPin: a status set by hand (core/stages.js), over pinnedOver: the
  * worked-out one when it was set (null: none, or a database without them) */
 export const toTicket = r => ({
@@ -110,9 +111,17 @@ export const toTicket = r => ({
   sectorText: r.sector_text || '', sectorId: r.sector_id || null, row: r.row_label || '', seat: r.seat || '',
   serial: r.serial || '', price: numOr(r.price), currency: r.currency || 'ALL',
   eventAt: time(r.event_at), saleId: r.sale_id || null, filePath: r.file_path || '', fileGoneAt: time(r.file_gone_at),
-  delivery: r.delivery === 'mobile' ? 'mobile' : 'pdf', receivedAt: time(r.received_at),
+  delivery: r.delivery === 'mobile' ? 'mobile' : 'pdf', receivedAt: time(r.received_at), reservationId: r.reservation_id || null,
   statusPin: r.status_pin || null, pinnedOver: r.pinned_over || null,
   createdAt: time(r.created_at)
+});
+
+/* a buyer viagogo is still checking, marked by hand on a listing of yours:
+ * how many of its tickets, their seats when known, and when you confirmed
+ * it (0: not yet; confirmed, it is sold until its sale is read and takes it) */
+export const toReservation = r => ({
+  id: String(r.id), userId: r.user_id, listingId: String(r.listing_id), tickets: Number(r.tickets) || 0,
+  seats: r.seats || '', confirmedAt: time(r.confirmed_at), createdAt: time(r.created_at)
 });
 
 /* a ticket on a listing (kept once the listing ends, as history) */
@@ -211,7 +220,10 @@ export const SPECS = [
   { name: 'deposits', table: 'deposits', ts: 'updated_at', idCol: 'id', field: 'deposits', optional: true, clear: m => { m.deposits = {}; },
     put: (m, r) => { (m.deposits = m.deposits || {})[r.id] = toDeposit(r); } },
   { name: 'depositSales', table: 'deposit_sales', select: 'deposit_id,sale_id,user_id', optional: true,
-    replace: (m, rows) => { m.depositSales = (rows || []).map(toDepositSale); } }
+    replace: (m, rows) => { m.depositSales = (rows || []).map(toDepositSale); } },
+  /* your reservations: a cancelled one is deleted (idCol); optional, like the buy tracker */
+  { name: 'reservations', table: 'reservations', ts: 'updated_at', idCol: 'id', field: 'reservations', optional: true, clear: m => { m.reservations = {}; },
+    put: (m, r) => { (m.reservations = m.reservations || {})[String(r.id)] = toReservation(r); } }
 ];
 
 export const specOf = name => SPECS.find(s => s.name === name);
@@ -220,7 +232,7 @@ export function emptyMirror() {
   return {
     team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {},
-    tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], members: [], devices: [], alerts: [],
+    tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -238,4 +250,6 @@ export function prune(m) {
   if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(l => (m.tickets || {})[l.ticketId]);
   /* what a deposit paid goes with it */
   if (m.depositSales) m.depositSales = m.depositSales.filter(k => (m.deposits || {})[k.depositId]);
+  /* a reservation goes with its listing */
+  for (const [id, r] of Object.entries(m.reservations || {})) if (!m.listings[r.listingId]) delete m.reservations[id];
 }

@@ -22,7 +22,9 @@
     if (top > Number(store.deviceSettings.inboxSeen || 0)) store.saveDeviceSettings({ inboxSeen: top });
   });
 
-  const EMOJI = { available: '🎉', low: '⚠️', backOk: '✅', gone: '❌', failing: '🚨', recovered: '✅', newEvent: '📅', sectorsOpen: '🔓', teamNote: '💬', summary: '📋' };
+  /* the same as the phone shows (core/settings.js NOTIFY_TYPES tags) */
+  const EMOJI = { available: '🎉', low: '⚠️', backOk: '✅', gone: '❌', failing: '🚨', recovered: '✅', newEvent: '📅', sectorsOpen: '🔓', teamNote: '💬', summary: '📋',
+    noTickets: '🎟️', reservedLong: '⌛', takeOff: '⛔' };
 </script>
 
 <Page title="Inbox" subtitle="Alerts sent to you this week">

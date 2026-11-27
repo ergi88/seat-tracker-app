@@ -76,37 +76,12 @@ export function muffled(m, r) {
   return !!l && l.userId === r.userId && l.track === 'off';
 }
 
-const MONTHS = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-
-/* parseWhen (core/viagogo.js) knows "14 Nov", "14.11.2026" and
- * "2026-11-14", but not the month first, which is how eBileta writes it in
- * its titles: "Shqiperi - Finlande - November 12, 2026, 8:45 PM - Air
- * Albania Stadium". This adds that, and keeps parseWhen's answer otherwise. */
-function readDate(text) {
-  const w = SK.viagogo.parseWhen(text);
-  if (w.month) return w;
-  const m = /(?:^|[^a-z])(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?!\d)/i.exec(text);
-  if (!m || +m[2] < 1 || +m[2] > 31) return w;
-  return { day: +m[2], month: MONTHS[m[1].toLowerCase()], minutes: w.minutes };
-}
-
-/* When an event is, as a time. The date is read the way the viagogo
- * listings page reads it (core/viagogo.js parseWhen: "2026-11-14 20:45",
- * "Sat 14 Nov", "22.10.2026"...), plus month-first dates ("November 12,
- * 2026") and the year when the text has one; without a year, the coming
- * occurrence (one more than 60 days past is next year's).
- * -> ms, or null when the text holds no date */
-export function eventTime(text, now = Date.now()) {
-  text = String(text || '');
-  const w = readDate(text);
-  if (!w.month) return null;
-  const y = /(?:^|\D)(20\d{2})(?!\d)/.exec(String(text));
-  const h = w.minutes === null ? 0 : Math.floor(w.minutes / 60), mi = w.minutes === null ? 0 : w.minutes % 60;
-  const at = year => new Date(year, w.month - 1, w.day, h, mi).getTime();
-  if (y) return at(+y[1]);
-  const t = at(new Date(now).getFullYear());
-  return t < now - 60 * 86400000 ? at(new Date(now).getFullYear() + 1) : t;
-}
+/* When an event is, as a time, from text: the way the viagogo listings page
+ * writes it ("2026-11-14 20:45", "Sat 14 Nov", "22.10.2026"...) or month
+ * first ("November 12, 2026"); with no year, the coming one. Shared with the
+ * extension (core/stages.js), so a PC's alerts and sale stages time an event
+ * as this app does. -> ms, or null when the text holds no date */
+export const eventTime = (text, now = Date.now()) => SK.stages.eventTime(text, now);
 
 /* What a listing you just edited by hand asks of the requests linked to it
  * (your own, with its listing ID), as the extension does when a PC reads the
@@ -137,14 +112,6 @@ export function listingSyncPlan(m, me, before, after) {
   return out.sort((a, b) => a.num - b.num);
 }
 
-/* The day and time split from the title (core/util.js splitEventTitle) as a
- * time, or null when the title had no date. */
-export function infoTime(info) {
-  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec((info && info.date) || '');
-  if (!d) return null;
-  const t = /^(\d{2}):(\d{2})$/.exec(info.time || '');
-  return new Date(+d[1], +d[2] - 1, +d[3], t ? +t[1] : 0, t ? +t[2] : 0).getTime();
-}
 
 /* Nearest first: what is coming (today included), soonest first; then
  * what is over, most recent first; then whatever has no date. */
@@ -325,17 +292,15 @@ export function buildView(m, me, opts = {}) {
   const tickets = Object.values(m.tickets || {}).filter(t => t.userId === me);
   const ticketLinks = (m.ticketLinks || []).filter(k => k.userId === me);
 
-  /* When each event is. Sites rarely fill `date` (eBileta and Posttick put
-   * it in the title, eFinity nowhere), so: the date and title together, as
-   * the extension's viagogo matching reads them; else the date viagogo gives
-   * on a listing or sale of yours linked to the event. */
-  const timeOf = {};
-  const vgWhen = {};                  // the same listing's time and venue, for the event's info
-  for (const x of [...Object.values(m.listings), ...Object.values(m.sales || {})]) {
-    if (!x.eventKey || x.userId !== me || timeOf[x.eventKey]) continue;
-    const t = eventTime(x.when, now);
-    if (t === null) continue;
-    timeOf[x.eventKey] = t;
+  /* When each event is (core/stages.js eventTimes, as a PC works it out):
+   * its date and title together; else the date viagogo gives on the first
+   * listing or sale of yours linked to it. */
+  const dated = [...Object.values(m.listings), ...Object.values(m.sales || {})];
+  const timeOf = SK.stages.eventTimes(Object.values(m.events), dated, me, now);
+  /* that listing's time and venue, for the event's info */
+  const vgWhen = {};
+  for (const x of dated) {
+    if (!x.eventKey || x.userId !== me || vgWhen[x.eventKey] || eventTime(x.when, now) === null) continue;
     vgWhen[x.eventKey] = { time: SK.util.splitEventTitle(x.when).time, venue: String(x.venue || '').trim() };
   }
   /* a title with no date (eFinity's "Senidah Cair") takes the listing's time and venue too */
@@ -344,10 +309,6 @@ export function buildView(m, me, opts = {}) {
     const w = !info.date && vgWhen[ev.key];
     return w ? Object.assign({}, info, { time: info.time || w.time, venue: info.venue || w.venue }) : info;
   };
-  for (const ev of Object.values(m.events)) {
-    const t = infoTime(SK.util.eventInfo(ev)) ?? eventTime(`${ev.date || ''} ${ev.title || ''}`, now);
-    if (t !== null) timeOf[ev.key] = t;
-  }
   const evTime = key => (timeOf[key] === undefined ? null : timeOf[key]);
 
   const teamPricesAt = (eventKey, sectorId) => Object.values(m.teamPrices)
@@ -549,7 +510,9 @@ export function buildView(m, me, opts = {}) {
     return r && Number(amount) > 0 ? Number(amount) * r : null;
   };
   const rateNow = c => SK.profit.rateOf(live.rates, c);
-  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
+  /* your reservations: buyers viagogo is checking, marked by hand on your listings */
+  const reservations = Object.values(m.reservations || {}).filter(r => r.userId === me);
+  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, reservations, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
   /* Tickets that came from a lot cost what the lot paid: that price wins

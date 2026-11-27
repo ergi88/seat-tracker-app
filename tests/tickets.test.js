@@ -3,7 +3,7 @@
  * go after their event. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey, blankTickets, matchPages, isReceived } from '../src/lib/tickets.js';
+import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey, blankTickets, matchPages, isReceived, reservationSales } from '../src/lib/tickets.js';
 
 const DAY = 86400000;
 const entry = (id, seat, row = 'O', extra = {}) => ({ ticket: Object.assign({ id, seat, row, saleId: null }, extra) });
@@ -107,4 +107,18 @@ test('a ticket has come: received, or a PDF ticket with its file', () => {
   assert.equal(isReceived({ fileGoneAt: 5 }), true, 'its PDF deleted after the event: it had come');
   assert.equal(isReceived({ delivery: 'mobile', filePath: 'u/x.pdf' }), false, 'a mobile transfer comes when you say so');
   assert.equal(isReceived({}), false);
+});
+
+test('the sales a reservation may have become: its listing, its size, not older than the day before, none of their tickets picked', () => {
+  const r = { id: 'R1', listingId: 'L1', tickets: 2, createdAt: Date.parse('2026-11-14T10:00:00Z') };
+  const sales = [
+    { id: 'S1', listingId: 'L1', tickets: 2, soldOn: '2026-11-14' },
+    { id: 'S2', listingId: 'L1', tickets: 3, soldOn: '2026-11-14' },     // another size
+    { id: 'S3', listingId: 'L2', tickets: 2, soldOn: '2026-11-14' },     // another listing
+    { id: 'S4', listingId: 'L1', tickets: 2, soldOn: '2026-11-10' },     // older
+    { id: 'S5', listingId: 'L1', tickets: 2, soldOn: '2026-11-13' },     // the day before: kept
+    { id: 'S6', listingId: 'L1', tickets: 2, soldOn: '2026-11-15' }      // its tickets picked already
+  ];
+  assert.deepEqual(reservationSales(r, sales, [{ id: 't1', saleId: 'S6' }]).map(s => s.id), ['S1', 'S5']);
+  assert.deepEqual(reservationSales(null, sales, []), []);
 });

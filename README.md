@@ -152,7 +152,7 @@ paid it. You never have to move a ticket along by hand.
 | **Awaiting tickets** | Bought, but the ticket itself has not come yet: no PDF, or a mobile transfer not come. |
 | **Ready to list** | It came, and it is on no listing. |
 | **Listed** | On an active (or pending) listing. |
-| **Reserved** | Held for a buyer viagogo is still checking. *(Coming: marked by hand on a listing.)* |
+| **Reserved** | Held for a buyer viagogo is still checking: marked by hand on the listing (see [Reservations](#reservations)). Confirmed, it is **Sold**. |
 | **Sold** | A viagogo sale took it. |
 | **Awaiting payout** | Sold, and the event is over; viagogo has not paid yet. |
 | **Paid out** | viagogo says the sale is **Complete**: the money went to PayPal (or the like). |
@@ -175,7 +175,45 @@ paid it. You never have to move a ticket along by hand.
 - **Where:** each ticket in its lot; each lot on Inventory (counts); the Stock card of an event (counts:
   tap one); Inventory's summary (tap a count, or **All tickets**); and **Tickets**, a list of every
   ticket you bought, nearest event first, filtered by status or by Purchased (from an event: only its
-  tickets). Tap a ticket there to open it in its lot.
+  tickets). Tap a ticket there to open it in its lot. On a PC, the extension shows each sale's stage
+  (Sold, Awaiting payout, Paid out, Done) on its viagogo sales sidebar and on the popup's listing
+  cards, timed the same way.
+- **Alerts about your tickets**, pushed by your PCs through ntfy even with this app closed, each once
+  (switch them in **Settings → Which alerts**; they show in your **Inbox** too):
+  - **No tickets yet**: a ticket still has no PDF (or a mobile transfer is not received) 7 days, and
+    again 2 days, before its event. It says **Listed** or **Sold, no tickets yet**, and rings louder,
+    when some of them are already on sale or sold.
+  - **Reservation not confirmed**: one you marked is still not confirmed 48 hours later.
+  - **Take it off**: a sold ticket is still on another active listing.
+
+  Your tickets are yours alone, so only a PC where you are signed in works these out (every 10
+  minutes); with all your PCs off they wait. A PC goes by what is recorded: a sale that never said
+  which tickets it took leaves them as they were, so where this app guesses "sold" (and asks you to
+  pick), the PC may send the milder **No tickets yet**. Quiet hours and mute hold them until they end.
+  The extension's NOTIFICATIONS.md has every detail.
+
+### Reservations
+
+viagogo sometimes writes "Congratulations! You have a buyer… Please reserve these tickets while we run
+our final checks on the buyer", and a second email follows: the sale confirmed, or cancelled (then
+viagogo puts the tickets back on the same listing). Nothing reads those emails: you mark it by hand.
+
+- **Mark it:** open the listing (its sheet, **Listing** tab) and tap **A buyer reserved tickets**: how
+  many, and the seats when viagogo gave them. On a PC, **Reserved…** on the listing's card in the popup
+  does the same.
+- **Which tickets:** until you pick, the listing's first unsold tickets stand for it (then its counted
+  lots, oldest first); its card shows them ticked, to change and **Save**. When its seats name exactly
+  its tickets on the listing, the app picks them by itself after a sync. Tickets no lot covers are still
+  to buy.
+- While it stands its tickets are **Reserved**: off the listing (viagogo lists them as gone), not sold,
+  still yours.
+- **Confirm** (viagogo said yes): its tickets are **Sold** at once. When a PC reads the sale on My
+  Sales (the same listing, as many tickets), the tickets go onto it and the reservation goes, by
+  itself, or at once if the sale was read already. When more than one sale could be it, the card (and
+  **Which sale is it?** on top of Inventory) asks you to pick.
+- **Cancel** (the sale fell through): the reservation is deleted, nothing of it kept, and its tickets
+  are listed again.
+- Reservations are yours alone, like your listings and sales.
 
 ### Ticket PDFs
 
@@ -265,9 +303,11 @@ totals, and the cost of every listing and sale its tickets went to.
 
 Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
 `purchases.spent_all`, `listings.market`, `sales.seats`, the `deposits` tables, the private `tickets`
-bucket, `tickets.status_pin`, `tickets.delivery` and `received_at`) **before this version of the app is
+bucket, `tickets.status_pin`, `tickets.delivery` and `received_at`, the `reservations` table, the
+cleanup that keeps an alert about your tickets sent for 60 days) **before this version of the app is
 published**; until then a new lot of tickets says so, and a typed Spent, a deposit, a status set by
-hand or a mobile transfer asks for it.
+hand, a mobile transfer or a reservation asks for it (and an alert about your tickets could come
+again after 2 days).
 
 ## Money
 

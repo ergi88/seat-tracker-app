@@ -89,6 +89,8 @@
     finally { making = false; }
   }
   const toPick = $derived(inv ? inv.toPick : []);
+  /* a confirmed reservation that more than one sale could be: which, you say on its listing */
+  const toJoin = $derived(inv ? inv.toJoin || [] : []);
   const seatOf = t => [t.row ? `row ${t.row}` : '', t.seat ? `seat ${t.seat}` : ''].filter(Boolean).join(' ') || t.serial || 'a ticket';
   const market = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
   async function tookOff(e) {
@@ -150,6 +152,19 @@
       </div>
     {/if}
 
+    {#if toJoin.length}
+      <div class="card up">
+        <h2 class="head"><Icon name="ticket" size={18} /> Which sale is it?</h2>
+        {#each toJoin as x (x.r.id)}
+          <div class="uprow">
+            <span class="grow"><b>{plural(x.r.tickets, 'ticket')} reserved, confirmed · {where(x.listing)}</b>
+              <small>{x.sales.length} sales of {plural(x.r.tickets, 'ticket')} came on this listing: say which it was</small></span>
+            <button class="btn small primary" onclick={() => router.openSheet({ kind: 'listing', id: x.listing.id, tab: 'listing' })}>Pick</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     {#if uploaded.length}
       <!-- viagogo says these listings' tickets are uploaded, and no lot covers them -->
       <div class="card up">
@@ -184,12 +199,14 @@
           <div class="bar" role="img" aria-label="{t.sold} sold, {t.listed} listed, {t.free} not listed of {t.bought}">
             <i class="sold" style:width="{pct(t.sold, t.bought)}%"></i>
             <i class="listed" style:width="{pct(t.listed, t.bought)}%"></i>
+            <i class="reserved" style:width="{pct(t.reserved, t.bought)}%"></i>
             <i class="unlisted" style:width="{pct(t.free, t.bought)}%"></i>
             <i class="gone" style:width="{pct(t.unsold, t.bought)}%"></i>
           </div>
           <div class="legend">
             <span><i class="sold"></i>Sold <b class="num">{t.sold}</b></span>
             <span><i class="listed"></i>Listed <b class="num">{t.listed}</b></span>
+            {#if t.reserved}<span><i class="reserved"></i>Reserved <b class="num">{t.reserved}</b></span>{/if}
             <span><i class="unlisted"></i>Not listed <b class="num">{t.free}</b></span>
             {#if t.unsold}<span><i class="gone"></i>Unsold <b class="num">{t.unsold}</b></span>{/if}
           </div>
@@ -231,6 +248,7 @@
               <span class="minibar" aria-hidden="true">
                 <i class="sold" style:width="{pct(s.sold, s.bought)}%"></i>
                 <i class="listed" style:width="{pct(s.listed, s.bought)}%"></i>
+                <i class="reserved" style:width="{pct(s.reserved, s.bought)}%"></i>
                 <i class="unlisted" style:width="{pct(s.free, s.bought)}%"></i>
                 <i class="gone" style:width="{pct(s.unsold, s.bought)}%"></i>
               </span>
@@ -260,6 +278,7 @@
                     <span class="minibar" aria-hidden="true">
                       <i class="sold" style:width="{pct(lot.sold, lot.qty)}%"></i>
                       <i class="listed" style:width="{pct(lot.listed, lot.qty)}%"></i>
+                      <i class="reserved" style:width="{pct(lot.reserved, lot.qty)}%"></i>
                       <i class="unlisted" style:width="{pct(lot.free, lot.qty)}%"></i>
                       <i class="gone" style:width="{pct(lot.unsold, lot.qty)}%"></i>
                     </span>
@@ -344,6 +363,7 @@
   .bar i, .minibar i { display: block; height: 100%; }
   .sold { background: var(--s-ok); }
   .listed { background: var(--accent); }
+  .reserved { background: var(--s-bought); }
   .unlisted { background: var(--s-low); }
   .gone { background: var(--s-none); }
   .legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 13px; color: var(--muted); }

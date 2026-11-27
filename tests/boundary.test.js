@@ -4,7 +4,7 @@
  * extension's own reset of a request's baseline after you change it.
  * Tickets, the listings they are on and their PDFs are written in one
  * place (lib/actions.js), and the PDFs only ever go to the "tickets" bucket.
- * So are deposits and the sales they paid. */
+ * So are deposits and the sales they paid, and reservations. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -51,6 +51,12 @@ test('tickets and the listings they are on: written by lib/actions.js alone', ()
     assert.ok(w.length > 0, `${t} is written somewhere`);
     assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `${t} is written only in ${ACTIONS}`);
   }
+});
+
+test('reservations: written by lib/actions.js alone', () => {
+  const w = writesTo('reservations');
+  assert.ok(w.length > 0, 'reservations is written somewhere');
+  assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `reservations is written only in ${ACTIONS}`);
 });
 
 test('deposits and the sales they paid: written by lib/actions.js alone', () => {
