@@ -73,8 +73,75 @@ Only what you bought counts. A **lot** is one purchase: so many tickets for one 
 account, the price and the date. No lots means **0 tickets** and nothing at risk, whatever you have
 listed or sold. You often sell first and buy after: those tickets are on **To buy**, not in stock.
 
-- **Add lot** (on the page, or on an event's Buy tab) asks for the event: a tracked one, or a viagogo
+A lot is one of two kinds:
+
+- a **lot of tickets**, made from the ticket PDF: every ticket is its own record (one page of the
+  PDF, with its own file), so the app knows which seat is on which listing and which one sold;
+- a **counted lot**, with only a number of tickets: one made without a PDF (**Skip, no PDF yet**,
+  Add lot from a listing or a sale, Add lot here, the extension's checkout drawer), or a **frozen** one.
+
+### New Lot, from the ticket PDF
+
+- **New Lot** (top of the page, or on an empty Inventory) asks for the PDF the ticket site sent. It is
+  read on the phone: every page is one ticket. eBileta's tickets (t-ticket) are read in full: the
+  event and its date, the sector as printed (`TRIBUNA E206`), row, seat, ticket number (`ALB 100001`),
+  the price with the bank fee (`LEK 2 500,00 + bank fee LEK 75,00` = **2 575 L**) and the day it was
+  bought; the order number comes from the file's name (`tickets-xy12ab34cd.pdf` → `XY12AB34CD`).
+  The holder's name printed on each ticket is never read into anything.
+- The form comes filled in and **everything stays editable**: the event and sector (picked for you
+  when the name and the day match one, else you pick), request, account, bought on, order number,
+  notes, and one row per page (sector, row, seat, ticket number, price). A page that is no ticket (a
+  receipt) is left out; tick it to keep it. **View** opens a page.
+- **Tickets bought** must match the pages kept: one ticket a page. When they differ, the form says so
+  and offers to fix the number.
+- A ticket number is saved **once per person**: the same PDF twice, or a ticket already in another
+  lot of yours, is refused.
+- **Skip, no PDF yet** opens the counted-lot form. Upload the PDF into that lot later.
+
+### A lot of tickets
+
+- **Opening it** lists its tickets, each **sold**, **listed** or **not listed** (unsold, once the
+  event is over), with the listings it is on. **View** and **Share** (WhatsApp, mail…; where the
+  phone cannot share a file it is saved instead) are on the row; tap the ticket for its details
+  (row, seat, number, price, sector, all editable), **Save PDF**, **Replace PDF** and delete.
+- **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left),
+  **Take off** a listing, mark them **Sold in a sale** (this event's viagogo sales) or **Not sold**.
+  **Add sale** records the ticked tickets as sold outside viagogo.
+- **A ticket goes on one active listing per market**: on viagogo and on StubHub at once, never on two
+  viagogo listings at once. **A listing takes no more unsold tickets than it lists.** The database
+  refuses both, and the app says so first.
+- **A listing that ended** keeps its tickets linked, as history; the unsold ones count as not listed.
+  A listing that went down (6 to 4) holds only as many as it lists; the rest are not listed.
+- **Which tickets a sale took**: once a PC has read the sale (viagogo's Seats, e.g. `1-4`), the app
+  marks the tickets with those seats (in its row) as sold, by itself. When it cannot tell (no seats,
+  seats that are not on the listing, a row with the same seat twice), the sale asks: **Which tickets
+  sold?** on Inventory, **Pick the tickets** on the sale in Money, and the picker on the listing.
+  Until then the first tickets on the listing count as sold, so the numbers stay right.
+- **Take it off:** a ticket that sold (on viagogo or elsewhere) but is still on another active listing
+  shows on top of Inventory and on that listing: lower the listing there, then **Done**.
+- **Cost:** each ticket at its own price, else the lot's. Its listing and its sale cost what their
+  very tickets cost.
+
+### Ticket PDFs
+
+- Each ticket's PDF is its own file in a **private** Supabase Storage bucket, under your own folder:
+  **only you** can read it, like your lots. Links to a PDF last two minutes.
+- **A PDF is deleted 7 days after its event** (the time printed on the ticket, else the event's), by
+  the app, on a sync. The ticket stays, with **PDF deleted after the event**.
+- Deleting a lot, a ticket or a buying account deletes their PDFs first. Once a day the app also
+  removes files no ticket points at any more (a lot deleted with its event on a PC, say).
+
+### Counted lots
+
+- **Add lot** (Add lot here on an event, on "To buy", on an uploaded listing, a listing's Lots) makes
+  a counted lot. It asks for the event when it does not come with one: a tracked one, or a viagogo
   event you list or sold on that nobody tracks (then the section is typed).
+- **Upload PDF** (on a counted lot) reads its PDF the same way, with each page ticked with where the
+  lot said its tickets went, in page order (sold first, then sold outside viagogo, then listed):
+  check them and save. The lot becomes a lot of tickets and its counts go. A PDF with more or fewer
+  pages than the lot has tickets asks to fix the lot's number.
+- **Frozen lots:** the lots there were when tickets came are frozen: they stay counted, read only,
+  and can only be deleted.
 - **Opening a lot** shows it read-only: the event (tap to open it), section and tickets, seats, a bar
   of sold / listed / not listed, the request (tap to open it), account, price, date and order number,
   Spent / From its sales / Covered or At risk, its listings (tap to open each), its sales with a seats
@@ -113,7 +180,9 @@ listed or sold. You often sell first and buy after: those tickets are on **To bu
 - **To buy** (folded, at the bottom): the tickets you listed or sold with no lot, event by event, each
   with **Add lot**. An event drops off the list once its day has passed.
 
-Needs `schema.sql` run again (new columns on `purchases` and `listings`); until then saving a lot says so.
+Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
+`listings.market`, `sales.seats` and the private `tickets` bucket) **before this version of the app is
+published**; until then a new lot of tickets says so.
 
 ## Money
 
@@ -189,11 +258,13 @@ fills the ticket holders from these accounts and adds the order as purchases.
 ## What the app writes, and what it never writes
 
 It writes your requests, your settings and profile, mute, buy prices on your listings, team messages,
-your buying accounts and lots (purchases, with where their tickets went), the price list, buy limits (team settings), and it can delete your
-saved viagogo scans and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
+your buying accounts and lots (purchases, with where their tickets went), your tickets, the listings
+they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), the price list, buy
+limits (team settings), and it can delete your saved viagogo scans and Seat Tracker's copy of a
+listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
 rates or members: those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
-`tests/boundary.test.js` holds the code to this.
+`tests/boundary.test.js` holds the code to this (tickets, their links and Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.

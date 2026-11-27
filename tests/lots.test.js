@@ -103,6 +103,8 @@ test('the demo: lots on a listing and on a sale, the uploaded listing with no lo
   const v = buildView(demoMirror(NOW), ME, { now: NOW });
   const st = v.events.find(e => e.key === 'ebileta:2160').stock;
   assert.deepEqual([st.total.bought, st.total.sold, st.total.listed, st.total.free], [6, 2, 4, 0], '2 sold by hand, 4 on the E106 listing');
+  const kos = v.inventory.byKey['vg:161600003'].total;
+  assert.deepEqual([kos.bought, kos.ticketed, kos.free], [3, 3, 3], 'Kosovo vs Sweden: a lot from its PDF, on no listing');
   assert.deepEqual(v.inventory.uploaded.map(e => e.listing.id), ['20000000002'], 'the W105 listing is uploaded, with no lot');
   assert.ok(v.inventory.toBuy.some(e => e.key === 'l:20000000001' && e.listed === 2), 'the E106 listing has 6, its lot covers 4');
 });
@@ -180,4 +182,140 @@ test('the view: a sale and a listing on a lot cost what the lot paid', () => {
   const s = v.sales.find(x => x.id === '1460021001');
   assert.match(s.buy.source, /your lot/);
   assert.equal(s.money.missing, null);
+});
+
+/* ---------------- lots of tickets (from their PDF) ---------------- */
+const tix = (lotId, n, extra = {}) => Array.from({ length: n }, (_, i) => Object.assign({
+  id: `${lotId}-t${i + 1}`, purchaseId: lotId, page: i + 1, row: 'O', seat: String(i + 1), serial: `ALB ${lotId}${i + 1}`,
+  price: 2575, currency: 'ALL', saleId: null, filePath: 'u/x.pdf', createdAt: i + 1
+}, typeof extra === 'function' ? extra(i) : extra));
+const on = (listingId, ...ids) => ids.map(ticketId => ({ listingId, ticketId }));
+const states = lt => lt.tickets.map(e => e.state);
+
+test('a lot of tickets: each ticket is sold, listed or free, from its links and its sale', () => {
+  const p = lot(4, 2575, {});
+  const t = tix(p.id, 4, i => (i === 0 ? { saleId: 'S1' } : {}));
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', t[0].id, t[1].id, t[2].id),
+    listings: [listing('L1', 2)], sales: [sale('S1', 1, 9000, { listingId: 'L1' })] });
+  const x = inv.groups[0].lots[0];
+  assert.equal(x.kind, 'tickets');
+  assert.deepEqual(states(x), ['sold', 'listed', 'listed', 'free']);
+  assert.deepEqual([x.qty, x.sold, x.listed, x.free, x.inHand], [4, 1, 2, 1, 3]);
+  assert.equal(x.payoutL, 9000, 'the sale pays its ticket');
+  assert.equal(x.costL, 4 * 2575);
+  assert.equal(inv.toBuy.length, 0, 'the listing\'s 2 are both tickets of the lot');
+  assert.deepEqual(inv.cover.L1.lots.map(c => [c.qty, c.sold, c.listed]), [[3, 1, 2]]);
+  assert.equal(inv.saleLots.S1[0].tickets[0].ticket.id, t[0].id);
+  assert.deepEqual(x.sales.map(s => [s.sale.id, s.via, s.note]), [['S1', 'ticket', '1']]);
+  assert.equal(inv.toPick.length, 0);
+});
+
+test('a listing that shrank holds no more than it lists: the rest of its tickets are free', () => {
+  const p = lot(4, 2575, {});
+  const t = tix(p.id, 4);
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 3)] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['listed', 'listed', 'listed', 'free']);
+  assert.deepEqual([inv.cover.L1.listed, inv.cover.L1.sold], [0, 0], 'nothing to buy');
+});
+
+test('an ended listing gives its tickets back; its links stay as history', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2);
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', t[0].id, t[1].id), listings: [listing('L1', 2, { statusKind: 'deactivated' })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['free', 'free']);
+  assert.equal(x.tickets[0].links[0].id, 'L1', 'still linked');
+  assert.deepEqual(x.on.map(o => [o.listing.id, o.qty, o.listed]), [['L1', 2, 0]]);
+});
+
+test('one event, a lot of tickets and a counted lot on one listing: tickets first, the rest from the counted lot', () => {
+  const old = lot(3, 1000, { listings: { L1: 3 } });
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2);
+  const inv = run({ purchases: [old, p], tickets: t, links: on('L1', t[0].id, t[1].id), listings: [listing('L1', 4)] });
+  const [a, b] = [inv.lotById[old.id], inv.lotById[p.id]];
+  assert.deepEqual([b.kind, b.listed, a.kind, a.listed, a.free], ['tickets', 2, 'count', 2, 1]);
+  assert.equal(inv.cover.L1.listed, 0, 'to buy: listing.tickets - (linked unsold + counted)');
+  const more = run({ purchases: [old, p], tickets: t, links: on('L1', t[0].id, t[1].id), listings: [listing('L1', 7)] });
+  assert.equal(more.cover.L1.listed, 2, '7 listed: 2 tickets, 3 counted, 2 still to buy');
+  assert.equal(more.toBuy[0].qty, 2);
+});
+
+test('a sale that did not say which tickets takes the listing\'s first unsold ones, until they are picked', () => {
+  const p = lot(4, 2575, {});
+  const t = tix(p.id, 4);
+  const s = sale('S2', 2, 18000, { listingId: 'L1', seats: '3-4', row: 'O' });
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', ...t.map(x => x.id)), listings: [listing('L1', 2)], sales: [s] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['sold', 'sold', 'listed', 'listed']);
+  assert.deepEqual(x.tickets.map(e => e.guess), [true, true, false, false]);
+  assert.equal(x.payoutL, 18000);
+  assert.equal(inv.toPick.length, 1);
+  assert.deepEqual([inv.toPick[0].sale.id, inv.toPick[0].need, inv.toPick[0].candidates.length], ['S2', 2, 4]);
+  assert.deepEqual(x.sales.map(e => [e.via, e.qty]), [['guess', 2]]);
+  assert.equal(inv.takeOff.length, 0, 'a guess asks nobody to take anything off');
+});
+
+test('sold outside viagogo, by ticket; a sold ticket still on another market\'s active listing is to be taken off', () => {
+  const p = lot(3, 2575, { other: [{ id: 'o1', qty: 1, price: 4000, currency: 'ALL', tickets: [] }] });
+  const t = tix(p.id, 3, i => (i === 1 ? { saleId: 'S3' } : {}));
+  p.assigned.other[0].tickets = [t[2].id];
+  const sh = listing('sh:9', 2, { market: 'stubhub' });
+  const inv = run({ purchases: [p], tickets: t, links: [...on('L1', t[1].id), ...on('sh:9', t[1].id, t[2].id)],
+    listings: [listing('L1', 1), sh], sales: [sale('S3', 1, 9000, { listingId: 'L1' })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['free', 'sold', 'sold']);
+  assert.deepEqual([x.sold, x.elsewhere, x.payoutL], [2, 1, 9000 + 4000]);
+  assert.deepEqual(inv.takeOff.map(e => [e.ticket.id, e.listing.id]).sort(), [[t[1].id, 'sh:9'], [t[2].id, 'sh:9']],
+    'both are still on StubHub; the viagogo sale\'s own listing is not asked');
+});
+
+test('a frozen lot is a counted lot: the tickets of others never touch it', () => {
+  const f = lot(2, 1000, { listings: { L1: 2 } }, { frozen: true });
+  const inv = run({ purchases: [f], tickets: tix('other', 2), listings: [listing('L1', 2)] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual([x.kind, x.frozen, x.listed, x.tickets.length], ['count', true, 2, 0]);
+});
+
+test('once the event is over, a lot\'s unsold tickets are unsold; their cost is lost', () => {
+  const past = Object.assign({}, ev, { time: Date.parse('2026-11-12T20:00:00') });
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2, i => (i === 0 ? { saleId: 'S4' } : {}));
+  const inv = lotsOf({ events: [past], purchases: [p], tickets: t, links: on('L1', t[1].id), listings: [listing('L1', 1, { time: past.time })],
+    sales: [sale('S4', 1, 3000, { listingId: 'L1' })], lekOf, isPaid, now: NOW });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(states(x), ['sold', 'unsold']);
+  assert.deepEqual([x.unsold, x.inHand, x.leftCostL], [1, 0, 0]);
+  assert.equal(inv.groups[0].total.ticketed, 2);
+});
+
+test('what tickets cost: each its own price, else the lot\'s; another currency in lek', () => {
+  const p = lot(3, 2000, {});
+  const t = tix(p.id, 3, i => [{ price: 2575 }, { price: null }, { price: 30, currency: 'USD' }][i]);
+  const inv = run({ purchases: [p], tickets: t });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => e.eachL), [2575, 2000, 3000]);
+  assert.equal(x.costL, 2575 + 2000 + 3000);
+  assert.deepEqual(buyOfLots([{ lot: x, qty: 2, tickets: x.tickets.slice(0, 2) }]), { amount: (2575 + 2000) / 2, currency: 'ALL', qty: 2, unpriced: 0 });
+  const all = buyOfLots([{ lot: x, qty: 3, tickets: x.tickets }]);
+  assert.deepEqual([all.currency, all.amount], ['ALL', Math.round((2575 + 2000 + 3000) / 3)]);
+});
+
+test('the view: a listing of linked tickets costs what those tickets cost', () => {
+  const m = demoMirror(NOW);
+  const lotId = 'p-tix';
+  const base = Object.values(m.purchases).find(p => p.userId === ME);
+  m.purchases[lotId] = Object.assign({}, base, { id: lotId, qty: 2, price: 2575, currency: 'ALL', requestId: null,
+    assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] }, frozen: false });
+  m.tickets = {};
+  for (const t of tix(lotId, 2, { userId: ME, price: 3000 })) m.tickets[t.id] = t;
+  const l = Object.values(m.listings).find(x => x.userId === ME && /^active/i.test(x.status) && x.eventKey === base.eventKey);
+  m.ticketLinks = [{ listingId: l.id, ticketId: lotId + '-t1', userId: ME }];
+  const v = buildView(m, ME, { now: NOW });
+  const vl = v.listings.find(x => x.id === l.id);
+  assert.ok(v.inventory.cover[l.id].lots.some(c => c.lot.id === lotId && c.tickets.length === 1));
+  assert.ok(vl.buy && vl.buy.fromLots >= 1, 'its buy price comes from lots');
+  assert.equal(vl.market, 'viagogo');
+  assert.equal(v.tickets.length, 2);
 });

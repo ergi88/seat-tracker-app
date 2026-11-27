@@ -16,14 +16,22 @@
    *
    * The lot's seats are a note; each sale that came off the lot gets one
    * too (which of its seats went). Tickets sold outside viagogo are typed
-   * here and count as sold. */
+   * here and count as sold.
+   *
+   * A lot of tickets (made from its PDF) lists its tickets instead, each
+   * sold, listed or not, with its PDF: view, share, save, replace. Tick
+   * some to put them on a listing, mark them sold in a sale, or sold
+   * outside viagogo. A counted lot can get its PDF (Upload PDF); a frozen
+   * one (from before tickets) only shows, and can be deleted. */
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { savePurchase, deletePurchase, saveAccount } from '../lib/actions.js';
+  import { savePurchase, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket } from '../lib/actions.js';
+  import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
+  import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf } from '../lib/model.js';
   import { assignedOf, placedOf } from '../lib/lots.js';
   import { money, lek, plural, fromToday } from '../lib/fmt.js';
@@ -214,8 +222,8 @@
    * which come off their listing (take them off viagogo too) */
   let selling = $state(false);
   let sell = $state(null);
-  const freeRoom = $derived(p ? Math.max(0, p.qty - placedOf(p)) : 0);
-  const offListings = $derived(lotOf ? lotOf.on.filter(o => o.listing).reduce((n, o) => n + Math.max(0, o.qty - o.sold), 0) : 0);
+  const freeRoom = $derived(isTickets ? sellable.length : p ? Math.max(0, p.qty - placedOf(p)) : 0);
+  const offListings = $derived(isTickets ? 0 : lotOf ? lotOf.on.filter(o => o.listing).reduce((n, o) => n + Math.max(0, o.qty - o.sold), 0) : 0);
   const sellMax = $derived(freeRoom + offListings);
   /* viagogo sales of this event no lot covers: put on this lot in one tap */
   const openSales = $derived(!g || !p ? [] : g.toBuy.filter(e => e.kind === 'sale')
@@ -229,6 +237,16 @@
     const q = Number(sell.qty) || 0;
     if (q < 1 || q > sellMax) return;
     const a = assignedOf(p);
+    if (isTickets) {
+      /* the ticked tickets (else the first not sold); the ones listed say so */
+      const took = sellable.slice(0, q);
+      const oid = 'o' + Date.now().toString(36);
+      a.other.push({ id: oid, qty: took.length, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where,
+        seats: sell.seats || took.map(e => e.ticket.seat).filter(Boolean).join(', '), tickets: took.map(e => e.ticket.id) });
+      const listed = took.filter(e => e.listings.length).length;
+      if (await persist(a, `${plural(took.length, 'ticket')} sold${listed ? ': take them off their listing too' : ''}`)) { selling = false; chosen = new Set(); flashRow('o:' + oid); }
+      return;
+    }
     let over = q - freeRoom;
     const off = [];
     for (const o of (lotOf ? lotOf.on : []).filter(o => o.listing).slice().reverse()) {
@@ -245,6 +263,11 @@
     if (await persist(a, `${plural(q, 'ticket')} sold${off.length ? ` · ${off.join(', ')}: take them off viagogo too` : ''}`)) { selling = false; flashRow('o:' + oid); }
   }
   async function takeSale(e) {
+    if (isTickets) {
+      const ids = sellable.slice(0, e.qty).map(x => x.ticket.id);
+      if ((await run(() => setTicketSale(ids, e.sale.id), k => `${plural(k, 'ticket')} sold in the sale`)) !== undefined) { selling = false; chosen = new Set(); }
+      return;
+    }
     const a = assignedOf(p);
     const n = Math.min(e.qty, freeRoom);
     if (n < 1) return;
@@ -268,6 +291,89 @@
     await persist(a, 'Sale removed');
   }
 
+  /* ---------------- a lot of tickets ---------------- */
+  const isTickets = $derived(!!lotOf && lotOf.kind === 'tickets');
+  const frozen = $derived(!!(p && p.frozen));
+  let chosen = $state(new Set());
+  const pickT = tid => { const n = new Set(chosen); if (n.has(tid)) n.delete(tid); else n.add(tid); chosen = n; };
+  const chosenE = $derived(lotOf ? lotOf.tickets.filter(e => chosen.has(e.ticket.id)) : []);
+  /* the ticked ones still to sell (else every one not sold, in page order) */
+  const sellable = $derived((chosenE.length ? chosenE : lotOf ? lotOf.tickets : []).filter(e => e.state === 'free' || e.state === 'listed'));
+  let panel = $state('');                    // '' | 'list' | 'sale' | 'edit:<ticket id>'
+  let td = $state(null);                     // the ticket being edited
+  const seatLine = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || `Page ${t.page || '?'}`;
+  const STATE = { free: 'not listed', listed: 'listed', unsold: 'unsold, event over' };
+  const stateText = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold') : STATE[e.state] || e.state);
+  const marketOf = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
+  const myTickets = $derived(v ? v.tickets : []);
+  /* this event's active listings, and how many more unsold tickets each takes */
+  const putOn = $derived(!g || !inv ? [] : g.listings.filter(l => ['active', 'pending'].includes(l.statusKind)).map(l => {
+    const c = inv.cover[l.id];
+    const held = c ? c.tickets.filter(e => !e.ticket.saleId).length : 0;
+    const known = l.tickets !== null && l.tickets !== undefined;
+    return { l, held, room: known ? Math.max(0, Number(l.tickets) - held) : Infinity, here: new Set(c ? c.tickets.map(e => e.ticket.id) : []) };
+  }));
+  const salesHere = $derived(!g ? [] : g.sales.slice().sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)))
+    .map(s => ({ s, picked: myTickets.filter(t => t.saleId === s.id).length })));
+  async function run(fn, ok) {
+    busy = true;
+    try { const out = await fn(); if (ok) store.toast(typeof ok === 'function' ? ok(out) : ok); return out; }
+    catch (e) { store.toast(e.message, { tone: 'bad' }); return undefined; }
+    finally { busy = false; }
+  }
+  async function putOnListing(o) {
+    const ids = sellable.filter(e => !o.here.has(e.ticket.id)).map(e => e.ticket.id);
+    const n = await run(() => linkTickets(o.l.id, ids), k => `${plural(k, 'ticket')} on #${String(o.l.id).slice(-5)}`);
+    if (n !== undefined) { panel = ''; chosen = new Set(); }
+  }
+  async function takeOffListings() {
+    const pairs = chosenE.flatMap(e => e.listings.map(l => [l.id, e.ticket.id]));
+    const ok = await run(async () => { for (const [lid, tid] of pairs) await unlinkTicket(lid, tid); return pairs.length; }, k => `Taken off ${plural(k, 'listing')}`);
+    if (ok !== undefined) chosen = new Set();
+  }
+  async function markSold(y) {
+    const ids = sellable.map(e => e.ticket.id);
+    const n = await run(() => setTicketSale(ids, y.s.id), k => `${plural(k, 'ticket')} sold in #${String(y.s.id).slice(-5)}`);
+    if (n !== undefined) { panel = ''; chosen = new Set(); }
+  }
+  async function notSold() {
+    const ids = chosenE.filter(e => e.ticket.saleId).map(e => e.ticket.id);
+    const n = await run(() => setTicketSale(ids, null), k => `${plural(k, 'ticket')} back, not sold`);
+    if (n !== undefined) chosen = new Set();
+  }
+  function openEdit(t) {
+    if (panel === 'edit:' + t.id) { panel = ''; return; }
+    td = { sectorText: t.sectorText, row: t.row, seat: t.seat, serial: t.serial, price: t.price ?? '', currency: t.currency };
+    panel = 'edit:' + t.id;
+  }
+  async function saveTicket(t) {
+    const ok = await run(() => updateTicket(t.id, td), 'Ticket saved');
+    if (ok !== undefined) panel = '';
+  }
+  async function dropTicket(t) {
+    if (!confirm(`Delete ${seatLine(t)} and its PDF? The lot holds one ticket fewer.`)) return;
+    const ok = await run(() => deleteTicket(t.id).then(() => true), 'Ticket deleted');
+    if (ok !== undefined) panel = '';
+  }
+  async function replacePdf(t, ev0) {
+    const input = ev0.currentTarget;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    await run(async () => {
+      const files = await splitPages(await bytesOf(file));
+      if (files.length !== 1 && !confirm(`That PDF has ${plural(files.length, 'page')}: keep page 1 as this ticket?`)) return;
+      await replaceTicketPdf(t.id, files[0]);
+      store.toast('PDF replaced');
+    });
+  }
+  async function share(t) {
+    const how = await run(() => shareTicket(t.id));
+    if (how === 'again') store.toast('The PDF is ready: tap Share again.');
+    else if (how === 'saved') store.toast('Saved to the phone: it cannot share files from here.');
+  }
+  const uploadPdf = () => router.swapSheet({ kind: 'newlot', purchaseId: p.id });
+
   let newEmail = $state('');
   let adding = $state(false);
   async function addEmail() {
@@ -287,7 +393,7 @@
     } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { busy = false; }
   }
   async function remove() {
-    if (!confirm('Delete this lot? Its tickets leave the inventory.')) return;
+    if (!confirm(isTickets ? 'Delete this lot? Its tickets and their PDFs are deleted too.' : 'Delete this lot? Its tickets leave the inventory.')) return;
     busy = true;
     try { await deletePurchase(p.id); store.toast('Lot deleted'); router.closeSheet(); }
     catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { busy = false; }
@@ -363,7 +469,11 @@
       </p>
     </div>
 
-    {#if x.unsold && !selling}
+    {#if frozen}
+      <p class="note">This lot is from before tickets were kept one by one. It stays as it is, counted; you can only delete it.</p>
+    {/if}
+
+    {#if x.unsold && !selling && !frozen}
       <p class="note">The event is over and {plural(x.unsold, 'ticket')} of this lot {x.unsold === 1 ? 'is' : 'are'} not counted as sold. Sold them? <button class="inl" onclick={startSell}>Add sale</button></p>
     {/if}
 
@@ -377,7 +487,7 @@
               <div class="line">
                 <span class="grow"><b>{o.e.sale.section || '?'}{o.e.sale.row ? ` row ${o.e.sale.row}` : ''} · {plural(o.e.qty, 'ticket')}</b>
                   <small>sold {shortDate(o.e.sale.soldOn)} · #{String(o.e.sale.id).slice(-5)}</small></span>
-                <button class="btn small" onclick={() => takeSale(o.e)} disabled={busy}>Put {Math.min(o.e.qty, freeRoom)} here</button>
+                <button class="btn small" onclick={() => takeSale(o.e)} disabled={busy}>{isTickets ? 'These' : 'Put'} {Math.min(o.e.qty, freeRoom)}{isTickets ? '' : ' here'}</button>
               </div>
             {/each}
           </div>
@@ -386,7 +496,8 @@
         <div class="box">
           <div class="line"><span>Tickets</span><Stepper value={sell.qty} min={1} max={Math.max(1, sellMax)} label="tickets sold" onchange={n => (sell.qty = n)} /></div>
         </div>
-        {#if sell.qty > freeRoom}<p class="tiny muted pad">{plural(sell.qty - freeRoom, 'ticket')} come off this lot's viagogo listing: take them off viagogo too.</p>{/if}
+        {#if isTickets}<p class="tiny muted pad">{chosenE.length ? 'The ticked tickets' : 'The first tickets not sold'}{sellable.slice(0, sell.qty).some(e => e.listings.length) ? ', listed: take them off their listing too' : ''}.</p>
+        {:else if sell.qty > freeRoom}<p class="tiny muted pad">{plural(sell.qty - freeRoom, 'ticket')} come off this lot's viagogo listing: take them off viagogo too.</p>{/if}
         <div class="two">
           <label class="field"><span>Got a ticket</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={sell.price} placeholder="—" /></label>
           <label class="field"><span>Currency</span><select class="input" bind:value={sell.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
@@ -420,7 +531,85 @@
         <b class="num" class:ok={netL !== null && netL >= 0} class:bad={netL !== null && netL < 0}>{netL === null ? '—' : lek(netL, true)}</b></div>
     </div>
 
-    {#if placing && f}
+    {#if isTickets}
+      <div class="sechead"><h3 class="section-title">Tickets · {x.qty}</h3>
+        {#if chosen.size}<button class="btn small" onclick={() => (chosen = new Set())}>Clear {chosen.size}</button>{/if}</div>
+      <div class="box tix">
+        {#each x.tickets as e (e.ticket.id)}
+          {@const t = e.ticket}
+          <div class="tk" class:picked={chosen.has(t.id)}>
+            <div class="tkrow">
+              <input type="checkbox" class="pickbox" checked={chosen.has(t.id)} onchange={() => pickT(t.id)} aria-label="Tick {seatLine(t)}" />
+              <button class="grow plainbtn" onclick={() => openEdit(t)} aria-expanded={panel === 'edit:' + t.id}>
+                <b>{seatLine(t)}{t.sectorText ? ` · ${t.sectorText}` : ''}</b>
+                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''} · <span class="st {e.state}" class:guess={e.guess}>{stateText(e)}</span>{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '')).join(', ')}` : ''}</small>
+              </button>
+              {#if t.filePath}
+                <button class="ib" onclick={() => run(() => viewTicket(t.id))} aria-label="View the PDF of {seatLine(t)}"><Icon name="eye" size={18} /></button>
+                <button class="ib" onclick={() => share(t)} disabled={busy} aria-label="Share the PDF of {seatLine(t)}"><Icon name="share" size={18} /></button>
+              {:else}<small class="gone">{t.fileGoneAt ? 'PDF deleted after the event' : 'no PDF'}</small>{/if}
+            </div>
+            {#if panel === 'edit:' + t.id && td}
+              <div class="tkedit">
+                <div class="two">
+                  <label class="field"><span>Row</span><input class="input" bind:value={td.row} autocomplete="off" /></label>
+                  <label class="field"><span>Seat</span><input class="input" bind:value={td.seat} autocomplete="off" /></label>
+                  <label class="field"><span>Ticket number</span><input class="input" bind:value={td.serial} autocomplete="off" /></label>
+                  <label class="field"><span>Price ({td.currency})</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={td.price} /></label>
+                </div>
+                <label class="field"><span>Sector as printed</span><input class="input" bind:value={td.sectorText} autocomplete="off" /></label>
+                <div class="sellbtns wrapbtns">
+                  {#if t.filePath}<button class="btn small" onclick={() => run(() => downloadTicket(t.id))} disabled={busy}><Icon name="download" size={16} /> Save PDF</button>{/if}
+                  <label class="btn small filebtn"><Icon name="file" size={16} /> {t.filePath ? 'Replace PDF' : 'Add PDF'}<input type="file" accept="application/pdf,.pdf" onchange={ev0 => replacePdf(t, ev0)} /></label>
+                  <button class="btn small danger" onclick={() => dropTicket(t)} disabled={busy || x.qty < 2} aria-label="Delete this ticket"><Icon name="trash" size={16} /></button>
+                  <button class="btn small primary grow1" onclick={() => saveTicket(t)} disabled={busy}>Save</button>
+                </div>
+              </div>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      {#if chosen.size}
+        <div class="sellbtns wrapbtns">
+          <button class="btn small" onclick={() => (panel = panel === 'list' ? '' : 'list')} disabled={busy || !sellable.length}>Put on listing</button>
+          {#if chosenE.some(e => e.listings.length)}<button class="btn small" onclick={takeOffListings} disabled={busy}>Take off</button>{/if}
+          <button class="btn small" onclick={() => (panel = panel === 'sale' ? '' : 'sale')} disabled={busy || !sellable.length}>Sold in a sale</button>
+          {#if chosenE.some(e => e.ticket.saleId)}<button class="btn small" onclick={notSold} disabled={busy}>Not sold</button>{/if}
+        </div>
+      {:else}<p class="tiny muted pad">Tick tickets to put them on a listing or mark them sold. Tap one for its details and its PDF.</p>{/if}
+
+      {#if panel === 'list'}
+        <div class="sellbox" use:reveal={'start'}>
+          <h3 class="section-title">Put {plural(sellable.length, 'ticket')} on</h3>
+          <div class="box">
+            {#each putOn as o (o.l.id)}
+              {@const n = sellable.filter(e => !o.here.has(e.ticket.id)).length}
+              <div class="line">
+                <span class="grow"><b>{listingLine(o.l)} · {marketOf(o.l)}</b>
+                  <small>{o.l.tickets ?? '?'} listed · {o.held} of your tickets on it{o.room !== Infinity ? ` · room for ${o.room}` : ''}</small></span>
+                <button class="btn small" onclick={() => putOnListing(o)} disabled={busy || !n || n > o.room}>{n > o.room ? `${o.room} fit` : `Put ${n}`}</button>
+              </div>
+            {:else}<p class="tiny muted pad">No active listing for this event yet. Once a PC reads it, it shows here.</p>{/each}
+          </div>
+          <p class="tiny muted pad">A ticket goes on one active listing per market, and a listing takes no more unsold tickets than it lists.</p>
+          <button class="btn" onclick={() => (panel = '')}>Cancel</button>
+        </div>
+      {:else if panel === 'sale'}
+        <div class="sellbox" use:reveal={'start'}>
+          <h3 class="section-title">Sold in which sale?</h3>
+          <div class="box">
+            {#each salesHere as y (y.s.id)}
+              <div class="line">
+                <span class="grow"><b>#{String(y.s.id).slice(-5)} · {plural(y.s.tickets || 0, 'ticket')}{y.s.section ? ` · ${y.s.section}` : ''}</b>
+                  <small>sold {shortDate(y.s.soldOn) || '—'}{y.s.seats ? ` · seats ${y.s.seats}` : ''}{y.picked ? ` · ${y.picked} picked` : ''}</small></span>
+                <button class="btn small" onclick={() => markSold(y)} disabled={busy || y.picked + sellable.length > (y.s.tickets || Infinity)}>These {sellable.length}</button>
+              </div>
+            {:else}<p class="tiny muted pad">No viagogo sale for this event yet. Sold outside viagogo? Add sale, below.</p>{/each}
+          </div>
+          <button class="btn" onclick={() => (panel = '')}>Cancel</button>
+        </div>
+      {/if}
+    {:else if placing && f}
       <div class="sellbox" use:reveal={'start'}>
         {@render placement()}
         <div class="sellbtns">
@@ -430,7 +619,7 @@
       </div>
     {:else}
     <div class="sechead"><h3 class="section-title">On viagogo · {x.on.reduce((n, o) => n + o.qty, 0)}</h3>
-      <button class="btn small" onclick={startPlace} disabled={busy || selling}>Change</button></div>
+      {#if !frozen}<button class="btn small" onclick={startPlace} disabled={busy || selling}>Change</button>{/if}</div>
     {#if x.on.length}
       <div class="box" use:reveal={fresh === 'on'}>
         {#each x.on as o (o.listing ? o.listing.id : o.listingId)}
@@ -445,7 +634,13 @@
           {/if}
         {/each}
       </div>
-    {:else}<p class="tiny muted pad">On no listing. Change puts its tickets on a viagogo listing.</p>{/if}
+    {:else}<p class="tiny muted pad">On no listing.{frozen ? '' : ' Change puts its tickets on a viagogo listing.'}</p>{/if}
+    {#if !frozen}
+      <div class="upl">
+        <span class="grow"><b>Got the PDF?</b><small>Upload it: each ticket is kept with its own file, and listings and sales say which ticket.</small></span>
+        <button class="btn small" onclick={uploadPdf} disabled={busy}><Icon name="file" size={16} /> Upload PDF</button>
+      </div>
+    {/if}
     {/if}
 
     {#if x.sales.length}
@@ -465,12 +660,16 @@
                 <small>{shortDate(o.sale.soldOn) || '—'} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}{o.via === 'hand' ? ' · put here by hand' : ''}</small>
               </span>
             {/if}
-            <input class="input seat" value={o.note} onchange={e => saveNote(o.sale.id, e.currentTarget.value)}
-              autocomplete="off" placeholder="seats" aria-label="Seats of sale {i + 1}" />
+            {#if isTickets || frozen}
+              {#if o.note}<span class="seatnote">seats {o.note}{o.via === 'guess' ? '?' : ''}</span>{/if}
+            {:else}
+              <input class="input seat" value={o.note} onchange={e => saveNote(o.sale.id, e.currentTarget.value)}
+                autocomplete="off" placeholder="seats" aria-label="Seats of sale {i + 1}" />
+            {/if}
           </div>
         {/each}
       </div>
-      <p class="tiny muted pad">Type which seats each sale took; it saves when you leave the box.</p>
+      {#if !isTickets && !frozen}<p class="tiny muted pad">Type which seats each sale took; it saves when you leave the box.</p>{/if}
     {/if}
 
     {#if x.other.length}
@@ -480,15 +679,19 @@
           <div class="line" use:reveal={fresh === 'o:' + o.id}>
             <span class="grow"><b>{plural(o.qty, 'ticket')}{o.where ? ` · ${o.where}` : ''}</b>
               <small>{o.on ? shortDate(o.on) + ' · ' : ''}{Number(o.price) > 0 ? `${money(o.price, o.currency)} each` : 'no price'}{o.seats ? ` · seats ${o.seats}` : ''}</small></span>
-            <button class="x" onclick={() => dropSale(o)} disabled={busy} aria-label="Remove this sale"><Icon name="trash" size={16} /></button>
+            {#if !frozen}<button class="x" onclick={() => dropSale(o)} disabled={busy} aria-label="Remove this sale"><Icon name="trash" size={16} /></button>{/if}
           </div>
         {/each}
       </div>
     {/if}
 
     {#snippet footer()}
-      <button class="btn" onclick={startEdit} disabled={busy || placing || selling}><Icon name="edit" size={18} /> Edit</button>
-      <button class="btn primary block" onclick={startSell} disabled={busy || selling || placing || (sellMax < 1 && !(openSales.length && freeRoom))}>{sellMax < 1 ? 'All sold' : 'Add sale'}</button>
+      {#if frozen}
+        <button class="btn danger" onclick={remove} disabled={busy} aria-label="Delete lot"><Icon name="trash" size={18} /> Delete</button>
+      {:else}
+        <button class="btn" onclick={startEdit} disabled={busy || placing || selling}><Icon name="edit" size={18} /> Edit</button>
+        <button class="btn primary block" onclick={startSell} disabled={busy || selling || placing || (sellMax < 1 && !(openSales.length && freeRoom))}>{sellMax < 1 ? 'All sold' : 'Add sale'}</button>
+      {/if}
       <button class="btn close" onclick={() => router.closeSheet()} aria-label="Close"><Icon name="down" size={18} /></button>
     {/snippet}
   </Sheet>
@@ -497,7 +700,8 @@
     <p class="muted small ev">{evName}{limit ? ` · ${limit} per account` : ''}{!ev ? ' · viagogo' : ''}</p>
 
     <div class="box">
-      <div class="line"><span>Tickets</span><Stepper value={f.qty} max={999} onchange={n => (f.qty = n)} /></div>
+      {#if isTickets}<div class="line"><span>Tickets</span><b class="num">{f.qty} · one per page</b></div>
+      {:else}<div class="line"><span>Tickets</span><Stepper value={f.qty} max={999} onchange={n => (f.qty = n)} /></div>{/if}
       {#if ev}
         <label class="line"><span>Request</span>
           <select class="input mini" value={f.requestId} onchange={e => pickRequest(e.currentTarget.value)}>
@@ -632,5 +836,24 @@
   .sellbox .box { background: var(--soft); }
   .sellbox .two { grid-template-columns: 1fr 1fr; }
   .sellbtns { display: flex; gap: 8px; }
+  .wrapbtns { flex-wrap: wrap; margin: 8px 0 12px; }
+  .tix { padding: 0 10px; }
+  .tk + .tk { border-top: 1px solid var(--line); }
+  .tk.picked { background: var(--accent-soft); margin: 0 -10px; padding: 0 10px; }
+  .tkrow { display: flex; align-items: center; gap: 8px; min-height: 56px; }
+  .tkrow .grow { display: grid; text-align: left; }
+  .pickbox { width: 22px; height: 22px; flex: none; accent-color: var(--accent); margin: 0; }
+  .ib { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--panel); color: var(--accent); cursor: pointer; }
+  .gone { flex: none; max-width: 30%; text-align: right; color: var(--muted); font-size: 11.5px; }
+  .st.sold { color: var(--ok); font-weight: 650; } .st.listed { color: var(--accent); font-weight: 650; } .st.free { color: var(--low); font-weight: 650; } .st.unsold { color: var(--bad); }
+  .st.guess { color: var(--low); }
+  .tkedit { padding: 4px 0 12px; display: grid; gap: 10px; }
+  .tkedit .two { margin: 0; }
+  .filebtn { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; }
+  .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upl { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; border: 1.5px dashed var(--line); }
+  .upl .grow { display: grid; }
+  .upl small { font-size: 12.5px; color: var(--muted); }
+  .seatnote { flex: none; font-size: 13px; color: var(--muted); }
   .grow1 { flex: 1; }
 </style>

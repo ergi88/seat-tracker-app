@@ -43,6 +43,9 @@ export default defineConfig({
         /* the app shell only: team data is never cached by the service
          * worker (it lives in IndexedDB, per signed-in person) */
         globPatterns: ['**/*.{js,css,html,png,svg,webmanifest}'],
+        /* the PDF readers (New Lot) load only when a PDF is opened, online:
+         * lib/pdfkit.js and pdf.js's worker stay out of the offline copy */
+        globIgnores: ['**/pdfkit-*.js', '**/pdf.worker*'],
         navigateFallback: 'index.html',
         runtimeCaching: [],
         /* opens the app when a notification it showed is tapped */

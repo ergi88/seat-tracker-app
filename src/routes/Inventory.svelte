@@ -8,7 +8,11 @@
    * bottom and folded, what you listed or sold with no lot: tickets still to
    * buy, until the event is over. The figures are lib/lots.js's.
    * Once an event is over, a lot's tickets not counted as sold are unsold
-   * (lost); open the lot to say where they went. */
+   * (lost); open the lot to say where they went.
+   *
+   * New Lot starts from the ticket PDF (one ticket a page). Above the lots:
+   * tickets sold but still on another active listing (take them off there),
+   * and sales that did not say which tickets they took (pick them). */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import DateTile from '../ui/DateTile.svelte';
@@ -16,6 +20,7 @@
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural, fromToday, win } from '../lib/fmt.js';
   import { sumOf } from '../lib/lots.js';
+  import { unlinkTicket } from '../lib/actions.js';
 
   const KEY = 'st:inventory';
   const DISMISS = 'st:uploaded-ok';
@@ -60,7 +65,16 @@
   const shortDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? `${m[3]}.${m[2]}` : '—'; };
   const timeLine = g => (g.time !== null ? fromToday(g.time) : 'no date');
 
-  const addLot = () => router.openSheet({ kind: 'purchase' });
+  /* New Lot: from the ticket PDF (or skip it, for a lot that counts its tickets) */
+  const addLot = () => router.openSheet({ kind: 'newlot' });
+  const takeOff = $derived(inv ? inv.takeOff : []);
+  const toPick = $derived(inv ? inv.toPick : []);
+  const seatOf = t => [t.row ? `row ${t.row}` : '', t.seat ? `seat ${t.seat}` : ''].filter(Boolean).join(' ') || t.serial || 'a ticket';
+  const market = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
+  async function tookOff(e) {
+    try { await unlinkTicket(e.listing.id, e.ticket.id); store.toast(`Off #${String(e.listing.id).slice(-5)}`); }
+    catch (err) { store.toast(err.message, { tone: 'bad' }); }
+  }
   const addFor = g => router.openSheet({ kind: 'purchase', eventKey: g.eventKey, vgEventId: g.eventKey ? null : g.vgEventId });
   const lotFrom = e => router.openSheet(e.kind === 'listing' ? { kind: 'purchase', listingId: e.listing.id } : { kind: 'purchase', saleId: e.sale.id });
   function dismiss(e) {
@@ -76,6 +90,36 @@
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else}
+    {#if takeOff.length}
+      <!-- sold, and still on another active listing: it could sell twice -->
+      <div class="card up alarm">
+        <h2 class="head"><Icon name="ticket" size={18} /> Take {takeOff.length === 1 ? 'this ticket' : 'these tickets'} off</h2>
+        {#each takeOff as e (e.key)}
+          <div class="uprow">
+            <span class="grow"><b>{seatOf(e.ticket)} off #{String(e.listing.id).slice(-5)} · {market(e.listing)}</b>
+              <small>{e.elsewhere ? `sold elsewhere${e.elsewhere.where ? ' · ' + e.elsewhere.where : ''}` : e.sale ? `sold on viagogo, sale #${String(e.sale.id).slice(-5)}` : 'sold'} · {e.lot.code || 'lot'}</small></span>
+            <button class="btn small" onclick={() => router.openSheet({ kind: 'listing', id: e.listing.id, tab: 'listing' })}>Listing</button>
+            <button class="btn small primary" onclick={() => tookOff(e)}>Done</button>
+          </div>
+        {/each}
+        <p class="tiny muted">Lower the listing on {takeOff.some(e => e.listing.market === 'stubhub') ? 'that market' : 'viagogo'} first, then Done takes the ticket off it here.</p>
+      </div>
+    {/if}
+
+    {#if toPick.length}
+      <!-- a sale of a listing with tickets on it, not told which ones yet -->
+      <div class="card up">
+        <h2 class="head"><Icon name="ticket" size={18} /> Which tickets sold?</h2>
+        {#each toPick as k (k.sale.id)}
+          <div class="uprow">
+            <span class="grow"><b>{plural(k.need, 'ticket')} · sale #{String(k.sale.id).slice(-5)}</b>
+              <small>{where(k.listing)} · {shortDate(k.sale.soldOn)}{k.sale.seats ? ` · seats ${k.sale.seats}` : ''} · counted from the first on the listing until you pick</small></span>
+            <button class="btn small primary" onclick={() => router.openSheet({ kind: 'listing', id: k.listing.id, tab: 'listing' })}>Pick</button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     {#if uploaded.length}
       <!-- viagogo says these listings' tickets are uploaded, and no lot covers them -->
       <div class="card up">
@@ -95,8 +139,8 @@
     {#if !inv.groups.length}
       <div class="card zero">
         <b class="num big">0 tickets</b>
-        <p class="muted small">No lots. You hold nothing, so nothing is at risk. Add a lot when you buy tickets; listings and sales never add stock on their own.</p>
-        <button class="btn primary block" onclick={addLot}><Icon name="plus" size={18} /> Add lot</button>
+        <p class="muted small">No lots. You hold nothing, so nothing is at risk. When you buy tickets, New Lot reads their PDF; listings and sales never add stock on their own.</p>
+        <button class="btn primary block" onclick={addLot}><Icon name="plus" size={18} /> New Lot</button>
       </div>
     {:else}
       <div class="filters" role="group" aria-label="Show events">
@@ -139,7 +183,7 @@
         </div>
       {/if}
 
-      <button class="btn primary block add" onclick={addLot}><Icon name="plus" size={18} /> Add lot</button>
+      <button class="btn primary block add" onclick={addLot}><Icon name="plus" size={18} /> New Lot</button>
 
       {#each shown as g (g.key)}
         {@const s = g.total}
@@ -177,7 +221,7 @@
               {#each g.lots as lot (lot.id)}
                 <button class="lot" onclick={() => router.openSheet({ kind: 'purchase', id: lot.id })}>
                   <span class="grow">
-                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}</b>
+                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}</b>
                     <small>{Number(lot.p.price) > 0 ? money(lot.p.price, lot.p.currency) + ' each' : lot.each !== null ? `${lek(lot.each)} each (price list)` : 'no price'} · {shortDate(lot.p.boughtOn)} · {accountOf(lot.p.accountId)}</small>
                     <span class="minibar" aria-hidden="true">
                       <i class="sold" style:width="{pct(lot.sold, lot.qty)}%"></i>
@@ -287,6 +331,9 @@
   .uprow b { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .uprow small, .tbrow small { font-size: 12.5px; color: var(--muted); }
   .x { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+  .up.alarm { box-shadow: inset 3px 0 0 var(--bad), 0 1px 0 var(--line); }
+  .tag { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
+  .tag.old { background: var(--softer); color: var(--muted); }
 
   .ev { background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); margin-bottom: 10px; overflow: hidden; }
   .evtop { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }

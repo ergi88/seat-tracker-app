@@ -5,14 +5,17 @@
  * What the app never writes: scans, leases, event_health, catalog, devices,
  * and request_state rows. The one touch on request_state is the
  * extension's own "reset the baseline" (a DELETE) after you change what a
- * request needs, so your own edit never alerts you. tests/boundary.test.js
- * holds this file to that.
+ * request needs, so your own edit never alerts you. Tickets, the listings
+ * they are on and their PDFs (Storage, the "tickets" bucket only) are
+ * written here and nowhere else. tests/boundary.test.js holds this file to that.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice } from './shapes.js';
+import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink } from './shapes.js';
 import { settingsFor, eventUrlOf } from './model.js';
+import { assignedOf } from './lots.js';
+import { autoSellPlan, expiredFiles, orphanFiles } from './tickets.js';
 
 const U = SK.util;
 const REQUEST_FIELDS = ['sec', 'qty', 'cats', 'client', 'listing', 'warn', 'opts', 'together', 'done', 'bought', 'buyPrice', 'buyCurrency'];
@@ -401,13 +404,15 @@ export async function saveAccount(fields) {
   return a;
 }
 
-/* its purchases go with it (the database cascades) */
+/* its purchases go with it (the database cascades), their PDFs first */
 export async function deleteAccount(id) {
   me();
+  const lots = await must(supa.from('purchases').select('id').eq('account_id', id));
+  await removeLotFiles((lots || []).map(r => r.id));
   await must(supa.from('buy_accounts').delete().eq('id', id));
   store.mutate(m => {
     delete (m.accounts || {})[id];
-    for (const [pid, p] of Object.entries(m.purchases || {})) if (p.accountId === id) delete m.purchases[pid];
+    dropLots(m, Object.entries(m.purchases || {}).filter(([, p]) => p.accountId === id).map(([pid]) => pid));
   });
 }
 
@@ -454,16 +459,33 @@ const needSchema = e => {
   throw e;
 };
 
+const FROZEN = 'This lot is frozen: it is from before tickets were kept one by one, so it stays as it is. You can only delete it.';
+/* the database's refusals about tickets (supabase/schema.sql), in words */
+function ticketErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/tickets_serial|\(user_id, serial\)/i.test(msg)) return new Error('That ticket number is already saved, in another lot of yours.');
+  if (/ticket_double_listed/.test(msg)) return new Error('A ticket is already on another active listing on that market: take it off there first.');
+  if (/listing_over_count/.test(msg)) return new Error('That listing holds fewer tickets than that: pick fewer, or raise its tickets on viagogo first.');
+  if (/lot_frozen/.test(msg)) return new Error(FROZEN);
+  if (/ticket_not_yours|listing_not_yours|sale_not_yours/.test(msg)) return new Error('That belongs to someone else.');
+  if (/public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'|Bucket not found/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database has no tickets yet.');
+  return e instanceof Error ? e : new Error(msg);
+}
+const noTickets = e => /public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'/i.test(String(e && e.message));
+
 /* where a lot's tickets went, cleaned: whole numbers above 0, no more than the lot */
 function cleanAssigned(a, qty) {
   const clean = o => Object.fromEntries(Object.entries(o || {}).map(([k, q]) => [String(k), Math.round(Number(q))]).filter(([, q]) => q > 0));
   const text = (x, n) => String(x === null || x === undefined ? '' : x).trim().slice(0, n);
   const other = (Array.isArray(a && a.other) ? a.other : []).slice(0, 50).map(x => {
     const price = Number(x.price) > 0 ? Math.round(Number(x.price) * 100) / 100 : null;
+    /* a lot of tickets says which of them went */
+    const tickets = [...new Set((Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean))].slice(0, 200);
     return {
-      id: text(x.id, 40) || U.newId('o'), qty: U.clampInt(x.qty, 1, 1, 999), price,
+      id: text(x.id, 40) || U.newId('o'), qty: tickets.length || U.clampInt(x.qty, 1, 1, 999), price,
       currency: SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL',
-      on: DATE.test(x.on || '') ? x.on : '', where: text(x.where, 60), seats: text(x.seats, 80)
+      on: DATE.test(x.on || '') ? x.on : '', where: text(x.where, 60), seats: text(x.seats, 80),
+      ...(tickets.length ? { tickets } : {})
     };
   });
   const out = {
@@ -477,10 +499,10 @@ function cleanAssigned(a, qty) {
   return out;
 }
 
-/* A lot: a purchase for a tracked event (eventKey) or for a viagogo event
- * nobody tracks (vgEventId + eventTitle + a typed section). */
-export async function savePurchase(fields) {
-  const userId = me();
+const ticketsOfLot = id => Object.values((store.mirror && store.mirror.tickets) || {}).filter(t => t.purchaseId === id);
+
+/* a lot's row, from the sheet's fields */
+function purchaseRow(fields, userId) {
   const account = (store.mirror.accounts || {})[fields.accountId];
   if (!account || account.userId !== userId) throw new Error('Pick an account.');
   const vgEventId = String(fields.vgEventId || '').replace(/\D/g, '');
@@ -489,7 +511,7 @@ export async function savePurchase(fields) {
   const price = fields.price === '' || fields.price === null || fields.price === undefined || !(Number(fields.price) > 0)
     ? null : Math.round(Number(fields.price) * 100) / 100;
   const qty = U.clampInt(fields.qty, 1, 1, 999);
-  const row = {
+  return {
     account_id: account.id,
     event_key: fields.eventKey || null,
     vg_event_id: fields.eventKey ? '' : vgEventId,
@@ -505,14 +527,10 @@ export async function savePurchase(fields) {
     notes: String(fields.notes || '').trim(),
     assigned: cleanAssigned(fields.assigned, qty)
   };
-  const before = fields.id ? (store.mirror.purchases || {})[fields.id] : null;
-  const saved = await (fields.id
-    ? must(supa.from('purchases').update(row).eq('id', fields.id).select().maybeSingle())
-    : must(supa.from('purchases').insert([Object.assign({ id: U.newId('p'), user_id: userId }, row)]).select().single())).catch(needSchema);
-  if (!saved) throw new Error('That lot no longer exists.');
-  const p = toPurchase(saved);
-  store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
-  /* a price paid where the list and the site know none: the list learns it */
+}
+
+/* after a lot is saved: the price list learns its price, its request follows it */
+async function afterPurchase(p, before) {
   if (p.eventKey && p.sectorId && p.price > 0 && !((store.mirror.sectorPrices || {})[p.eventKey] || {})[p.sectorId]) {
     const ev = store.mirror.events[p.eventKey];
     const sec = ev && (ev.sectors || []).find(s => String(s.id) === p.sectorId);
@@ -523,13 +541,385 @@ export async function savePurchase(fields) {
   }
   await followRequest(p.requestId, p);
   if (before && before.requestId && before.requestId !== p.requestId) await followRequest(before.requestId, null);
+}
+
+/* A lot: a purchase for a tracked event (eventKey) or for a viagogo event
+ * nobody tracks (vgEventId + eventTitle + a typed section). A frozen lot is
+ * never changed; a lot of tickets holds as many as it has, on listings and
+ * sales through its tickets, not through counts. */
+export async function savePurchase(fields) {
+  const userId = me();
+  const before = fields.id ? (store.mirror.purchases || {})[fields.id] : null;
+  if (fields.id && !before) throw new Error('That lot no longer exists.');
+  if (before && before.frozen) throw new Error(FROZEN);
+  const own = before ? ticketsOfLot(before.id) : [];
+  if (own.length) {
+    const a = Object.assign({}, fields.assigned, { listings: {}, sales: {} });
+    fields = Object.assign({}, fields, { qty: own.length, assigned: a });
+  }
+  const row = purchaseRow(fields, userId);
+  const saved = await (fields.id
+    ? must(supa.from('purchases').update(row).eq('id', fields.id).select().maybeSingle())
+    : must(supa.from('purchases').insert([Object.assign({ id: U.newId('p'), user_id: userId }, row)]).select().single())).catch(needSchema);
+  if (!saved) throw new Error('That lot no longer exists.');
+  const p = toPurchase(saved);
+  store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
+  await afterPurchase(p, before);
   return p;
+}
+
+/* the PDFs of some lots, gone from the bucket (before the lots go: the
+ * database cascades the rows, never the files) */
+async function removeLotFiles(purchaseIds) {
+  if (!purchaseIds.length) return;
+  const rows = await must(supa.from('tickets').select('id,file_path').in('purchase_id', purchaseIds)).catch(e => { if (noTickets(e)) return []; throw e; });
+  const paths = (rows || []).map(r => r.file_path).filter(Boolean);
+  if (paths.length) await must(supa.storage.from('tickets').remove(paths)).catch(e => { throw new Error(`The lot's PDFs could not be deleted, so the lot stays: ${e.message}`); });
+}
+
+/* the mirror without some lots, their tickets and those tickets' links */
+function dropLots(m, ids) {
+  const gone = new Set(ids);
+  for (const id of gone) delete (m.purchases || {})[id];
+  const tix = new Set();
+  for (const [tid, t] of Object.entries(m.tickets || {})) if (gone.has(t.purchaseId)) { tix.add(tid); delete m.tickets[tid]; }
+  if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(k => !tix.has(k.ticketId));
 }
 
 export async function deletePurchase(id) {
   me();
+  await removeLotFiles([id]);
   await must(supa.from('purchases').delete().eq('id', id));
-  store.mutate(m => { delete (m.purchases || {})[id]; });
+  store.mutate(m => dropLots(m, [id]));
+}
+
+/* ---------------- tickets ------------------------------------------
+ * One per page of a ticket PDF, each with its own file in the private
+ * "tickets" bucket (<your id>/<ticket id>.pdf): yours alone. Listings
+ * link to the tickets they hold, a sale marks the ones it took. The
+ * database refuses a ticket on two active listings of one market, or more
+ * unsold tickets on a listing than it lists (schema.sql); these check first,
+ * to say so in words. */
+
+const ticketPath = (userId, id) => `${userId}/${id}.pdf`;
+const isActive = l => ['active', 'pending'].includes(SK.viagogo.listingStatus(l && l.status));
+const ticketLabel = t => [t.row ? `row ${t.row}` : '', t.seat ? `seat ${t.seat}` : '', t.serial ? `(${t.serial})` : ''].filter(Boolean).join(' ') || 'that ticket';
+const cleanSerial = s => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+const pdfBlob = bytes => new Blob([bytes], { type: 'application/pdf' });
+
+function ownTicket(id) {
+  const t = ((store.mirror && store.mirror.tickets) || {})[id];
+  if (!t) throw new Error('That ticket no longer exists.');
+  if (t.userId !== me()) throw new Error('That ticket belongs to someone else.');
+  return t;
+}
+
+/* one page -> a ticket row (no file yet) */
+function ticketRow(p, x, i, userId, saleId) {
+  const n = Number(x.price);
+  const at = x.eventAt ? Date.parse(x.eventAt) : NaN;
+  return {
+    id: U.newId('t'), user_id: userId, purchase_id: p.id, page: Number(x.page) || i + 1,
+    sector_text: String(x.sectorText || '').trim().slice(0, 60),
+    sector_id: p.eventKey && (x.sectorId || p.sectorId) ? String(x.sectorId || p.sectorId) : null,
+    row_label: String(x.row || '').trim().slice(0, 20), seat: String(x.seat || '').trim().slice(0, 20),
+    serial: cleanSerial(x.serial),
+    price: n > 0 ? Math.round(n * 100) / 100 : null,
+    currency: SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL',
+    event_at: Number.isFinite(at) ? new Date(at).toISOString() : null,
+    sale_id: saleId || null
+  };
+}
+
+/* no number twice, in the PDF or among your saved tickets */
+function checkSerials(list, userId, except) {
+  const serials = list.map(x => cleanSerial(x.serial)).filter(Boolean);
+  const dup = serials.find((s, i) => serials.indexOf(s) !== i);
+  if (dup) throw new Error(`Ticket ${dup} is in the PDF twice.`);
+  const mine = Object.values(store.mirror.tickets || {}).filter(t => t.userId === userId && !(except && except.has(t.id)));
+  const taken = serials.find(s => mine.some(t => t.serial === s));
+  if (taken) throw new Error(`Ticket ${taken} is already saved, in another lot of yours.`);
+}
+
+/* Save the pages of a lot as its tickets: the rows, then each file, then
+ * where each file is. Anything failing on the way takes it all back. */
+async function addTickets(p, list, saleIds) {
+  const userId = me();
+  const rows = list.map((x, i) => ticketRow(p, x, i, userId, saleIds && saleIds[i]));
+  await must(supa.from('tickets').insert(rows));
+  const uploaded = [];
+  try {
+    for (let i = 0; i < rows.length; i++) {
+      const path = ticketPath(userId, rows[i].id);
+      await must(supa.storage.from('tickets').upload(path, pdfBlob(list[i].bytes), { contentType: 'application/pdf', upsert: true }));
+      uploaded.push(path);
+    }
+    const done = await Promise.all(rows.map(r => must(supa.from('tickets').update({ file_path: ticketPath(userId, r.id) }).eq('id', r.id).select().single())));
+    const out = done.map(toTicket);
+    store.mutate(m => { for (const t of out) (m.tickets = m.tickets || {})[t.id] = t; });
+    return out;
+  } catch (e) {
+    if (uploaded.length) await supa.storage.from('tickets').remove(uploaded).catch(() => {});
+    await must(supa.from('tickets').delete().in('id', rows.map(r => r.id))).catch(() => {});
+    throw e;
+  }
+}
+
+/* New Lot from a PDF: the lot (one ticket a page; its price the tickets'
+ * average), then its tickets and their files. pages: [{ bytes, page,
+ * sectorText, sectorId, row, seat, serial, price, currency, eventAt }] */
+export async function createTicketLot(fields, pages) {
+  const userId = me();
+  const list = (pages || []).filter(x => x && x.bytes && x.bytes.length);
+  if (!list.length) throw new Error('No tickets to save: keep at least one page.');
+  checkSerials(list, userId);
+  const priced = list.filter(x => Number(x.price) > 0);
+  const curs = [...new Set(priced.map(x => (SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL')))];
+  const price = priced.length && curs.length === 1 ? Math.round(priced.reduce((n, x) => n + Number(x.price), 0) / priced.length * 100) / 100 : null;
+  const row = purchaseRow(Object.assign({}, fields, { qty: list.length, price, currency: curs.length === 1 ? curs[0] : fields.currency, assigned: {} }), userId);
+  const saved = await must(supa.from('purchases').insert([Object.assign({ id: U.newId('p'), user_id: userId }, row)]).select().single()).catch(needSchema);
+  const p = toPurchase(saved);
+  store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
+  try {
+    await addTickets(p, list, null);
+  } catch (e) {
+    await must(supa.from('purchases').delete().eq('id', p.id)).catch(() => {});
+    store.mutate(m => dropLots(m, [p.id]));
+    throw ticketErr(e);
+  }
+  await afterPurchase(p, null);
+  return p;
+}
+
+/* A counted lot gets its PDF: its tickets, placed where the lot said its
+ * tickets went (ticks: one per page, as confirmed in the sheet:
+ * { kind: 'sale'|'listing'|'other'|'free', saleId, listingId, otherId }).
+ * The lot then holds one ticket a page, and its counts are cleared. */
+export async function uploadIntoLot(purchaseId, pages, ticks) {
+  const userId = me();
+  const m = store.mirror;
+  const p = (m.purchases || {})[purchaseId];
+  if (!p || p.userId !== userId) throw new Error('That lot no longer exists.');
+  if (p.frozen) throw new Error(FROZEN);
+  if (ticketsOfLot(p.id).length) throw new Error('This lot has its tickets already.');
+  const list = (pages || []).filter(x => x && x.bytes && x.bytes.length);
+  if (!list.length) throw new Error('No tickets to save: keep at least one page.');
+  checkSerials(list, userId);
+  const tick = list.map((_, i) => (ticks && ticks[i]) || { kind: 'free' });
+  const mySale = id => id && (m.sales || {})[id] && m.sales[id].userId === userId;
+  const myListing = id => id && m.listings[id] && m.listings[id].userId === userId;
+  /* the tickets come in sold already, so the links below never count them as listed */
+  const out = await addTickets(p, list, tick.map(k => (k.kind === 'sale' && mySale(k.saleId) ? k.saleId : null))).catch(e => { throw ticketErr(e); });
+  try {
+    const links = [];
+    tick.forEach((k, i) => { if ((k.kind === 'listing' || k.kind === 'sale') && myListing(k.listingId)) links.push({ listing_id: k.listingId, ticket_id: out[i].id, user_id: userId }); });
+    if (links.length) {
+      const rows = await must(supa.from('listing_tickets').insert(links).select());
+      store.mutate(mm => { mm.ticketLinks = (mm.ticketLinks || []).concat((rows || []).map(toTicketLink)); });
+    }
+    const a = assignedOf(p);
+    const other = a.other.map(x => Object.assign({}, x, { tickets: tick.map((k, i) => (k.kind === 'other' && k.otherId === x.id ? out[i].id : null)).filter(Boolean) }))
+      .filter(x => x.tickets.length);
+    const assigned = cleanAssigned({ listings: {}, sales: {}, seats: a.seats, notes: a.notes, other }, list.length);
+    const saved = await must(supa.from('purchases').update({ qty: list.length, assigned }).eq('id', p.id).select().single());
+    store.mutate(mm => { mm.purchases[p.id] = toPurchase(saved); });
+  } catch (e) {
+    await supa.storage.from('tickets').remove(out.map(t => t.filePath).filter(Boolean)).catch(() => {});
+    await must(supa.from('tickets').delete().in('id', out.map(t => t.id))).catch(() => {});
+    const ids = new Set(out.map(t => t.id));
+    store.mutate(mm => {
+      for (const id of ids) delete (mm.tickets || {})[id];
+      mm.ticketLinks = (mm.ticketLinks || []).filter(k => !ids.has(k.ticketId));
+    });
+    throw ticketErr(e);
+  }
+  await followRequest(p.requestId, null);
+}
+
+/* Put tickets on a listing (of this event). Refused, as the database would:
+ * a ticket on another active listing of the same market, or more unsold
+ * tickets than the listing lists. */
+export async function linkTickets(listingId, ticketIds) {
+  const userId = me();
+  const m = store.mirror;
+  const l = m.listings[String(listingId)];
+  if (!l) throw new Error('That listing is not saved yet: read your viagogo listings on a PC first.');
+  if (l.userId !== userId) throw new Error('That listing belongs to someone else.');
+  const links = m.ticketLinks || [];
+  const ids = [...new Set((ticketIds || []).map(String))].filter(id => !links.some(k => k.listingId === l.id && k.ticketId === id));
+  if (!ids.length) return 0;
+  for (const id of ids) ownTicket(id);
+  if (isActive(l)) {
+    const market = l.market || 'viagogo';
+    for (const id of ids) {
+      const other = links.find(k => k.ticketId === id && k.listingId !== l.id && m.listings[k.listingId]
+        && (m.listings[k.listingId].market || 'viagogo') === market && isActive(m.listings[k.listingId]));
+      if (other) throw new Error(`${ticketLabel(m.tickets[id])} is already on listing #${String(other.listingId).slice(-5)}: take it off there first.`);
+    }
+    if (l.tickets !== null && l.tickets !== undefined) {
+      const held = links.filter(k => k.listingId === l.id && m.tickets[k.ticketId] && !m.tickets[k.ticketId].saleId).length;
+      const adding = ids.filter(id => !m.tickets[id].saleId).length;
+      if (held + adding > l.tickets) {
+        throw new Error(`That listing holds ${l.tickets} and has ${held} of your tickets on it: pick ${Math.max(0, l.tickets - held)} at most.`);
+      }
+    }
+  }
+  const rows = await must(supa.from('listing_tickets').insert(ids.map(id => ({ listing_id: l.id, ticket_id: id, user_id: userId }))).select())
+    .catch(e => { throw ticketErr(e); });
+  store.mutate(mm => { mm.ticketLinks = (mm.ticketLinks || []).concat((rows || []).map(toTicketLink)); });
+  return (rows || []).length;
+}
+
+export async function unlinkTicket(listingId, ticketId) {
+  ownTicket(String(ticketId));
+  await must(supa.from('listing_tickets').delete().eq('listing_id', String(listingId)).eq('ticket_id', String(ticketId)));
+  store.mutate(m => { m.ticketLinks = (m.ticketLinks || []).filter(k => !(k.listingId === String(listingId) && k.ticketId === String(ticketId))); });
+}
+
+/* which tickets a viagogo sale took (null: not sold) */
+export async function setTicketSale(ticketIds, saleId) {
+  const userId = me();
+  const m = store.mirror;
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (!ids.length) return 0;
+  for (const id of ids) ownTicket(id);
+  if (saleId) {
+    const s = (m.sales || {})[saleId];
+    if (!s || s.userId !== userId) throw new Error('That sale is not saved yet: scan My Sales on a PC first.');
+    const already = Object.values(m.tickets || {}).filter(t => t.saleId === saleId && !ids.includes(t.id)).length;
+    if (Number(s.tickets) > 0 && already + ids.length > Number(s.tickets)) {
+      throw new Error(`That sale took ${s.tickets}${already ? `, and ${already} ${already === 1 ? 'is' : 'are'} picked already` : ''}.`);
+    }
+  }
+  const rows = await must(supa.from('tickets').update({ sale_id: saleId || null }).in('id', ids).select()).catch(e => { throw ticketErr(e); });
+  store.mutate(mm => { for (const r of rows || []) mm.tickets[r.id] = toTicket(r); });
+  return (rows || []).length;
+}
+
+/* a ticket's own details, as printed (or as corrected) */
+export async function updateTicket(id, fields) {
+  const t = ownTicket(id);
+  const body = {};
+  if ('sectorText' in fields) body.sector_text = String(fields.sectorText || '').trim().slice(0, 60);
+  if ('row' in fields) body.row_label = String(fields.row || '').trim().slice(0, 20);
+  if ('seat' in fields) body.seat = String(fields.seat || '').trim().slice(0, 20);
+  if ('serial' in fields) {
+    body.serial = cleanSerial(fields.serial);
+    checkSerials([{ serial: body.serial }], t.userId, new Set([t.id]));
+  }
+  if ('price' in fields) { const n = Number(fields.price); body.price = n > 0 ? Math.round(n * 100) / 100 : null; }
+  if ('currency' in fields) body.currency = SK.profit.CURRENCIES.includes(fields.currency) ? fields.currency : 'ALL';
+  if (!Object.keys(body).length) return t;
+  const row = await must(supa.from('tickets').update(body).eq('id', t.id).select().maybeSingle()).catch(e => { throw ticketErr(e); });
+  if (!row) throw new Error('That ticket no longer exists.');
+  const next = toTicket(row);
+  store.mutate(m => { m.tickets[next.id] = next; });
+  return next;
+}
+
+/* a new PDF for one ticket (one page), over the old one */
+export async function replaceTicketPdf(id, bytes) {
+  const t = ownTicket(id);
+  if (!bytes || !bytes.length) throw new Error('That file is empty.');
+  const path = t.filePath || ticketPath(t.userId, t.id);
+  await must(supa.storage.from('tickets').upload(path, pdfBlob(bytes), { contentType: 'application/pdf', upsert: true })).catch(e => { throw ticketErr(e); });
+  const row = await must(supa.from('tickets').update({ file_path: path, file_gone_at: null }).eq('id', t.id).select().maybeSingle());
+  if (row) store.mutate(m => { m.tickets[row.id] = toTicket(row); });
+}
+
+/* one ticket out of its lot (its file too); the lot holds one fewer */
+export async function deleteTicket(id) {
+  const t = ownTicket(id);
+  const p = (store.mirror.purchases || {})[t.purchaseId];
+  const rest = ticketsOfLot(t.purchaseId).filter(x => x.id !== t.id);
+  if (!rest.length) throw new Error('It is the lot\'s only ticket: delete the lot instead.');
+  if (t.filePath) await must(supa.storage.from('tickets').remove([t.filePath]));
+  await must(supa.from('tickets').delete().eq('id', t.id));
+  store.mutate(m => { delete m.tickets[t.id]; m.ticketLinks = (m.ticketLinks || []).filter(k => k.ticketId !== t.id); });
+  if (p) {
+    const a = assignedOf(p);
+    /* a sale outside viagogo that took it now took one fewer */
+    a.other = a.other.map(x => (x.tickets.includes(t.id) ? Object.assign({}, x, { tickets: x.tickets.filter(k => k !== t.id), qty: x.tickets.length - 1 }) : x))
+      .filter(x => Number(x.qty) > 0);
+    const saved = await must(supa.from('purchases').update({ qty: rest.length, assigned: cleanAssigned(a, rest.length) }).eq('id', p.id).select().maybeSingle());
+    if (saved) store.mutate(m => { m.purchases[saved.id] = toPurchase(saved); });
+  }
+}
+
+/* a short-lived link to a ticket's PDF (download: saved as a file, not opened) */
+export async function ticketFileUrl(id, opts = {}) {
+  const t = ownTicket(id);
+  if (!t.filePath) throw new Error('This ticket\'s PDF was deleted after the event.');
+  const name = `ticket-${(t.serial || t.seat || t.id).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+  const out = await must(supa.storage.from('tickets').createSignedUrl(t.filePath, 120, opts.download ? { download: name } : undefined));
+  return { url: out.signedUrl, name };
+}
+
+/* the PDF itself, for sharing it on */
+export async function ticketFile(id) {
+  const t = ownTicket(id);
+  if (!t.filePath) throw new Error('This ticket\'s PDF was deleted after the event.');
+  const blob = await must(supa.storage.from('tickets').download(t.filePath));
+  const name = `ticket-${(t.serial || t.seat || t.id).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
+  return new File([blob], name, { type: 'application/pdf' });
+}
+
+/* ---------------- after each sync ------------------------------------
+ * Your own data only, and safe to run again: a sale whose Seats name its
+ * tickets marks them; PDFs 7 days past their event go (the ticket stays,
+ * with "PDF deleted after the event"); once a day, files no ticket points
+ * at any more go too (a lot deleted with its event on a PC, say). */
+
+const SWEEP_KEY = 'st:pdf-sweep';
+let tidying = null;
+
+export function afterSync() {
+  if (tidying || !store.user || store.demo || !store.mirror || !store.mirror.fingerprints || store.mirror.fingerprints.tickets === undefined) return tidying;
+  tidying = (async () => {
+    for (const [what, run] of [['match sales', autoSell], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
+      try { await run(); } catch (e) { console.warn('[seat-tracker] ' + what + ':', e.message); }
+    }
+  })().finally(() => { tidying = null; });
+  return tidying;
+}
+
+async function autoSell() {
+  const v = store.view;
+  if (!v || !v.inventory) return 0;
+  let n = 0;
+  for (const x of autoSellPlan(v.inventory.toPick)) n += await setTicketSale(x.ticketIds, x.saleId).catch(() => 0);
+  return n;
+}
+
+async function dropOldPdfs(now = Date.now()) {
+  const userId = me();
+  const v = store.view;
+  if (!v || !v.inventory) return 0;
+  const inv = v.inventory;
+  const timeOf = t => { const lot = inv.lotById[t.purchaseId]; const g = lot && inv.byKey[lot.key]; return g ? g.time : null; };
+  const due = expiredFiles({ tickets: Object.values(store.mirror.tickets || {}).filter(t => t.userId === userId), eventTimeOf: timeOf, now });
+  if (!due.length) return 0;
+  await must(supa.storage.from('tickets').remove(due.map(t => t.filePath)));
+  const rows = await must(supa.from('tickets').update({ file_path: null, file_gone_at: new Date(now).toISOString() }).in('id', due.map(t => t.id)).select());
+  store.mutate(m => { for (const r of rows || []) m.tickets[r.id] = toTicket(r); });
+  return due.length;
+}
+
+async function sweepPdfs(now = Date.now()) {
+  const userId = me();
+  const key = SWEEP_KEY + ':' + userId;
+  let last = 0;
+  try { last = Number(localStorage.getItem(key)) || 0; } catch (e) { /* private mode */ }
+  if (now - last < 24 * 60 * 60 * 1000) return 0;
+  /* only with every ticket of yours in hand: the count the server gave */
+  const mine = Object.values(store.mirror.tickets || {}).filter(t => t.userId === userId);
+  const count = Number(String(store.mirror.fingerprints.tickets || '').split('|').pop());
+  if (!Number.isFinite(count) || count !== mine.length) return 0;
+  const files = await must(supa.storage.from('tickets').list(userId, { limit: 1000 }));
+  const gone = orphanFiles({ files, tickets: mine, now });
+  if (gone.length) await must(supa.storage.from('tickets').remove(gone.map(f => `${userId}/${f.name}`)));
+  try { localStorage.setItem(key, String(now)); } catch (e) { /* private mode */ }
+  return gone.length;
 }
 
 /* the site's default (null clears it), or one event's own limit (null = back to the site's) */

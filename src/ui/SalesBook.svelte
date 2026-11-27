@@ -10,10 +10,15 @@
   import { SK } from '../lib/sk.js';
   import { lek, money, win, fromToday } from '../lib/fmt.js';
   import { byNearest } from '../lib/model.js';
+  import { store } from '../lib/store.svelte.js';
+  import { router } from '../lib/router.svelte.js';
 
   /* sales: the ones shown (the search may hide some); every: all of yours,
    * for the numbers and the ticked ones, so a search never changes them */
   let { sales = [], every = null, empty } = $props();
+  /* sales of a listing holding tickets that did not say which ones (lib/lots.js toPick) */
+  const toPick = $derived(new Set(((store.view && store.view.inventory && store.view.inventory.toPick) || []).map(k => k.sale.id)));
+  const pickTickets = s => router.openSheet({ kind: 'listing', id: s.listingId, tab: 'listing' });
   const all = $derived(every || sales);
 
   const P = SK.profit;
@@ -137,10 +142,12 @@
         <span class="sg num">spent {bare(m.costL)} + profit {bare(m.profitL, true)} = <b class="nw">you get {lek(m.costL + m.profitL)}</b></span>
       {/if}
       {#if !paid}<span class="pill low">not paid yet</span>{/if}
+      {#if toPick.has(s.id)}<span class="pill low">which tickets? pick them</span>{/if}
       {#if !selecting && openSale === s.id}
         <span class="more">
           {#if s.soldAt}<span>Sold {fmtDate(s.soldAt, true)}</span>{/if}
           <span>Sale {s.id}{s.listingId ? ` · listing ${s.listingId}` : ''}{s.requestNum ? ` · request #${s.requestNum}` : ''}</span>
+          {#if s.seats}<span>Seats {s.seats}{s.row ? `, row ${s.row}` : ''}</span>{/if}
           <span>{s.status || 'status unknown'}{s.when ? ` · event ${fmtDate(s.when, true)}` : ''}</span>
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>
           {#if m.missing === null}<span>Sold {lek(m.payoutL)} − spent {lek(m.costL)} = {lek(m.profitL, true)} · {win(m.winRate)}</span>
@@ -150,6 +157,9 @@
       {/if}
     </span>
   </button>
+  {#if !selecting && toPick.has(s.id) && s.listingId}
+    <button class="pickrow" onclick={() => pickTickets(s)}>Pick the tickets sale #{String(s.id).slice(-5)} took ›</button>
+  {/if}
 {/snippet}
 
 {#if g.total.sales}
@@ -291,6 +301,7 @@
   .sale:active { background: var(--softer); }
   .sale.sel { background: var(--accent-soft); }
   .sale.unpaid { box-shadow: inset 3px 0 0 var(--s-low); }
+  .pickrow { display: block; width: 100%; padding: 0 14px 10px 46px; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 650; color: var(--accent); text-align: left; cursor: pointer; }
   .no { flex: none; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 99px; background: var(--softer); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); }
   .sel .no { background: var(--accent); color: var(--accent-ink); }
   .body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; }

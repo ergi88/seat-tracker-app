@@ -35,13 +35,15 @@ export const toListing = r => ({
   lastSweepAt: time(r.last_sweep_at),
   buyPrice: numOr(r.buy_price), buyCurrency: r.buy_currency || 'ALL',
   /* viagogo's PreDelivered: the tickets are uploaded (null: not read yet) */
-  uploaded: r.uploaded === true ? true : r.uploaded === false ? false : null
+  uploaded: r.uploaded === true ? true : r.uploaded === false ? false : null,
+  /* which market it is on: viagogo, or StubHub (its IDs start "sh:") */
+  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo'
 });
 
 export const toSale = r => ({
   id: r.sale_id, userId: r.user_id, eventKey: r.event_key || null, sectorId: r.sector_id || null,
   vgEventId: r.vg_event_id || '', listingId: r.listing_id || null, title: r.title || '', when: r.event_when || '',
-  venue: r.venue || '', section: r.section || '', row: r.row_label || '', tickets: numOr(r.tickets),
+  venue: r.venue || '', section: r.section || '', row: r.row_label || '', seats: r.seats || '', tickets: numOr(r.tickets),
   currency: r.currency || 'USD', amount: numOr(r.amount), status: r.status || '',
   soldOn: r.sold_on ? String(r.sold_on).slice(0, 10) : '',
   buyPrice: numOr(r.buy_price), buyCurrency: r.buy_currency || 'ALL', seenAt: time(r.seen_at)
@@ -70,15 +72,30 @@ export const toAccount = r => ({
 /* a purchase is a lot of the inventory: for a tracked event (eventKey), or a
  * viagogo event nobody tracks (vgEventId, with its title and a typed section);
  * assigned = where its tickets went: { listings: { id: qty }, sales: { id: qty },
- *   seats, notes: { saleId: seats }, other: [sold outside viagogo] } (lib/lots.js) */
+ *   seats, notes: { saleId: seats }, other: [sold outside viagogo] } (lib/lots.js).
+ * frozen: a lot from before tickets were kept one by one: read-only, counted for good */
 export const toPurchase = r => ({
   id: r.id, userId: r.user_id, accountId: r.account_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '',
   sectorId: r.sector_id || null, qty: Number(r.qty) || 1, price: numOr(r.price), currency: r.currency || 'ALL',
   boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', orderRef: r.order_ref || '', notes: r.notes || '',
   assigned: assignedFrom(r.assigned),
+  frozen: r.frozen === true,
   createdAt: time(r.created_at)
 });
+
+/* one ticket: a page of a PDF, with its own file (private, its owner's alone).
+ * saleId: the viagogo sale that took it; filePath: '' once its PDF is deleted */
+export const toTicket = r => ({
+  id: r.id, userId: r.user_id, purchaseId: r.purchase_id, page: numOr(r.page),
+  sectorText: r.sector_text || '', sectorId: r.sector_id || null, row: r.row_label || '', seat: r.seat || '',
+  serial: r.serial || '', price: numOr(r.price), currency: r.currency || 'ALL',
+  eventAt: time(r.event_at), saleId: r.sale_id || null, filePath: r.file_path || '', fileGoneAt: time(r.file_gone_at),
+  createdAt: time(r.created_at)
+});
+
+/* a ticket on a listing (kept once the listing ends, as history) */
+export const toTicketLink = r => ({ listingId: String(r.listing_id), ticketId: String(r.ticket_id), userId: r.user_id, createdAt: time(r.created_at) });
 
 function assignedFrom(a) {
   const obj = o => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
@@ -92,7 +109,9 @@ function assignedFrom(a) {
     /* sold outside viagogo */
     other: (a && Array.isArray(a.other) ? a.other : []).map(x => ({
       id: str(x && x.id), qty: Math.round(Number(x && x.qty)) || 0, price: numOr(x && x.price), currency: str(x && x.currency) || 'ALL',
-      on: str(x && x.on).slice(0, 10), where: str(x && x.where), seats: str(x && x.seats)
+      on: str(x && x.on).slice(0, 10), where: str(x && x.where), seats: str(x && x.seats),
+      /* a lot of tickets: which of them it took */
+      tickets: (x && Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean)
     })).filter(x => x.qty > 0)
   };
 }
@@ -157,7 +176,13 @@ export const SPECS = [
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', optional: true,
     select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,saved_by,created_at',
     clear: m => { m.vgScans = {}; },
-    put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } }
+    put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
+  /* your tickets (a ticket deleted from a lot goes: idCol), and which listings
+   * they are on (small: fetched whole); optional, like the buy tracker */
+  { name: 'tickets', table: 'tickets', ts: 'updated_at', idCol: 'id', field: 'tickets', optional: true, clear: m => { m.tickets = {}; },
+    put: (m, r) => { (m.tickets = m.tickets || {})[r.id] = toTicket(r); } },
+  { name: 'ticketLinks', table: 'listing_tickets', select: 'listing_id,ticket_id,user_id,created_at', optional: true,
+    replace: (m, rows) => { m.ticketLinks = (rows || []).map(toTicketLink); } }
 ];
 
 export const specOf = name => SPECS.find(s => s.name === name);
@@ -165,7 +190,8 @@ export const specOf = name => SPECS.find(s => s.name === name);
 export function emptyMirror() {
   return {
     team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
-    listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, members: [], devices: [], alerts: [],
+    listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {},
+    tickets: {}, ticketLinks: [], members: [], devices: [], alerts: [],
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -178,4 +204,7 @@ export function prune(m) {
   for (const key of Object.keys(m.health)) if (!m.events[key]) delete m.health[key];
   for (const key of Object.keys(m.sectorPrices || {})) if (!m.events[key]) delete m.sectorPrices[key];
   for (const [id, p] of Object.entries(m.purchases || {})) if ((p.eventKey && !m.events[p.eventKey]) || !(m.accounts || {})[p.accountId]) delete m.purchases[id];
+  /* tickets go with their lot, links with their ticket */
+  for (const [id, t] of Object.entries(m.tickets || {})) if (!(m.purchases || {})[t.purchaseId]) delete m.tickets[id];
+  if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(l => (m.tickets || {})[l.ticketId]);
 }

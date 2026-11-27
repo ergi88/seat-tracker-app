@@ -268,6 +268,9 @@ export function buildView(m, me, opts = {}) {
   const allRequests = Object.values(m.requests).filter(r => !hidden[r.id]);
   const accounts = Object.values(m.accounts || {}).filter(a => a.userId === me).sort((a, b) => a.email.localeCompare(b.email));
   const purchases = Object.values(m.purchases || {}).filter(p => p.userId === me);
+  /* your tickets (one per PDF page) and the listings they are on */
+  const tickets = Object.values(m.tickets || {}).filter(t => t.userId === me);
+  const ticketLinks = (m.ticketLinks || []).filter(k => k.userId === me);
 
   /* When each event is. Sites rarely fill `date` (eBileta and Posttick put
    * it in the title, eFinity nowhere), so: the date and title together, as
@@ -437,6 +440,7 @@ export function buildView(m, me, opts = {}) {
       teamPrices: ev && sectorId ? teamPricesAt(ev.key, sectorId) : [],
       state: listingState(l, r, ev),
       statusKind: SK.viagogo.listingStatus(l.status),
+      market: l.market || 'viagogo',
       url: SK.util.viagogoUrl(l.id),
       buy, money: moneyOf(m, l, buy)
     };
@@ -479,7 +483,7 @@ export function buildView(m, me, opts = {}) {
     return r && Number(amount) > 0 ? Number(amount) * r : null;
   };
   const rateNow = c => SK.profit.rateOf(ratesAt(m, now).rates, c);
-  const inventory = lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
+  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
   /* Tickets that came from a lot cost what the lot paid: that price wins
@@ -510,7 +514,8 @@ export function buildView(m, me, opts = {}) {
     const c = inventory.cover[l.id];
     if (!c || !c.lots.length) continue;
     const listed = c.lots.reduce((n, x) => n + x.listed, 0);
-    const lb = buyOfLots(c.lots.map(x => ({ lot: x.lot, qty: listed ? x.listed : x.qty })));
+    /* a lot of tickets counts the very tickets on the listing, each at its own price */
+    const lb = buyOfLots(c.lots.map(x => ({ lot: x.lot, qty: listed ? x.listed : x.qty, tickets: x.tickets ? (listed ? x.listedTickets : x.tickets) : undefined })));
     const total = listed ? Math.max(listed, Number(l.tickets) || 0) : Math.max(lb ? lb.qty : 0, Number(l.tickets) || 0);
     const buy = withLots(lb, total, l.buy, l.seenAt);
     if (!buy || !m.listings[l.id]) continue;
@@ -537,7 +542,7 @@ export function buildView(m, me, opts = {}) {
     .map(t => Object.assign({}, t, { owner: ownerName(t.userId) }));
 
   return {
-    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, vgEvents, inventory,
+    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory,
     open, attention,
     pcsOnline: devices.filter(d => d.online),
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,

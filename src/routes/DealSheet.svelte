@@ -10,7 +10,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest } from '../lib/actions.js';
+  import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day } from '../lib/fmt.js';
 
@@ -52,6 +52,46 @@
   const noLot = $derived(cov ? cov.sold + cov.listed : 0);
   const addLotFor = () => router.swapSheet({ kind: 'purchase', listingId: l.id }, { tab });
   const openPurchase = id => router.swapSheet({ kind: 'purchase', id }, { tab });
+
+  /* ---------------- the tickets on this listing (lots made from their PDF) ---------------- */
+  const inv = $derived(v ? v.inventory : null);
+  const linked = $derived(cov ? cov.tickets : []);
+  const linkedIds = $derived(new Set(linked.map(e => e.ticket.id)));
+  const held = $derived(linked.filter(e => !e.ticket.saleId).length);
+  const room = $derived(!l ? 0 : l.tickets === null || l.tickets === undefined ? Infinity : Math.max(0, Number(l.tickets) - held));
+  const live = $derived(!!l && ['active', 'pending'].includes(l.statusKind));
+  /* sales of it that did not say which tickets, and sold tickets still on it */
+  const picks = $derived(l && inv ? inv.toPick.filter(k => k.listing.id === l.id) : []);
+  const offHere = $derived(l && inv ? inv.takeOff.filter(e => e.listing.id === l.id) : []);
+  const seatOf = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || t.serial || 'Ticket';
+  const tState = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold') : e.state === 'listed' ? 'listed' : e.state === 'unsold' ? 'unsold' : 'not listed');
+  /* your tickets for this event not sold yet and not on it; one on another
+   * active listing of the same market cannot come (it is shown, greyed) */
+  const candidates = $derived.by(() => {
+    if (!l || !inv) return [];
+    const g = inv.byKey[inv.keyOf(l)];
+    const market = l.market || 'viagogo';
+    return ((g && g.lots) || []).filter(x => x.kind === 'tickets').flatMap(x => x.tickets
+      .filter(e => (e.state === 'free' || e.state === 'listed') && !linkedIds.has(e.ticket.id))
+      .map(e => ({ e, lot: x, on: e.links.find(o => o.id !== l.id && (o.market || 'viagogo') === market && ['active', 'pending'].includes(o.statusKind)) || null })));
+  });
+  let choosing = $state(false);
+  let chosenT = $state(new Set());
+  const toggleT = id => { const n = new Set(chosenT); if (n.has(id)) n.delete(id); else n.add(id); chosenT = n; };
+  async function saveChosen() {
+    const n = await act(() => linkTickets(l.id, [...chosenT]), k => `${SK.util.plural(k, 'ticket')} on this listing`);
+    if (n !== undefined) { chosenT = new Set(); choosing = false; }
+  }
+  const unlink = e => act(() => unlinkTicket(l.id, e.ticket.id), `${seatOf(e.ticket)} taken off`);
+  /* which tickets a sale took: as many as it sold, of the ones on the listing */
+  let picked = $state({});
+  const pickOf = k => picked[k.sale.id] || new Set(k.guessed.map(e => e.ticket.id));
+  function togglePick(k, id) {
+    const n = new Set(pickOf(k));
+    if (n.has(id)) n.delete(id); else n.add(id);
+    picked = Object.assign({}, picked, { [k.sale.id]: n });
+  }
+  const savePick = k => act(() => setTicketSale([...pickOf(k)], k.sale.id), `Sale #${String(k.sale.id).slice(-5)}: tickets picked`);
 
   let tab = $state(firstTab || (requestId ? 'seats' : 'listing'));
   /* the open tab rides on the sheet, so a reload of the app (back from viagogo) reopens it */
@@ -375,6 +415,58 @@
           </div>
           <p class="tiny muted pad">A lot's price is this listing's buy price for its tickets.</p>
 
+          {#each offHere as e (e.key)}
+            <div class="alarm">
+              <span class="grow lotline"><b>Take {seatOf(e.ticket)} off this listing</b>
+                <small>{e.elsewhere ? 'it sold outside viagogo' : 'it sold'}{e.sale ? ` (sale #${String(e.sale.id).slice(-5)})` : ''}: lower the listing on {l.market === 'stubhub' ? 'StubHub' : 'viagogo'}, then Done</small></span>
+              <button class="btn small primary" onclick={() => unlink(e)} disabled={busy}>Done</button>
+            </div>
+          {/each}
+          {#each picks as k (k.sale.id)}
+            {@const sel = pickOf(k)}
+            {@const want = Math.max(0, (Number(k.sale.tickets) || 0) - k.matched)}
+            <div class="pick">
+              <b>Sale #{String(k.sale.id).slice(-5)} took {want}{k.sale.seats ? ` · seats ${k.sale.seats}` : ''}: which?</b>
+              <span class="tiny muted">Until you pick, the first tickets on the listing count as sold.</span>
+              {#each k.candidates as e (e.ticket.id)}
+                <label class="check"><input type="checkbox" checked={sel.has(e.ticket.id)} onchange={() => togglePick(k, e.ticket.id)} />
+                  {seatOf(e.ticket)}{e.ticket.serial ? ` · ${e.ticket.serial}` : ''}</label>
+              {/each}
+              <button class="btn small primary" onclick={() => savePick(k)} disabled={busy || sel.size !== want}>{sel.size === want ? `These ${want}` : `Pick ${want}`}</button>
+            </div>
+          {/each}
+
+          <h3 class="section-title">Tickets on it{linked.length ? ` · ${linked.length}` : ''}{live && room !== Infinity ? ` · room for ${room}` : ''}</h3>
+          <div class="box">
+            {#each linked as e (e.ticket.id)}
+              <div class="line">
+                <button class="grow lotline linkish" onclick={() => openPurchase(e.lotId)}><b>{seatOf(e.ticket)}{e.ticket.serial ? ` · ${e.ticket.serial}` : ''}</b>
+                  <small>{tState(e)}{Number(e.ticket.price) > 0 ? ` · ${money(e.ticket.price, e.ticket.currency)}` : ''}{e.ticket.filePath ? ' · PDF' : ''}</small></button>
+                <button class="iconx" onclick={() => unlink(e)} disabled={busy} aria-label="Take {seatOf(e.ticket)} off this listing"><Icon name="close" size={16} /></button>
+              </div>
+            {/each}
+            {#if !choosing}
+              <button class="line add-buy" onclick={() => { choosing = true; chosenT = new Set(); }} disabled={!candidates.length}>
+                <Icon name="plus" size={18} /> {candidates.length ? 'Choose tickets' : linked.length ? 'No other tickets of yours for this event' : 'No tickets of yours for this event: New Lot from their PDF'}</button>
+            {/if}
+          </div>
+          {#if choosing}
+            <div class="choose">
+              {#each candidates as c (c.e.ticket.id)}
+                <label class="check" class:dim={!!c.on}>
+                  <input type="checkbox" checked={chosenT.has(c.e.ticket.id)} disabled={!!c.on || (!chosenT.has(c.e.ticket.id) && live && chosenT.size >= room)}
+                    onchange={() => toggleT(c.e.ticket.id)} />
+                  {seatOf(c.e.ticket)}{c.e.ticket.serial ? ` · ${c.e.ticket.serial}` : ''} · {c.lot.code || 'lot'}{c.on ? ` · on #${String(c.on.id).slice(-5)}` : ''}
+                </label>
+              {/each}
+              {#if live && room !== Infinity}<p class="tiny muted">The listing holds {l.tickets}: room for {room} more unsold ticket{room === 1 ? '' : 's'}.</p>{/if}
+              <div class="row2">
+                <button class="btn" onclick={() => (choosing = false)} disabled={busy}>Cancel</button>
+                <button class="btn primary grow1" onclick={saveChosen} disabled={busy || !chosenT.size}>Put {chosenT.size || ''} on it</button>
+              </div>
+            </div>
+          {/if}
+
           <div class="box">
             <div class="kv row"><span>You'll get</span><b class="num">{money(l.payout, l.currency)}{l.tickets ? ` · ${money(l.payout / l.tickets, l.currency)} a ticket` : ''}</b></div>
             <div class="kv row"><span>Listing</span><b class="num">{l.id}</b></div>
@@ -642,4 +734,12 @@
   .lotline small { font-size: 12px; color: var(--muted); font-weight: 500; }
   .nolot b { color: var(--s-low); }
   .linkish { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; text-align: left; }
+  .lotline.linkish { flex: 1; color: inherit; }
+  .iconx { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
+  .alarm { display: flex; align-items: center; gap: 10px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--badbg); }
+  .alarm b { color: var(--bad); }
+  .pick, .choose { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--accent-soft); }
+  .check.dim { opacity: .5; }
+  .row2 { display: flex; gap: 8px; }
+  .grow1 { flex: 1; }
 </style>

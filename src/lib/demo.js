@@ -248,10 +248,18 @@ export function demoMirror(now = Date.now()) {
     /* lots: 4 on the E106 listing, 2 that went to a sale by hand */
     p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
     p2: buy('p2', 'a2', 2, { requestId: 'r1', assigned: { listings: {}, sales: { 1460021001: 2 } } }),
-    /* a past event's lot nobody said was sold: it shows as unsold */
-    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, boughtOn: '2026-10-01', assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
+    /* a past event's lot nobody said was sold: it shows as unsold; from before tickets, so frozen */
+    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, boughtOn: '2026-10-01', frozen: true, assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
+    /* a lot made from its PDF, for a viagogo event nobody tracks: three tickets, on no listing yet */
+    p4: buy('p4', 'a3', 3, { eventKey: null, vgEventId: '161600003', eventTitle: 'Kosovo vs Sweden', section: 'Lindore', sectorId: null,
+      price: 2575, orderRef: 'ALB01DEMO', assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] } }),
     p9: Object.assign(buy('p9', 'a9', 3), { userId: MATE })
   };
+  m.tickets = Object.fromEntries([1, 2, 3].map(n => [`t${n}`, {
+    id: `t${n}`, userId: ME, purchaseId: 'p4', page: n, sectorText: 'TRIBUNA LINDORE', sectorId: null, row: 'O', seat: String(n),
+    serial: `ALB 90000${n}`, price: 2575, currency: 'ALL', eventAt: 0, saleId: null, filePath: `demo/t${n}.pdf`, fileGoneAt: 0, createdAt: now
+  }]));
+  m.ticketLinks = [];
   /* the saved viagogo scans, as the list syncs them: without their rows */
   m.vgScans = Object.fromEntries(demoVgScans(now).map(x => [x.dbId, Object.assign({}, x, { rows: null })]));
   m.fingerprints = { demo: '1' };

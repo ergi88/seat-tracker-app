@@ -6,7 +6,10 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.svelte';
 import { store } from './lib/store.svelte.js';
 import { router } from './lib/router.svelte.js';
+import { afterSync } from './lib/actions.js';
 
+/* after each sync, your tickets are tidied (lib/actions.js) */
+store.afterSync = afterSync;
 router.start();
 store.start();
 mount(App, { target: document.getElementById('app') });

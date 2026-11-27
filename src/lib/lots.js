@@ -6,7 +6,23 @@
  * behind it is not stock you hold; it is a ticket you still have to buy
  * (you often sell first and buy after), so it goes on the "To buy" list.
  *
- * A lot's tickets are put on viagogo listings by hand: purchase.assigned
+ * Two kinds of lot:
+ *
+ * A lot of tickets (made from its PDF) holds one row per ticket (the
+ * tickets table), so every ticket is known: listings link to the ones they
+ * hold (listing_tickets) and a sale marks the ones it took (tickets.sale_id).
+ *   sold    a sale took it, or it was sold outside viagogo (assigned.other,
+ *           with the ticket ids)
+ *   listed  unsold, on an active listing: no more of them than the listing
+ *           holds, so a listing that shrank lets the rest go free
+ *   free    the rest: in your hands, on no listing
+ * A sale of a listing that holds tickets, before it says which ones, takes
+ * the listing's unsold ones in page order: a guess, until they are picked
+ * (toPick). A ticket that sold while it is still on another active
+ * listing (another market) is to be taken off there (takeOff).
+ *
+ * A counted lot (no PDF yet, or frozen: one from before tickets) has only
+ * a number of tickets, put on viagogo listings by hand: purchase.assigned
  * = { listings: { [listingId]: qty }, sales: { [saleId]: qty } }. A lot of
  * 10 can sit on one listing or be split over several. A listing sells in
  * pieces (3 now, 2 later); the tickets its sales took come off its lots,
@@ -16,19 +32,20 @@
  * The rest of `assigned` is typed in the lot's sheet too:
  *   seats  the lot's seats, as a note ("row 5, 10-20")
  *   notes  { [saleId]: "16-20" }: which of the lot's seats a sale took
- *   other  [{ id, qty, price, currency, on, where, seats }]: tickets sold
- *          outside viagogo (cash, a friend, another site); they count as sold
+ *   other  [{ id, qty, price, currency, on, where, seats, tickets }]: tickets
+ *          sold outside viagogo (cash, a friend, another site); they count as sold
  *
  * Per lot:  bought = qty, sold, listed (still on an active listing),
- *           free = in your hands and on no listing.
+ *           free = in your hands and on no listing; a lot of tickets also
+ *           has tickets: [{ ticket, lotId, state, listings, links, sale, guess, other, eachL }].
  * Once the event's day has passed, what is left is unsold: no longer in
  * hand, listed or free, and its cost is lost.
  *
  * Back the other way, for the listing and sale sheets and their money:
- *   cover[listingId] = { lots: [{ lot, qty, sold, listed }], sold, listed }
+ *   cover[listingId] = { lots: [{ lot, qty, sold, listed, tickets?, listedTickets? }], sold, listed, tickets }
  *                      (sold / listed: tickets of it no lot covers)
- *   saleLots[saleId] = [{ lot, qty }]: which lots a sale's tickets came from
- *   buyOfLots(parts)  what those tickets cost, from the lots' paid prices
+ *   saleLots[saleId] = [{ lot, qty, tickets? }]: which lots a sale's tickets came from
+ *   buyOfLots(parts)  what those tickets cost: a ticket's own price, else its lot's
  * All money in lek.
  * ------------------------------------------------------------------ */
 
@@ -39,13 +56,15 @@ const fin = n => Number.isFinite(n);
 
 /* oldest lot first: they sell in the order they were bought */
 const byAge = (a, b) => String(a.p.boughtOn).localeCompare(String(b.p.boughtOn)) || (a.p.createdAt || 0) - (b.p.createdAt || 0) || String(a.p.id).localeCompare(String(b.p.id));
+/* a lot's tickets in the order of their PDF */
+export const byPage = (a, b) => (a.page ?? 1e9) - (b.page ?? 1e9) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
 
 export const assignedOf = p => {
   const a = (p && p.assigned) || {};
   return {
     listings: Object.assign({}, a.listings), sales: Object.assign({}, a.sales),
     seats: String(a.seats || ''), notes: Object.assign({}, a.notes),
-    other: (Array.isArray(a.other) ? a.other : []).map(x => Object.assign({}, x))
+    other: (Array.isArray(a.other) ? a.other : []).map(x => Object.assign({}, x, { tickets: Array.isArray(x.tickets) ? x.tickets.slice() : [] }))
   };
 };
 
@@ -69,11 +88,13 @@ export function groupKeyer(events) {
   };
 }
 
-/* -> { groups: [group], byKey: { [key]: group }, total, toBuy: [entry], uploaded: [entry] }
+/* -> { groups: [group], byKey: { [key]: group }, total, toBuy: [entry], uploaded: [entry],
+ *      cover, saleLots, toPick, takeOff, lotById, ticketById }
  * group = { key, eventKey, vgEventId, name, num, time, past, archived, tracked,
  *           lots, listings, sales, toBuy, total }
+ * tickets: your ticket rows; links: [{ listingId, ticketId }]
  * lekOf(amount, currency, at) -> lek or null when there's no rate */
-export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')), now = Date.now() }) {
+export function lotsOf({ events, purchases, listings, sales, tickets = [], links = [], lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')), now = Date.now() }) {
   const keyOf = groupKeyer(events);
   const evByKey = Object.fromEntries((events || []).map(e => [e.key, e]));
   const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
@@ -99,6 +120,11 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
   for (const l of listings || []) group(keyOf(l), l).listings.push(l);
   for (const s of sales || []) group(keyOf(s), s).sales.push(s);
 
+  /* each lot's tickets, in the order of its PDF */
+  const ticketsOf = {};
+  for (const t of tickets || []) (ticketsOf[t.purchaseId] = ticketsOf[t.purchaseId] || []).push(t);
+  for (const list of Object.values(ticketsOf)) list.sort(byPage);
+
   /* the lots, with what one ticket of each cost */
   const lots = (purchases || []).map(p => {
     const key = keyOf(p);
@@ -110,47 +136,83 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
     if (Number(p.price) > 0) { each = lekOf(Number(p.price), p.currency, Date.parse(p.boughtOn) || 0); priceFrom = 'paid'; }
     else if (sec && sec.price) { each = lekOf(sec.price.amount, sec.price.currency, 0); priceFrom = 'list'; }
     const a = assignedOf(p);
+    const own = ticketsOf[p.id] || [];
     const lot = {
-      id: p.id, p, key, qty: Number(p.qty) || 0, each, priceFrom,
+      id: p.id, p, key, qty: own.length || Number(p.qty) || 0, each, priceFrom,
+      kind: own.length ? 'tickets' : 'count', frozen: !!p.frozen,
       code: sec ? sec.code : p.section || '', seats: a.seats.trim(), notes: a.notes,
       on: [], hand: [], sales: [], other: [], sold: 0, listed: 0, payoutL: 0, listedL: 0, unpaidL: 0,
-      elsewhere: 0, noPrice: 0, unsold: 0
+      elsewhere: 0, noPrice: 0, unsold: 0,
+      tickets: own.map(t => ({
+        ticket: t, lotId: p.id, state: 'free', listings: [], links: [], sale: null, guess: false, other: null,
+        eachL: Number(t.price) > 0 ? lekOf(Number(t.price), t.currency || 'ALL', Date.parse(p.boughtOn) || 0) : each
+      }))
     };
     g.lots.push(lot);
     return lot;
   }).sort(byAge);
+  const lotById = Object.fromEntries(lots.map(l => [l.id, l]));
+  const lotRank = Object.fromEntries(lots.map((l, i) => [l.id, i]));
+  const counted = lots.filter(l => l.kind === 'count');
+  const ticketById = {};
+  for (const lot of lots) for (const e of lot.tickets) ticketById[e.ticket.id] = e;
 
   const payEach = s => {
     const p = s.money && s.money.payoutL;
     return fin(p) && Number(s.tickets) > 0 ? p / Number(s.tickets) : null;
   };
+  const credit = (lot, s, n) => {
+    const each = payEach(s);
+    if (each !== null) { lot.payoutL += n * each; if (!isPaid(s)) lot.unpaidL += n * each; }
+  };
 
-  /* sales put on lots by hand: those tickets are theirs, whatever listing they came from */
   const saleById = Object.fromEntries((sales || []).map(s => [s.id, s]));
-  const handLeft = {};                       // saleId -> tickets no lot took
-  const saleLots = {};                       // saleId -> [{ lot, qty }]
-  const byHand = new Set();
+
+  /* tickets a sale took (tickets.sale_id): sold, at what that sale paid a ticket */
+  const matched = {};                        // saleId -> [entry]
   for (const lot of lots) {
+    for (const e of lot.tickets) {
+      if (!e.ticket.saleId) continue;
+      const s = saleById[e.ticket.saleId] || null;
+      e.state = 'sold';
+      e.sale = s;
+      lot.sold += 1;
+      if (s) { credit(lot, s, 1); (matched[s.id] = matched[s.id] || []).push(e); }
+    }
+  }
+  const matchedN = sid => (matched[sid] || []).length;
+
+  /* sales put on counted lots by hand: those tickets are theirs, whatever listing they came from */
+  const handLeft = {};                       // saleId -> tickets no lot took
+  const saleLots = {};                       // saleId -> [{ lot, qty, tickets? }]
+  const byHand = new Set();
+  for (const lot of counted) {
     for (const [sid, q] of Object.entries(assignedOf(lot.p).sales)) {
       const s = saleById[sid];
       if (!s || !(Number(q) > 0)) continue;
       byHand.add(sid);
-      if (handLeft[sid] === undefined) handLeft[sid] = Number(s.tickets) || 0;
+      if (handLeft[sid] === undefined) handLeft[sid] = Math.max(0, (Number(s.tickets) || 0) - matchedN(sid));
       const take = Math.min(Number(q), handLeft[sid]);
       handLeft[sid] -= take;
-      const each = payEach(s);
       lot.sold += take;
-      if (each !== null) { lot.payoutL += take * each; if (!isPaid(s)) lot.unpaidL += take * each; }
+      credit(lot, s, take);
       lot.hand.push({ sale: s, qty: Number(q), took: take });
       if (take) { lot.sales.push({ sale: s, qty: take, via: 'hand', note: String(lot.notes[sid] || '') }); (saleLots[sid] = saleLots[sid] || []).push({ lot, qty: take }); }
     }
   }
 
-  /* tickets sold outside viagogo, typed on the lot */
+  /* tickets sold outside viagogo, typed on the lot; a lot of tickets says which */
   for (const lot of lots) {
     for (const x of assignedOf(lot.p).other) {
-      const q = Math.round(Number(x.qty)) || 0;
+      let q = Math.round(Number(x.qty)) || 0;
       if (q <= 0) continue;
+      if (lot.kind === 'tickets') {
+        let took = x.tickets.map(id => ticketById[id]).filter(e => e && e.lotId === lot.id && e.state === 'free');
+        if (!x.tickets.length) took = lot.tickets.filter(e => e.state === 'free').slice(0, q);
+        for (const e of took) { e.state = 'sold'; e.other = x; }
+        q = took.length;
+        if (!q) continue;
+      }
       const each = Number(x.price) > 0 ? lekOf(Number(x.price), x.currency || 'ALL', Date.parse(x.on) || 0) : null;
       lot.sold += q;
       lot.elsewhere += q;
@@ -159,37 +221,92 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
     }
   }
 
-  /* each listing: its sales come off its lots oldest first, then what is
-   * still listed; what no lot covers is still to buy */
+  /* the tickets each listing holds, oldest lot first, then page order */
   const listingById = Object.fromEntries((listings || []).map(l => [l.id, l]));
+  const linksOf = {};
+  const goneLinks = {};                      // lotId -> { listingId: n }: links to listings no longer read
+  for (const k of links || []) {
+    const e = ticketById[k.ticketId];
+    if (!e) continue;
+    const l = listingById[k.listingId];
+    if (!l) { const x = (goneLinks[e.lotId] = goneLinks[e.lotId] || {}); x[k.listingId] = (x[k.listingId] || 0) + 1; continue; }
+    (linksOf[l.id] = linksOf[l.id] || []).push(e);
+    e.links.push(l);
+  }
+  for (const list of Object.values(linksOf)) list.sort((a, b) => lotRank[a.lotId] - lotRank[b.lotId] || byPage(a.ticket, b.ticket));
+
+  /* each listing: its sales take the tickets they named, then (a guess)
+   * its own unsold tickets, then its counted lots oldest first; then what
+   * is still listed; what no lot covers is still to buy */
   const soldOf = {};
   for (const s of sales || []) {
     if (!s.listingId || byHand.has(s.id) || !listingById[s.listingId]) continue;
     (soldOf[s.listingId] = soldOf[s.listingId] || []).push(s);
   }
   const cover = {};                          // listingId -> { sold, listed } no lot covers
+  const toPick = [];                         // sales that did not say which tickets
   const bySold = (a, b) => String(a.soldOn || '').localeCompare(String(b.soldOn || '')) || String(a.id).localeCompare(String(b.id));
   for (const l of listings || []) {
-    /* the lots on this listing, oldest first, and how many of theirs it sold */
-    const on = lots.map(lot => ({ lot, a: Number(assignedOf(lot.p).listings[l.id]) || 0, s: 0 })).filter(x => x.a > 0);
+    const linked = linksOf[l.id] || [];
+    /* the counted lots on this listing, oldest first, and how many of theirs it sold */
+    const on = counted.map(lot => ({ lot, a: Number(assignedOf(lot.p).listings[l.id]) || 0, s: 0 })).filter(x => x.a > 0);
     let restSold = 0;
     for (const s of (soldOf[l.id] || []).slice().sort(bySold)) {
-      let left = Number(s.tickets) || 0;
-      const each = payEach(s);
+      let left = Math.max(0, (Number(s.tickets) || 0) - matchedN(s.id));
+      if (left > 0) {
+        const took = linked.filter(e => e.state === 'free').slice(0, left);
+        for (const e of took) {
+          e.state = 'sold'; e.sale = s; e.guess = true;
+          const lot = lotById[e.lotId];
+          lot.sold += 1;
+          credit(lot, s, 1);
+        }
+        if (took.length) {
+          left -= took.length;
+          toPick.push({ sale: s, listing: l, need: took.length, matched: matchedN(s.id), guessed: took,
+            candidates: linked.filter(e => !e.ticket.saleId && !e.other) });
+        }
+      }
       for (const x of on) {
         const take = Math.min(left, x.a - x.s);
         if (take <= 0) continue;
         x.s += take;
         left -= take;
         x.lot.sold += take;
-        if (each !== null) { x.lot.payoutL += take * each; if (!isPaid(s)) x.lot.unpaidL += take * each; }
+        credit(x.lot, s, take);
         x.lot.sales.push({ sale: s, qty: take, via: 'listing', listing: l, note: String(x.lot.notes[s.id] || '') });
         (saleLots[s.id] = saleLots[s.id] || []).push({ lot: x.lot, qty: take });
       }
       restSold += left;
     }
-    let restListed = ACTIVE.has(l.statusKind) ? Number(l.tickets) || 0 : 0;
+
+    /* listed: the unsold tickets on it, then counted lots, up to what it lists */
+    const active = ACTIVE.has(l.statusKind);
+    const known = l.tickets !== null && l.tickets !== undefined;
+    let cap = active ? (known ? Number(l.tickets) || 0 : Infinity) : 0;
     const listEach = l.money && fin(l.money.payoutL) ? l.money.payoutL : null;
+    const byLot = {};
+    for (const e of linked) {
+      const x = (byLot[e.lotId] = byLot[e.lotId] || { lot: lotById[e.lotId], qty: 0, sold: 0, listed: 0, tickets: [], listedTickets: [] });
+      x.qty++;
+      x.tickets.push(e);
+      if (e.state === 'sold' && e.sale && e.sale.listingId === l.id) x.sold++;
+    }
+    for (const e of linked) {
+      if (cap <= 0) break;
+      if (e.state !== 'free' && e.state !== 'listed') continue;
+      cap--;
+      byLot[e.lotId].listed++;
+      byLot[e.lotId].listedTickets.push(e);
+      e.listings.push(l);
+      if (e.state === 'free') {
+        e.state = 'listed';
+        const lot = lotById[e.lotId];
+        lot.listed++;
+        if (listEach !== null) lot.listedL += listEach;
+      }
+    }
+    let restListed = active && known ? cap : 0;
     const lotsHere = [];
     for (const x of on) {
       const k = Math.min(restListed, x.a - x.s);
@@ -199,12 +316,32 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
       x.lot.on.push({ listing: l, qty: x.a, sold: x.s, listed: k });
       lotsHere.push({ lot: x.lot, qty: x.a, sold: x.s, listed: k });
     }
-    cover[l.id] = { lots: lotsHere, sold: restSold, listed: restListed };
+    for (const x of Object.values(byLot).sort((a, b) => lotRank[a.lot.id] - lotRank[b.lot.id])) {
+      x.lot.on.push({ listing: l, qty: x.qty, sold: x.sold, listed: x.listed });
+      lotsHere.push(x);
+    }
+    cover[l.id] = { lots: lotsHere, sold: restSold, listed: restListed, tickets: linked };
   }
-  /* an assignment to a listing the app no longer has: those tickets are back in hand */
-  for (const lot of lots) {
+  /* an assignment or a link to a listing the app no longer has: those tickets are back in hand */
+  for (const lot of counted) {
     for (const [lid, q] of Object.entries(assignedOf(lot.p).listings)) {
       if (!listingById[lid] && Number(q) > 0) lot.on.push({ listing: null, listingId: lid, qty: Number(q), sold: 0, listed: 0 });
+    }
+  }
+  for (const [lotId, by] of Object.entries(goneLinks)) {
+    for (const [lid, q] of Object.entries(by)) lotById[lotId].on.push({ listing: null, listingId: lid, qty: q, sold: 0, listed: 0 });
+  }
+
+  /* which lots each sale's tickets came from: the tickets it named, and the guessed ones */
+  for (const lot of lots) {
+    const bySale = {};
+    for (const e of lot.tickets) if (e.state === 'sold' && e.sale) (bySale[e.sale.id] = bySale[e.sale.id] || []).push(e);
+    for (const list of Object.values(bySale)) {
+      const s = list[0].sale;
+      const guess = list.some(e => e.guess);
+      const seats = list.map(e => e.ticket.seat).filter(Boolean).join(', ');
+      lot.sales.push({ sale: s, qty: list.length, via: guess ? 'guess' : 'ticket', listing: s.listingId ? listingById[s.listingId] || null : null, note: seats, tickets: list });
+      (saleLots[s.id] = saleLots[s.id] || []).push({ lot, qty: list.length, tickets: list });
     }
   }
 
@@ -214,9 +351,25 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
     lot.inHand = Math.max(0, lot.qty - lot.sold);
     lot.free = Math.max(0, lot.qty - lot.sold - lot.listed);
     /* the event is over: what did not sell is lost */
-    if (groups.get(lot.key).past) { lot.unsold = lot.inHand; lot.inHand = 0; lot.free = 0; lot.listed = 0; lot.listedL = 0; }
-    lot.placed = placedOf(lot.p);
-    lot.costL = lot.each !== null ? lot.each * lot.qty : null;
+    if (groups.get(lot.key).past) {
+      lot.unsold = lot.inHand; lot.inHand = 0; lot.free = 0; lot.listed = 0; lot.listedL = 0;
+      for (const e of lot.tickets) if (e.state === 'free' || e.state === 'listed') { e.state = 'unsold'; e.listings = []; }
+    }
+    if (lot.kind === 'tickets') {
+      /* each ticket at its own price (else the lot's) */
+      const priced = lot.tickets.filter(e => e.eachL !== null && fin(e.eachL));
+      lot.costL = priced.length ? priced.reduce((n, e) => n + e.eachL, 0) : null;
+      lot.each = priced.length ? lot.costL / priced.length : null;
+      if (priced.length && !lot.priceFrom) lot.priceFrom = 'paid';
+      lot.unpricedN = lot.qty - priced.length;
+      lot.leftCostL = priced.filter(e => e.state === 'free' || e.state === 'listed').reduce((n, e) => n + e.eachL, 0);
+      lot.placed = lot.qty - lot.free;
+    } else {
+      lot.costL = lot.each !== null ? lot.each * lot.qty : null;
+      lot.unpricedN = lot.each === null ? lot.qty : 0;
+      lot.leftCostL = lot.each !== null ? lot.each * lot.inHand : 0;
+      lot.placed = placedOf(lot.p);
+    }
   }
 
   /* what you sold or listed with no lot behind it, until the event is over */
@@ -234,11 +387,25 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
     }
     for (const s of g.sales) {
       const known = s.listingId && listingById[s.listingId];
-      const left = byHand.has(s.id) ? handLeft[s.id] || 0 : known ? 0 : Number(s.tickets) || 0;
+      const left = byHand.has(s.id) ? handLeft[s.id] || 0 : known ? 0 : Math.max(0, (Number(s.tickets) || 0) - matchedN(s.id));
       if (!left) continue;
       const e = { kind: 'sale', key: 's:' + s.id, group: g, sale: s, sold: left, listed: 0, qty: left };
       g.toBuy.push(e);
       toBuy.push(e);
+    }
+  }
+
+  /* a ticket sold (or sold elsewhere) that is still on an active listing:
+   * take it off there, or it can sell twice */
+  const takeOff = [];
+  for (const lot of lots) {
+    if (groups.get(lot.key).past) continue;
+    for (const e of lot.tickets) {
+      if (e.state !== 'sold' || e.guess) continue;
+      for (const l of e.links) {
+        if (!ACTIVE.has(l.statusKind) || (e.sale && e.sale.listingId === l.id)) continue;
+        takeOff.push({ key: e.ticket.id + ':' + l.id, ticket: e.ticket, entry: e, lot, listing: l, sale: e.sale, elsewhere: e.other });
+      }
     }
   }
 
@@ -251,25 +418,45 @@ export function lotsOf({ events, purchases, listings, sales, lekOf, rateNow, isP
     groups: held,
     byKey: Object.fromEntries([...groups.values()].map(g => [g.key, g])),
     total: sumOf(held.map(g => g.total)),
-    toBuy, uploaded, keyOf, cover, saleLots
+    toBuy, uploaded, keyOf, cover, saleLots, toPick, takeOff, lotById, ticketById
   };
 }
 
-/* What tickets taken from lots cost a ticket, from the lots' paid prices:
- * parts = [{ lot, qty }]. In the lots' own currency when they share one,
- * else in lek. Lots with no paid price are left out (counted in `unpriced`).
+/* What tickets taken from lots cost a ticket: parts = [{ lot, qty, tickets? }].
+ * A part with tickets counts each at its own price, else its lot's paid
+ * price; a part of a counted lot, at the lot's paid price. In the one
+ * currency they share, else in lek. Tickets with no paid price are left
+ * out (counted in `unpriced`).
  * -> { amount, currency, qty, unpriced } or null when no part has a price */
 export function buyOfLots(parts) {
-  const priced = (parts || []).filter(x => x.qty > 0 && x.lot && x.lot.priceFrom === 'paid');
-  const unpriced = (parts || []).filter(x => x.qty > 0 && !(x.lot && x.lot.priceFrom === 'paid')).reduce((n, x) => n + x.qty, 0);
-  const qty = priced.reduce((n, x) => n + x.qty, 0);
+  const units = [];                          // { amount, currency, eachL, n }
+  let unpriced = 0;
+  for (const x of parts || []) {
+    if (!(x.qty > 0) || !x.lot) continue;
+    const lotPaid = x.lot.priceFrom === 'paid' && Number(x.lot.p && x.lot.p.price) > 0;
+    const lotUnit = n => ({ amount: Number(x.lot.p.price), currency: x.lot.p.currency || 'ALL', eachL: x.lot.each, n });
+    if (Array.isArray(x.tickets)) {
+      for (const e of x.tickets.slice(0, x.qty)) {
+        const t = e.ticket;
+        if (Number(t.price) > 0) units.push({ amount: Number(t.price), currency: t.currency || 'ALL', eachL: e.eachL, n: 1 });
+        else if (lotPaid) units.push(Object.assign(lotUnit(1), { eachL: e.eachL }));
+        else unpriced++;
+      }
+      continue;
+    }
+    if (lotPaid) units.push(lotUnit(x.qty));
+    /* a lot of tickets handed in whole: their average, in lek */
+    else if (x.lot.kind === 'tickets' && x.lot.each !== null) units.push({ amount: Math.round(x.lot.each), currency: 'ALL', eachL: x.lot.each, n: x.qty });
+    else unpriced += x.qty;
+  }
+  const qty = units.reduce((n, u) => n + u.n, 0);
   if (!qty) return null;
-  const curs = new Set(priced.map(x => x.lot.p.currency || 'ALL'));
+  const curs = new Set(units.map(u => u.currency));
   if (curs.size === 1) {
-    const amount = priced.reduce((n, x) => n + x.qty * Number(x.lot.p.price), 0) / qty;
+    const amount = units.reduce((n, u) => n + u.n * u.amount, 0) / qty;
     return { amount: Math.round(amount * 100) / 100, currency: [...curs][0], qty, unpriced };
   }
-  return { amount: Math.round(priced.reduce((n, x) => n + x.qty * x.lot.each, 0) / qty), currency: 'ALL', qty, unpriced };
+  return { amount: Math.round(units.reduce((n, u) => n + u.n * u.eachL, 0) / qty), currency: 'ALL', qty, unpriced };
 }
 
 /* one event's lots added up, and what the tickets left must bring */
@@ -279,9 +466,11 @@ function totalOf(lots, g, listings, rateNow) {
     lots: lots.length, bought: sum('qty'), sold: sum('sold'), listed: sum('listed'), free: sum('free'), inHand: sum('inHand'),
     unsold: sum('unsold'), elsewhere: sum('elsewhere'), noPrice: sum('noPrice'),
     spentL: lots.reduce((n, x) => n + (x.costL || 0), 0),
-    unpriced: lots.filter(x => x.each === null).reduce((n, x) => n + x.qty, 0),
+    unpriced: sum('unpricedN'),
     payoutL: sum('payoutL'), unpaidL: sum('unpaidL'), listedL: sum('listedL'),
-    leftCostL: lots.reduce((n, x) => n + (x.each !== null ? x.each * x.inHand : 0), 0),
+    leftCostL: sum('leftCostL'),
+    /* tickets known one by one (from their PDF) */
+    ticketed: lots.filter(x => x.kind === 'tickets').reduce((n, x) => n + x.qty, 0),
     toBuy: g ? g.toBuy.reduce((n, e) => n + e.qty, 0) : 0
   };
   finish(t);
@@ -311,7 +500,7 @@ function finish(t) {
 
 /* several events' totals added up */
 export function sumOf(totals) {
-  const keys = ['lots', 'bought', 'sold', 'listed', 'free', 'inHand', 'unsold', 'elsewhere', 'noPrice', 'spentL', 'unpriced', 'payoutL', 'unpaidL', 'listedL', 'leftCostL', 'toBuy'];
+  const keys = ['lots', 'bought', 'sold', 'listed', 'free', 'inHand', 'unsold', 'elsewhere', 'noPrice', 'spentL', 'unpriced', 'payoutL', 'unpaidL', 'listedL', 'leftCostL', 'ticketed', 'toBuy'];
   const t = Object.fromEntries(keys.map(k => [k, totals.reduce((n, x) => n + (x[k] || 0), 0)]));
   finish(t);
   /* an event's loss stays its own: a finished event's is not spread over another's tickets */

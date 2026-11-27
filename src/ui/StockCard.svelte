@@ -3,7 +3,8 @@
    * are sold, listed on viagogo or not listed yet, and the money: spent,
    * back from their sales, and what the tickets left must bring to break
    * even. Listings and sales with no lot are not stock: they are counted
-   * apart, as tickets still to buy. See lib/lots.js. */
+   * apart, as tickets still to buy. See lib/lots.js. A lot made from its
+   * PDF knows each ticket (PDF); a frozen one is from before that. */
   import Icon from './Icon.svelte';
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural } from '../lib/fmt.js';
@@ -50,6 +51,9 @@
       {#if t.ifListedL !== null}
         <p class="line">If the {plural(t.listed, 'listed ticket')} sell at today's price, you end at <b class="num" class:ok={t.ifListedL >= 0} class:bad={t.ifListedL < 0}>{lek(t.ifListedL, true)}</b>{t.free ? `, with ${plural(t.free, 'ticket')} still to list` : ''}.</p>
       {/if}
+      {#if t.ticketed}
+        <p class="line muted">{t.ticketed === t.bought ? `Every ticket is kept one by one, with its PDF.` : `${t.ticketed} of ${t.bought} tickets are kept one by one, with their PDF.`}</p>
+      {/if}
       {#if t.unpriced}
         <p class="line muted">{plural(t.unpriced, 'ticket')} have no buy price, so Spent leaves them out. Open the lot to add it.</p>
       {/if}
@@ -68,7 +72,7 @@
         <div>
           {#each st.lots as lot (lot.id)}
             <button class="lot" onclick={() => router.openSheet({ kind: 'purchase', id: lot.id })}>
-              <span class="grow"><b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}</b>
+              <span class="grow"><b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}</b>
                 <small class="num">
                   {#if lot.sold}<span class="c-sold">{lot.sold} sold</span> {/if}
                   {#if lot.listed}<span class="c-listed">{lot.listed} listed</span> {/if}
@@ -116,4 +120,6 @@
   .lot :global(svg) { flex: none; color: var(--muted); }
   .c-sold { color: var(--ok); } .c-listed { color: var(--accent); } .c-free { color: var(--low); font-weight: 650; } .c-gone { color: var(--bad); }
   .go { color: var(--accent); font-weight: 650; }
+  .tag { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; }
+  .tag.old { background: var(--softer); color: var(--muted); }
 </style>

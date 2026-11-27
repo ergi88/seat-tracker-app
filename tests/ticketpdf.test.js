@@ -1,0 +1,93 @@
+/* Ticket PDFs: a page read as eBileta prints a ticket, the file name's order
+ * number, and the event and sector picked for it. Everything here is made up
+ * in the layout of a real eBileta PDF; no real ticket is ever kept in the repo. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PDFDocument, StandardFonts } from 'pdf-lib';
+import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { pageTexts, splitPages, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../src/lib/ticketpdf.js';
+
+const kit = async () => ({ pdfjs, PDFDocument });
+const HOLDER = 'Testa Personi';
+const page = n => [
+  'UEFA NATIONS LEAGUE', 'Air Albania Stadium', 'Shqiperi - Andorra', 'Data: 14 nëntor 2026 Ora: 20.45',
+  'Pozicioni', `Rreshti K Vendi ${n}`, HOLDER, 'LEK 3 000,00 + bank fee LEK 90,00',
+  'Hyrja/Entrance', 'TRIBUNA W105', '1.11.26, 09:12#e paradites-INTERNET', `Serial: ALB 10000${n}`,
+  'BILETA LEXOHET NGA TELEFONI JUAJ PERSONAL'
+].join('\n');
+
+test('a page reads as eBileta prints a ticket, and the holder\'s name is never kept', () => {
+  const p = parseTicketPage(page(7));
+  assert.deepEqual(p, {
+    title: 'Shqiperi - Andorra', competition: 'UEFA NATIONS LEAGUE', venue: 'Air Albania Stadium', eventAt: '2026-11-14T20:45',
+    sectorText: 'TRIBUNA W105', row: 'K', seat: '7', serial: 'ALB 100007', price: 3090, currency: 'ALL', boughtOn: '2026-11-01', ok: true
+  });
+  assert.doesNotMatch(JSON.stringify(p), /Testa|Personi/);
+});
+
+test('prices: thousands with a dot or a space, no fee, euro', () => {
+  assert.equal(parseTicketPage('LEK 2 500,00 + bank fee LEK 75,00').price, 2575);
+  assert.equal(parseTicketPage('LEK 2.500,00').price, 2500);
+  const eur = parseTicketPage('EUR 25,00 + bank fee EUR 1,50');
+  assert.deepEqual([eur.price, eur.currency], [26.5, 'EUR']);
+  assert.equal(parseTicketPage('no price here').price, null);
+});
+
+test('every Albanian month; a date with no time; a page that is no ticket', () => {
+  const months = ['janar', 'shkurt', 'mars', 'prill', 'maj', 'qershor', 'korrik', 'gusht', 'shtator', 'tetor', 'nëntor', 'dhjetor'];
+  months.forEach((m, i) => assert.equal(parseTicketPage(`X - Y\nData: 3 ${m} 2027 Ora: 9.05`).eventAt, `2027-${String(i + 1).padStart(2, '0')}-03T09:05`));
+  assert.equal(parseTicketPage('X - Y\nData: 03.12.2027').eventAt, '2027-12-03');
+  assert.equal(parseTicketPage('X - Y\nData: 3 nomonth 2027').eventAt, '');
+  const receipt = parseTicketPage('Faleminderit per blerjen\nTotali LEK 12 360,00');
+  assert.equal(receipt.ok, false, 'no serial and no seat: not a ticket');
+});
+
+test('the order number comes from eBileta\'s file name', () => {
+  assert.equal(orderRefFromName('tickets-xy12ab34cd.pdf'), 'XY12AB34CD');
+  assert.equal(orderRefFromName('C:\\Downloads\\Tickets-xy12ab34.PDF'), 'XY12AB34');
+  assert.equal(orderRefFromName('scan.pdf'), '');
+});
+
+test('the event: the same name on the same day, else none', () => {
+  const at = (d, h = 20) => new Date(2026, 10, d, h, 45).getTime();
+  const events = [
+    { key: 'ebileta:1', title: 'Shqiperi - Andorra', info: { name: 'Shqiperi - Andorra' }, time: at(14) },
+    { key: 'ebileta:2', title: 'Shqiperi - Andorra U21', info: { name: 'Shqiperi - Andorra U21' }, time: at(10) },
+    { key: 'ebileta:3', title: 'Kosova - Suedi', info: { name: 'Kosova - Suedi' }, time: at(14) }
+  ];
+  const p = parseTicketPage(page(1));
+  assert.equal(matchEvent(p, events).key, 'ebileta:1');
+  assert.equal(matchEvent(Object.assign({}, p, { eventAt: '' }), events), null, 'two events by that name, no date: unsure');
+  assert.equal(matchEvent(Object.assign({}, p, { eventAt: '2026-11-20T20:45' }), events), null, 'not on that day');
+  assert.equal(matchEvent(Object.assign({}, p, { title: '' }), events), null);
+  assert.equal(matchEvent(p, [{ key: 'e', title: 'SHQIPËRI – ANDORRA', info: {}, time: null }]).key, 'e', 'folded, and an event with no date of its own');
+});
+
+test('the sector: its code as a word of what is printed, else its whole name', () => {
+  const sectors = [{ id: '1', code: 'W105', name: 'Tribuna Perendimore 105' }, { id: '2', code: 'W106', name: 'W106' }, { id: '3', code: 'E1', name: 'Lindje' }];
+  assert.equal(matchSector('TRIBUNA W105', sectors).id, '1');
+  assert.equal(matchSector('Lindje', sectors).id, '3');
+  assert.equal(matchSector('TRIBUNA W107', sectors), null);
+  assert.equal(matchSector('', sectors), null);
+  assert.equal(matchSector('W105 W106', sectors), null, 'two codes: unsure');
+});
+
+test('a PDF of three tickets: three files, each read back as its own ticket', async () => {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  for (const n of [1, 2, 3]) {
+    const pg = doc.addPage([300, 460]);
+    page(n).split('\n').forEach((line, i) => pg.drawText(line, { x: 16, y: 440 - i * 16, size: 8, font }));
+  }
+  const bytes = await doc.save();
+  const texts = await pageTexts(bytes, kit);
+  assert.equal(texts.length, 3);
+  assert.deepEqual(texts.map(t => parseTicketPage(t).serial), ['ALB 100001', 'ALB 100002', 'ALB 100003']);
+  assert.equal(parseTicketPage(texts[0]).eventAt, '2026-11-14T20:45', 'ë survives the round trip');
+  const files = await splitPages(bytes, kit);
+  assert.equal(files.length, 3);
+  const second = await pageTexts(files[1], kit);
+  assert.equal(second.length, 1);
+  assert.equal(parseTicketPage(second[0]).seat, '2');
+  assert.ok(bytes.length > 0, 'the bytes handed in are still there after reading');
+});

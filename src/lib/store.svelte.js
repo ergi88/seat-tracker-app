@@ -36,6 +36,7 @@ class Store {
   now = $state(Date.now());                // ticks every 5 s, so "synced 40 s ago" and staleness stay true
   update = $state({ ready: false, checking: false, checkedAt: 0 });
   applyUpdate = null;                      // set by main.js: installs the waiting version and reloads
+  afterSync = null;                        // set by main.js: lib/actions.js afterSync
   swRegistration = null;
 
   /* the data is stale when the last good sync is older than 3 missed syncs */
@@ -166,6 +167,8 @@ class Store {
         this.sync.error = null;
         this.sync.at = Date.now();
         for (const a of res.newAlerts.slice(0, 3).reverse()) this.announce(a);
+        /* your tickets, tidied: sales matched to their seats, PDFs gone after their event (main.js sets it) */
+        if (this.afterSync) Promise.resolve().then(() => this.afterSync()).catch(() => {});
       } catch (e) {
         this.sync.error = e.message;
         if (e.notMember) this.sync.notMember = true;

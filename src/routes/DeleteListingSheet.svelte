@@ -17,6 +17,8 @@
   /* sold: viagogo's read never brings it back; anything else may return */
   const comesBack = $derived(l ? SK.viagogo.listingStatus(l.status) !== 'sold' : false);
   let unlink = $state(true);
+  /* tickets on it (from a lot's PDF): their links go with the listing */
+  const linked = $derived(store.view && store.view.inventory && store.view.inventory.cover[id] ? store.view.inventory.cover[id].tickets.length : 0);
 
   function confirm() {
     const label = `listing ${l.code}`;
@@ -43,6 +45,9 @@
     {/if}
 
     <p class="muted small">Only the app's saved copy goes, with its price history and buy price. The listing on viagogo is not touched.</p>
+    {#if linked}
+      <p class="small note">{linked} of your tickets {linked === 1 ? 'is' : 'are'} on it: {linked === 1 ? 'it goes' : 'they go'} back to not listed. Put {linked === 1 ? 'it' : 'them'} on again once a PC saves the listing again.</p>
+    {/if}
     {#if comesBack}
       <p class="small note">It is still {l.status ? l.status.toLowerCase() : 'there'} on viagogo, so the next read of your listings page on a PC saves it again. Deleting is for listings that are gone from viagogo.</p>
     {/if}
