@@ -13,6 +13,7 @@
   import MapPage from './routes/MapPage.svelte';
   import Money from './routes/Money.svelte';
   import Inventory from './routes/Inventory.svelte';
+  import Tickets from './routes/Tickets.svelte';
   import Inbox from './routes/Inbox.svelte';
   import Settings from './routes/Settings.svelte';
   import DealSheet from './routes/DealSheet.svelte';
@@ -62,6 +63,7 @@
       {:else if route.name === 'add'}<AddRequest eventKey={route.params.event || ''} sec={route.params.sec || ''} qty={route.params.qty || ''} cats={route.params.cats || ''} />
       {:else if route.name === 'map'}<MapPage key={route.arg} view={route.params.view || ''} />
       {:else if route.name === 'inventory'}<Inventory />
+      {:else if route.name === 'tickets'}<Tickets status={route.params.status || ''} event={route.params.event || ''} />
       {:else if route.name === 'money'}<Money />
       {:else if route.name === 'inbox'}<Inbox />
       {:else if route.name === 'settings'}<Settings />
@@ -83,7 +85,7 @@
       {:else if sheet.kind === 'deleteListing'}<DeleteListingSheet id={sheet?.id} />
       {:else if sheet.kind === 'account'}<AccountSheet id={sheet?.id} />
       {:else if sheet.kind === 'prices'}<PricesSheet eventKey={sheet?.eventKey} />
-      {:else if sheet.kind === 'purchase'}<PurchaseSheet id={sheet?.id} eventKey={sheet?.eventKey} vgEventId={sheet?.vgEventId} requestId={sheet?.requestId} listingId={sheet?.listingId} saleId={sheet?.saleId} />
+      {:else if sheet.kind === 'purchase'}<PurchaseSheet id={sheet?.id} eventKey={sheet?.eventKey} vgEventId={sheet?.vgEventId} requestId={sheet?.requestId} listingId={sheet?.listingId} saleId={sheet?.saleId} ticketId={sheet?.ticketId} />
       {:else if sheet.kind === 'newlot'}<NewLotSheet purchaseId={sheet?.purchaseId} />
       {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
       {/if}

@@ -1,7 +1,7 @@
 {
-  "extensionVersion": "3.0.0",
+  "extensionVersion": "3.1.0",
   "files": {
-    "core/config.js": "b395f6b42aacbe2bf047351f89b955cc043bda1c0090028a454a806a699e11af",
+    "core/config.js": "639e87e80e29581417b95f5aa14b0d270b51aaa7c7952cfe065cd7a1984a9918",
     "core/util.js": "9e061ac65f992b1f376c59b540d31a0247f51f278b8da2e56cf5f79ffa3aeba7",
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "2090e3186cd1e01d23c69b2c6d7d4c91be51968ca25a67f94a34984585d58fe4",
@@ -12,6 +12,7 @@
     "core/sales.js": "d46ae89ec5d68cd8afeecb9cb579a79e14f1ad66548fd1f7cc13622a202e932e",
     "core/lastsales.js": "848d6ed8a878c09b2a2db970eae191d07a26b84bff6093a125fd5520f3510acb",
     "core/market.js": "f064b7860f045e130f9c32464ad5b6d606c849da99ca78ccf685464be21306e6",
+    "core/stages.js": "9c9c05bf731b0d2b8d9c94c78727428c7c62bb661e1b6261dbc5f349cbcc072c",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
     "sites/posttick.js": "4cdd008a424b556cae97d54e291c80a0a64e6ffe230a133f2693bbff7f2da60c"

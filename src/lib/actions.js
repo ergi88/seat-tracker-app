@@ -15,8 +15,8 @@ import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
 import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf } from './model.js';
-import { assignedOf } from './lots.js';
-import { autoSellPlan, expiredFiles, orphanFiles } from './tickets.js';
+import { assignedOf, byPage, stillCounted } from './lots.js';
+import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
 
 const U = SK.util;
 const REQUEST_FIELDS = ['sec', 'qty', 'cats', 'client', 'listing', 'warn', 'opts', 'together', 'done', 'bought', 'buyPrice', 'buyCurrency'];
@@ -470,6 +470,8 @@ function ticketErr(e) {
   if (/lot_frozen/.test(msg)) return new Error(FROZEN);
   if (/ticket_not_yours|listing_not_yours|sale_not_yours/.test(msg)) return new Error('That belongs to someone else.');
   if (/public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'|Bucket not found/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database has no tickets yet.');
+  if (/status_pin|pinned_over/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database cannot keep a status set by hand yet.');
+  if (/\b(delivery|received_at)\b/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database does not know how tickets come yet.');
   return e instanceof Error ? e : new Error(msg);
 }
 const noTickets = e => /public\.(tickets|listing_tickets)|'(tickets|listing_tickets)'/i.test(String(e && e.message));
@@ -652,11 +654,13 @@ export async function deletePurchase(id) {
 
 /* ---------------- tickets ------------------------------------------
  * One per page of a ticket PDF, each with its own file in the private
- * "tickets" bucket (<your id>/<ticket id>.pdf): yours alone. Listings
- * link to the tickets they hold, a sale marks the ones it took. The
- * database refuses a ticket on two active listings of one market, or more
- * unsold tickets on a listing than it lists (schema.sql); these check first,
- * to say so in words. */
+ * "tickets" bucket (<your id>/<ticket id>.pdf): yours alone. A lot bought
+ * without its PDF has its tickets from the start, with no file: each waits
+ * for its page (delivery 'pdf') or for you to say it came (a mobile
+ * transfer). Listings link to the tickets they hold, a sale marks the ones
+ * it took. The database refuses a ticket on two active listings of one
+ * market, or more unsold tickets on a listing than it lists (schema.sql);
+ * these check first, to say so in words. */
 
 const ticketPath = (userId, id) => `${userId}/${id}.pdf`;
 const isActive = l => ['active', 'pending'].includes(SK.viagogo.listingStatus(l && l.status));
@@ -684,8 +688,21 @@ function ticketRow(p, x, i, userId, saleId) {
     price: n > 0 ? Math.round(n * 100) / 100 : null,
     currency: SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL',
     event_at: Number.isFinite(at) ? new Date(at).toISOString() : null,
-    sale_id: saleId || null
+    sale_id: saleId || null,
+    /* 'pdf' is the column's default: a database without it still takes a PDF ticket */
+    ...(x.delivery === 'mobile' ? { delivery: 'mobile' } : {})
   };
+}
+
+/* A ticket's file is in: where it is, and that the ticket came. A database
+ * without received_at yet still takes the file (it counts as come by it). */
+async function fileIn(id, body) {
+  const full = Object.assign({ received_at: new Date().toISOString() }, body);
+  return must(supa.from('tickets').update(full).eq('id', id).select().single()).catch(e => {
+    if (!/received_at|delivery/i.test(String(e && e.message))) throw e;
+    const { received_at, delivery, ...rest } = full;
+    return must(supa.from('tickets').update(rest).eq('id', id).select().single());
+  });
 }
 
 /* no number twice, in the PDF or among your saved tickets */
@@ -711,7 +728,7 @@ async function addTickets(p, list, saleIds) {
       await must(supa.storage.from('tickets').upload(path, pdfBlob(list[i].bytes), { contentType: 'application/pdf', upsert: true }));
       uploaded.push(path);
     }
-    const done = await Promise.all(rows.map(r => must(supa.from('tickets').update({ file_path: ticketPath(userId, r.id) }).eq('id', r.id).select().single())));
+    const done = await Promise.all(rows.map(r => fileIn(r.id, { file_path: ticketPath(userId, r.id) })));
     const out = done.map(toTicket);
     store.mutate(m => { for (const t of out) (m.tickets = m.tickets || {})[t.id] = t; });
     return out;
@@ -750,25 +767,81 @@ export async function createTicketLot(fields, pages) {
   return p;
 }
 
+/* tickets with no file yet (a lot whose PDF has not come), in list order */
+async function insertTickets(p, list, saleIds) {
+  const userId = me();
+  const rows = list.map((x, i) => ticketRow(p, x, i, userId, saleIds && saleIds[i]));
+  const saved = await must(supa.from('tickets').insert(rows).select());
+  const byId = Object.fromEntries((saved || []).map(r => [r.id, toTicket(r)]));
+  const out = rows.map(r => byId[r.id]).filter(Boolean);
+  store.mutate(m => { for (const t of out) (m.tickets = m.tickets || {})[t.id] = t; });
+  return out;
+}
+
+/* a counted lot of yours, that can get its tickets */
+function countedLot(purchaseId) {
+  const p = (store.mirror.purchases || {})[purchaseId];
+  if (!p || p.userId !== me()) throw new Error('That lot no longer exists.');
+  if (p.frozen) throw new Error(FROZEN);
+  if (ticketsOfLot(p.id).length) throw new Error('This lot has its tickets already.');
+  return p;
+}
+
 /* A counted lot gets its PDF: its tickets, placed where the lot said its
  * tickets went (ticks: one per page, as confirmed in the sheet:
  * { kind: 'sale'|'listing'|'other'|'free', saleId, listingId, otherId }).
  * The lot then holds one ticket a page, and its counts are cleared. */
 export async function uploadIntoLot(purchaseId, pages, ticks) {
-  const userId = me();
-  const m = store.mirror;
-  const p = (m.purchases || {})[purchaseId];
-  if (!p || p.userId !== userId) throw new Error('That lot no longer exists.');
-  if (p.frozen) throw new Error(FROZEN);
-  if (ticketsOfLot(p.id).length) throw new Error('This lot has its tickets already.');
+  const p = countedLot(purchaseId);
   const list = (pages || []).filter(x => x && x.bytes && x.bytes.length);
   if (!list.length) throw new Error('No tickets to save: keep at least one page.');
-  checkSerials(list, userId);
+  checkSerials(list, me());
+  await placeIntoLot(p, list, ticks, true);
+}
+
+/* A counted lot gets its tickets before its PDF: one per ticket it counts,
+ * placed where it said they went (sold first, then sold elsewhere, then
+ * listed, as uploading its PDF would), each waiting for its PDF (delivery
+ * 'pdf') or its mobile transfer. Row and seat come from its Seats note when
+ * it names exactly that many. -> the tickets */
+export async function makeTickets(purchaseId, { delivery = 'pdf' } = {}) {
+  const p = countedLot(purchaseId);
+  const inv = store.view && store.view.inventory;
+  const lot = inv ? inv.lotById[p.id] : null;
+  if (!lot) throw new Error('That lot is not counted yet: try again in a moment.');
+  const n = Number(p.qty) || 0;
+  if (n < 1) throw new Error('That lot has no tickets to make.');
+  const list = blankTickets(n, assignedOf(p).seats).map((s, i) => ({
+    page: i + 1, row: s.row, seat: s.seat, price: p.price, currency: p.currency, sectorId: p.sectorId, delivery
+  }));
+  return placeIntoLot(p, list, preTicksOf(lot, n), false);
+}
+
+/* every lot still counted (not frozen, its event not over): its tickets.
+ * -> how many lots */
+export async function makeAllTickets(opts) {
+  const inv = store.view && store.view.inventory;
+  if (!inv) return 0;
+  const ids = stillCounted(inv).map(l => l.id);
+  let n = 0;
+  for (const id of ids) {
+    try { await makeTickets(id, opts); n++; }
+    catch (e) { throw new Error(`${n ? `${n} of ${ids.length} lots made their tickets; then: ` : ''}${e.message}`); }
+  }
+  return n;
+}
+
+/* a counted lot's tickets in: with their files (a PDF) or none yet, placed
+ * as ticked, then the lot's counts cleared. Anything failing takes them back. */
+async function placeIntoLot(p, list, ticks, files) {
+  const userId = me();
+  const m = store.mirror;
   const tick = list.map((_, i) => (ticks && ticks[i]) || { kind: 'free' });
   const mySale = id => id && (m.sales || {})[id] && m.sales[id].userId === userId;
   const myListing = id => id && m.listings[id] && m.listings[id].userId === userId;
   /* the tickets come in sold already, so the links below never count them as listed */
-  const out = await addTickets(p, list, tick.map(k => (k.kind === 'sale' && mySale(k.saleId) ? k.saleId : null))).catch(e => { throw ticketErr(e); });
+  const saleIds = tick.map(k => (k.kind === 'sale' && mySale(k.saleId) ? k.saleId : null));
+  const out = await (files ? addTickets(p, list, saleIds) : insertTickets(p, list, saleIds)).catch(e => { throw ticketErr(e); });
   try {
     const links = [];
     tick.forEach((k, i) => { if ((k.kind === 'listing' || k.kind === 'sale') && myListing(k.listingId)) links.push({ listing_id: k.listingId, ticket_id: out[i].id, user_id: userId }); });
@@ -795,6 +868,120 @@ export async function uploadIntoLot(purchaseId, pages, ticks) {
     throw ticketErr(e);
   }
   await followRequest(p.requestId, null);
+  return out;
+}
+
+/* A lot that has its tickets gets their PDF, all of it or some: each page
+ * goes on the ticket it was matched to (targets[i]: a ticket of the lot; a
+ * ticket's PDF that is there already is replaced), filling in what the page
+ * says (an empty box leaves the ticket's as it is); a page with no target
+ * (null) is a ticket more for the lot. pages: as New Lot reads them.
+ * -> how many pages were saved */
+export async function fillFromPdf(purchaseId, pages, targets) {
+  const userId = me();
+  const m = store.mirror;
+  const p = (m.purchases || {})[purchaseId];
+  if (!p || p.userId !== userId) throw new Error('That lot no longer exists.');
+  if (p.frozen) throw new Error(FROZEN);
+  const own = ticketsOfLot(p.id).sort(byPage);
+  if (!own.length) throw new Error('This lot has no tickets yet: upload its PDF as it is.');
+  const list = (pages || []).map((x, i) => ({ x, to: (targets && targets[i]) || null })).filter(y => y.x && y.x.bytes && y.x.bytes.length);
+  if (!list.length) throw new Error('No tickets to save: keep at least one page.');
+  const ids = list.map(y => y.to).filter(Boolean);
+  if (new Set(ids).size !== ids.length) throw new Error('Two pages are on the same ticket: give each its own.');
+  if (ids.some(id => !own.some(t => t.id === id))) throw new Error('A page is on a ticket of another lot.');
+  checkSerials(list.map(y => y.x), userId, new Set(ids));
+  let n = 0;
+  try {
+    for (const { x, to } of list.filter(y => y.to)) {
+      const t = m.tickets[to];
+      const path = t.filePath || ticketPath(userId, t.id);
+      await must(supa.storage.from('tickets').upload(path, pdfBlob(x.bytes), { contentType: 'application/pdf', upsert: true }));
+      const body = { file_path: path, file_gone_at: null, delivery: 'pdf' };
+      const txt = (v, k) => { const s = String(v || '').trim(); return s ? s.slice(0, k) : null; };
+      if (txt(x.sectorText, 60)) body.sector_text = txt(x.sectorText, 60);
+      if (txt(x.row, 20)) body.row_label = txt(x.row, 20);
+      if (txt(x.seat, 20)) body.seat = txt(x.seat, 20);
+      if (cleanSerial(x.serial)) body.serial = cleanSerial(x.serial);
+      if (Number(x.price) > 0) { body.price = Math.round(Number(x.price) * 100) / 100; body.currency = SK.profit.CURRENCIES.includes(x.currency) ? x.currency : t.currency; }
+      const at = x.eventAt ? Date.parse(x.eventAt) : NaN;
+      if (Number.isFinite(at)) body.event_at = new Date(at).toISOString();
+      const row = await fileIn(t.id, body);
+      store.mutate(mm => { mm.tickets[row.id] = toTicket(row); });
+      n++;
+    }
+    const fresh = list.filter(y => !y.to).map((y, k) => Object.assign({}, y.x, { page: own.length + k + 1 }));
+    if (fresh.length) {
+      const out = await addTickets(p, fresh, null);
+      const saved = await must(supa.from('purchases').update({ qty: own.length + out.length }).eq('id', p.id).select().single());
+      store.mutate(mm => { mm.purchases[p.id] = toPurchase(saved); });
+      n += out.length;
+    }
+  } catch (e) {
+    const err = ticketErr(e);
+    throw n ? new Error(`${U.plural(n, 'page')} saved; then: ${err.message}`) : err;
+  } finally {
+    /* the tickets' own prices may have changed an auto Spent */
+    await refreshSpent(p.id).catch(() => {});
+  }
+  return n;
+}
+
+/* How tickets come: as a PDF (received once it is attached) or by mobile
+ * transfer (received once you say so). A ticket turned to PDF that has no
+ * file has not come yet. */
+export async function setTicketDelivery(ids, delivery) {
+  if (!['pdf', 'mobile'].includes(delivery)) throw new Error('A ticket comes as a PDF or by mobile transfer.');
+  const list = [...new Set((ids || []).map(String))].map(ownTicket).filter(t => t.delivery !== delivery);
+  for (const t of list) {
+    const body = { delivery };
+    if (delivery === 'pdf' && !t.filePath && !t.fileGoneAt) body.received_at = null;
+    const row = await must(supa.from('tickets').update(body).eq('id', t.id).select().maybeSingle()).catch(e => { throw ticketErr(e); });
+    if (row) store.mutate(m => { m.tickets[row.id] = toTicket(row); });
+  }
+  return list.length;
+}
+
+/* mobile-transfer tickets that came (on) or, after all, did not. -> how many */
+export async function setReceived(ids, on) {
+  const list = [...new Set((ids || []).map(String))].map(ownTicket).filter(t => t.delivery === 'mobile');
+  if (!list.length) throw new Error('A PDF ticket comes with its PDF: add it to the ticket.');
+  const rows = await must(supa.from('tickets').update({ received_at: on ? new Date().toISOString() : null }).in('id', list.map(t => t.id)).select())
+    .catch(e => { throw ticketErr(e); });
+  store.mutate(m => { for (const r of rows || []) m.tickets[r.id] = toTicket(r); });
+  return (rows || []).length;
+}
+
+/* A lot of tickets bought with more or fewer than it has: tickets more
+ * (no file yet, as the lot's others come), or fewer: ones with nothing to
+ * lose, the last first (no PDF, not come, on no listing, not sold). */
+export async function setLotSize(purchaseId, n) {
+  const p = (store.mirror.purchases || {})[purchaseId];
+  if (!p || p.userId !== me()) throw new Error('That lot no longer exists.');
+  if (p.frozen) throw new Error(FROZEN);
+  const own = ticketsOfLot(p.id).sort(byPage);
+  const want = Math.round(Number(n));
+  if (!own.length || !(want >= 1) || want === own.length) return 0;
+  if (want > own.length) {
+    const last = own[own.length - 1];
+    const list = Array.from({ length: want - own.length }, (_, k) => ({
+      page: own.length + k + 1, price: p.price, currency: p.currency, sectorId: p.sectorId, sectorText: last.sectorText, row: '', seat: '', delivery: last.delivery
+    }));
+    await insertTickets(p, list, null).catch(e => { throw ticketErr(e); });
+  } else {
+    const linked = new Set((store.mirror.ticketLinks || []).map(k => k.ticketId));
+    const sold = new Set(assignedOf(p).other.flatMap(x => x.tickets));
+    const spare = own.slice().reverse().filter(t => !t.filePath && !t.fileGoneAt && !isReceived(t) && !t.saleId && !linked.has(t.id) && !sold.has(t.id));
+    const drop = own.length - want;
+    if (spare.length < drop) throw new Error(`Only ${U.plural(spare.length, 'ticket')} of this lot can go: the others have their PDF, came, are on a listing or sold.`);
+    const gone = spare.slice(0, drop).map(t => t.id);
+    await must(supa.from('tickets').delete().in('id', gone));
+    store.mutate(m => { for (const id of gone) delete m.tickets[id]; });
+  }
+  const saved = await must(supa.from('purchases').update({ qty: want }).eq('id', p.id).select().single());
+  store.mutate(m => { m.purchases[p.id] = toPurchase(saved); });
+  await refreshSpent(p.id);
+  return Math.abs(want - own.length);
 }
 
 /* Put tickets on a listing (of this event). Refused, as the database would:
@@ -879,13 +1066,31 @@ export async function updateTicket(id, fields) {
   return next;
 }
 
-/* a new PDF for one ticket (one page), over the old one */
+/* A status set by hand (core/stages.js), over the one worked out now
+ * (`over`): it holds until the facts change. Null, or the worked-out one
+ * itself, clears it. */
+export async function setTicketPin(id, status, over) {
+  const t = ownTicket(id);
+  const K = SK.stages.KEYS;
+  if (status && !K.includes(status)) throw new Error('That is not a status.');
+  const pin = status && status !== over ? status : null;
+  if (pin && !K.includes(over)) throw new Error('Its status is not worked out yet: try again in a moment.');
+  const body = pin ? { status_pin: pin, pinned_over: over } : { status_pin: null, pinned_over: null };
+  const row = await must(supa.from('tickets').update(body).eq('id', t.id).select().maybeSingle()).catch(e => { throw ticketErr(e); });
+  if (!row) throw new Error('That ticket no longer exists.');
+  const next = toTicket(row);
+  store.mutate(m => { m.tickets[next.id] = next; });
+  return next;
+}
+
+/* a PDF for one ticket (one page): its first, or a new one over the old */
 export async function replaceTicketPdf(id, bytes) {
   const t = ownTicket(id);
   if (!bytes || !bytes.length) throw new Error('That file is empty.');
   const path = t.filePath || ticketPath(t.userId, t.id);
   await must(supa.storage.from('tickets').upload(path, pdfBlob(bytes), { contentType: 'application/pdf', upsert: true })).catch(e => { throw ticketErr(e); });
-  const row = await must(supa.from('tickets').update({ file_path: path, file_gone_at: null }).eq('id', t.id).select().maybeSingle());
+  /* its PDF is in: the ticket has come */
+  const row = await fileIn(t.id, { file_path: path, file_gone_at: null });
   if (row) store.mutate(m => { m.tickets[row.id] = toTicket(row); });
 }
 
@@ -1022,9 +1227,10 @@ export async function ticketFile(id) {
 
 /* ---------------- after each sync ------------------------------------
  * Your own data only, and safe to run again: a sale whose Seats name its
- * tickets marks them; PDFs 7 days past their event go (the ticket stays,
- * with "PDF deleted after the event"); once a day, files no ticket points
- * at any more go too (a lot deleted with its event on a PC, say). */
+ * tickets marks them; a status set by hand whose facts have changed since
+ * is cleared; PDFs 7 days past their event go (the ticket stays, with "PDF
+ * deleted after the event"); once a day, files no ticket points at any
+ * more go too (a lot deleted with its event on a PC, say). */
 
 const SWEEP_KEY = 'st:pdf-sweep';
 let tidying = null;
@@ -1032,7 +1238,7 @@ let tidying = null;
 export function afterSync() {
   if (tidying || !store.user || store.demo || !store.mirror || !store.mirror.fingerprints || store.mirror.fingerprints.tickets === undefined) return tidying;
   tidying = (async () => {
-    for (const [what, run] of [['match sales', autoSell], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
+    for (const [what, run] of [['match sales', autoSell], ['stale pins', clearStalePins], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
       try { await run(); } catch (e) { console.warn('[seat-tracker] ' + what + ':', e.message); }
     }
   })().finally(() => { tidying = null; });
@@ -1045,6 +1251,19 @@ async function autoSell() {
   let n = 0;
   for (const x of autoSellPlan(v.inventory.toPick)) n += await setTicketSale(x.ticketIds, x.saleId).catch(() => 0);
   return n;
+}
+
+/* pins the facts moved away from (they already no longer count): cleared,
+ * so one never comes back if the facts happen to return */
+async function clearStalePins() {
+  const userId = me();
+  const v = store.view;
+  if (!v || !v.inventory) return 0;
+  const ids = Object.values(v.inventory.ticketById).filter(e => e.status && e.status.stalePin && e.ticket.userId === userId).map(e => e.ticket.id);
+  if (!ids.length) return 0;
+  const rows = await must(supa.from('tickets').update({ status_pin: null, pinned_over: null }).in('id', ids).select());
+  store.mutate(m => { for (const r of rows || []) m.tickets[r.id] = toTicket(r); });
+  return ids.length;
 }
 
 async function dropOldPdfs(now = Date.now()) {

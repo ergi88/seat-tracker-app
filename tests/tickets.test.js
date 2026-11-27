@@ -3,7 +3,7 @@
  * go after their event. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey } from '../src/lib/tickets.js';
+import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey, blankTickets, matchPages, isReceived } from '../src/lib/tickets.js';
 
 const DAY = 86400000;
 const entry = (id, seat, row = 'O', extra = {}) => ({ ticket: Object.assign({ id, seat, row, saleId: null }, extra) });
@@ -71,4 +71,40 @@ test('a file no ticket points at goes, once it is a day old', () => {
   ];
   const tickets = [{ id: 'a', filePath: 'u/a.pdf' }, { id: 'cleared', filePath: '' }];
   assert.deepEqual(orphanFiles({ files, tickets, now }).map(f => f.name), ['gone.pdf', 'cleared.pdf']);
+});
+
+test('a lot\'s tickets before its PDF: seats from its note when it names exactly as many', () => {
+  assert.deepEqual(blankTickets(2, 'R5 S10, R5 S11'), [{ row: '5', seat: '10' }, { row: '5', seat: '11' }], 'the checkout drawer\'s notes');
+  assert.deepEqual(blankTickets(3, 'row 5, 10-12'), [{ row: '5', seat: '10' }, { row: '5', seat: '11' }, { row: '5', seat: '12' }]);
+  assert.deepEqual(blankTickets(2, '7, 9'), [{ row: '', seat: '7' }, { row: '', seat: '9' }]);
+  assert.deepEqual(blankTickets(3, '10-11'), [{ row: '', seat: '' }, { row: '', seat: '' }, { row: '', seat: '' }], 'two seats for three tickets: blank');
+  assert.deepEqual(blankTickets(1, ''), [{ row: '', seat: '' }]);
+  assert.deepEqual(blankTickets(0, '1-4'), []);
+});
+
+test('a PDF for a lot with its tickets: by number, else row and seat, else in order, else a new one', () => {
+  const tickets = [
+    { id: 'a', serial: 'ALB 1', row: 'O', seat: '1', filePath: 'u/a.pdf' },
+    { id: 'b', serial: '', row: 'O', seat: '2' },
+    { id: 'c', serial: '', row: '', seat: '' },
+    { id: 'd', serial: '', row: 'P', seat: '9' }
+  ];
+  const pages = [
+    { serial: 'ALB 1', row: 'O', seat: '1' },      // a: its number (it has its PDF: replaced)
+    { serial: 'ALB 7', row: 'O', seat: '02' },     // b: its seat
+    { serial: 'ALB 8', row: 'Q', seat: '5' },      // c: the one whose seat is not known
+    { serial: '', row: '', seat: '' },             // d: the page's seat not read, so the next with no PDF
+    { serial: 'ALB 9', row: 'R', seat: '1' }       // none left: new
+  ];
+  assert.deepEqual(matchPages(pages, tickets).map(x => [x.ticketId, x.how]), [['a', 'serial'], ['b', 'seat'], ['c', 'order'], ['d', 'order'], [null, 'new']]);
+  assert.deepEqual(matchPages([{ serial: '', row: 'Q', seat: '5' }], [{ id: 'd', serial: '', row: 'P', seat: '9' }]).map(x => x.how), ['new'],
+    'a known seat never goes on a ticket that is another known seat');
+});
+
+test('a ticket has come: received, or a PDF ticket with its file', () => {
+  assert.equal(isReceived({ receivedAt: 5 }), true);
+  assert.equal(isReceived({ filePath: 'u/x.pdf' }), true, 'from before received_at');
+  assert.equal(isReceived({ fileGoneAt: 5 }), true, 'its PDF deleted after the event: it had come');
+  assert.equal(isReceived({ delivery: 'mobile', filePath: 'u/x.pdf' }), false, 'a mobile transfer comes when you say so');
+  assert.equal(isReceived({}), false);
 });

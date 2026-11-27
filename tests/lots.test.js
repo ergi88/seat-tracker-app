@@ -2,8 +2,9 @@
  * no lot covers is still to buy. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lotsOf, sumOf, placedOf, buyOfLots } from '../src/lib/lots.js';
-import { buildView } from '../src/lib/model.js';
+import { lotsOf, sumOf, placedOf, buyOfLots, ticketRows, stillCounted } from '../src/lib/lots.js';
+import { buildView, pipelineOf } from '../src/lib/model.js';
+import { SK } from '../src/lib/sk.js';
 import { demoMirror, ME } from '../src/lib/demo.js';
 
 const NOW = Date.parse('2026-11-14T10:00:00');
@@ -364,4 +365,121 @@ test('the view: a listing of linked tickets costs what those tickets cost', () =
   assert.ok(vl.buy && vl.buy.fromLots >= 1, 'its buy price comes from lots');
   assert.equal(vl.market, 'viagogo');
   assert.equal(v.tickets.length, 2);
+});
+
+/* ---------------- statuses (core/stages.js) ---------------- */
+test('each ticket of a lot of tickets gets its status, and the lot counts them', () => {
+  const p = lot(5, 2575, { other: [{ id: 'o1', qty: 1, price: 4000, currency: 'ALL', lek: 4000, tickets: [] }] });
+  const t = tix(p.id, 5, i => [{ saleId: 'S1' }, { saleId: 'S2' }, {}, {}, { filePath: '' }][i]);
+  p.assigned.other[0].tickets = [t[3].id];
+  const inv = run({ purchases: [p], tickets: t, links: on('L1', t[2].id),
+    listings: [listing('L1', 1)], sales: [sale('S1', 1, 9000, { listingId: 'L1', status: 'Get Paid' }), sale('S2', 1, 9000, { listingId: 'L1', money: { payoutL: 9000, depositId: 'd1' } })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => e.status.key), ['sold', 'done', 'listed', 'done', 'awaiting_tickets'],
+    'sold (not paid), in a deposit, on a listing, sold elsewhere with its lek, and one with no PDF');
+  assert.deepEqual(x.statuses, { sold: 1, done: 2, listed: 1, awaiting_tickets: 1 });
+  assert.deepEqual(inv.groups[0].statuses, x.statuses);
+  assert.deepEqual(inv.statuses, x.statuses);
+});
+
+test('a sale moves on: awaiting payout 3 hours after the event starts, paid out when viagogo says Complete', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2, i => ({ saleId: i ? 'S2' : 'S1' }));
+  const at = now => run({ purchases: [p], tickets: t, now,
+    sales: [sale('S1', 1, 9000, { status: 'Get Paid' }), sale('S2', 1, 9000, { status: 'Complete' })] }).groups[0].lots[0].tickets.map(e => e.status.key);
+  assert.deepEqual(at(SOON + 2 * 3600000), ['sold', 'paid_out']);
+  assert.deepEqual(at(SOON + 3 * 3600000), ['awaiting_payout', 'paid_out']);
+});
+
+test('the event is over 3 hours after it starts: then what did not sell is unsold', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2);
+  const inv = now => run({ purchases: [p], tickets: t, now });
+  assert.equal(inv(SOON + 2 * 3600000).groups[0].past, false);
+  const after = inv(SOON + 3 * 3600000).groups[0];
+  assert.equal(after.past, true, 'the same evening, not the next day');
+  assert.deepEqual(after.lots[0].tickets.map(e => e.status.key), ['unsold', 'unsold']);
+});
+
+test('badges: no PDF yet on a listed ticket; take it off on one sold and still listed elsewhere', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2, i => (i ? { saleId: 'S1' } : { filePath: '' }));
+  const sh = listing('sh:1', 1, { market: 'stubhub' });
+  const inv = run({ purchases: [p], tickets: t, links: [...on('L1', t[0].id), ...on('sh:1', t[1].id)], listings: [listing('L1', 1), sh], sales: [sale('S1', 1, 9000, { listingId: 'L1' })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => e.status.badges), [['no_pdf'], ['take_off']]);
+  assert.deepEqual(x.badges, { no_pdf: 1, take_off: 1 });
+});
+
+test('a status set by hand holds while the facts stay, and is stale once they move', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2, i => (i ? { statusPin: 'sold', pinnedOver: 'listed' } : { statusPin: 'sold', pinnedOver: 'ready' }));
+  const x = run({ purchases: [p], tickets: t }).groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => [e.status.key, e.status.pinned, e.status.stalePin]), [['sold', true, false], ['ready', false, true]],
+    'the first was pinned over ready and is still ready; the second was pinned over listed, and is not listed any more');
+});
+
+test('a counted lot counts its statuses: free ones are awaiting tickets, a frozen lot\'s ready', () => {
+  const p = lot(6, 1000, { listings: { L1: 3 }, other: [{ id: 'o1', qty: 1, price: null, currency: 'ALL', tickets: [] }] });
+  const inv = run({ purchases: [p], listings: [listing('L1', 2)], sales: [sale('S1', 1, 9000, { listingId: 'L1', status: 'Get Paid' })] });
+  const x = inv.groups[0].lots[0];
+  assert.deepEqual(x.statuses, { sold: 1, sold_elsewhere: 1, listed: 2, awaiting_tickets: 2 });
+  assert.deepEqual(x.badges, { no_pdf: 3 }, 'listed and sold with no PDF yet');
+  const f = lot(2, 1000, {}, { frozen: true });
+  const y = run({ purchases: [f] }).groups[0].lots[0];
+  assert.deepEqual([y.statuses, y.badges], [{ ready: 2 }, {}]);
+});
+
+test('the Tickets list: a row per ticket, and a row per status of a counted lot', () => {
+  const p = lot(3, 2575, {});
+  const t = tix(p.id, 3);
+  const c = lot(4, 1000, { listings: { L1: 1 } });
+  const rows = ticketRows(run({ purchases: [p, c], tickets: t, listings: [listing('L1', 1)] }));
+  assert.deepEqual(rows.map(r => [r.entry ? 'ticket' : 'count', r.status, r.n, r.badges.join()]), [
+    ['ticket', 'ready', 1, ''], ['ticket', 'ready', 1, ''], ['ticket', 'ready', 1, ''],
+    ['count', 'awaiting_tickets', 3, ''], ['count', 'listed', 1, 'no_pdf']
+  ], 'a counted lot\'s rows come in the stages\' order');
+});
+
+test('the view: each sale\'s stage, and the money pipeline', () => {
+  const m = demoMirror(NOW);
+  const v = buildView(m, ME, { now: NOW });
+  assert.ok(v.sales.every(s => SK.stages.MONEY.includes(s.stage)));
+  const total = SK.stages.MONEY.reduce((n, k) => n + v.pipeline[k].sales, 0);
+  assert.equal(total, v.sales.length);
+  assert.deepEqual(pipelineOf([{ stage: 'done', tickets: 2, money: { payoutL: 100 } }, { stage: 'done', tickets: 1, money: {} }, { stage: 'x' }]).done,
+    { key: 'done', sales: 2, tickets: 3, lek: 100, noLek: 1 });
+});
+
+/* ---------------- tickets before their PDF ---------------- */
+test('a lot whose tickets wait for their PDF: awaiting tickets, and No PDF yet once listed', () => {
+  const p = lot(3, 2575, {});
+  const t = tix(p.id, 3, () => ({ filePath: '' }));
+  const x = run({ purchases: [p], tickets: t, links: on('L1', t[0].id), listings: [listing('L1', 1)] }).groups[0].lots[0];
+  assert.equal(x.kind, 'tickets', 'it keeps its tickets one by one, with no file yet');
+  assert.deepEqual(x.tickets.map(e => [e.status.key, e.status.badges.join()]), [['listed', 'no_pdf'], ['awaiting_tickets', ''], ['awaiting_tickets', '']]);
+});
+
+test('a mobile transfer has come once you say so: then it is ready to list', () => {
+  const p = lot(3, 2575, {});
+  const t = tix(p.id, 3, i => ({ filePath: '', delivery: 'mobile', receivedAt: i === 2 ? NOW : 0 }));
+  const x = run({ purchases: [p], tickets: t, links: on('L1', t[0].id), listings: [listing('L1', 1)] }).groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => [e.status.key, e.status.badges.join()]), [['listed', 'not_received'], ['awaiting_tickets', ''], ['ready', '']]);
+});
+
+test('a PDF ticket has come with its PDF, and stays come once the PDF is deleted after the event', () => {
+  const p = lot(2, 2575, {});
+  const t = tix(p.id, 2, i => (i ? { filePath: '', fileGoneAt: NOW, receivedAt: 0 } : { receivedAt: NOW }));
+  const x = run({ purchases: [p], tickets: t }).groups[0].lots[0];
+  assert.deepEqual(x.tickets.map(e => e.status.key), ['ready', 'ready']);
+});
+
+test('lots still counted: not frozen, not of a past event, not already tickets', () => {
+  const counted = lot(2, 1000, {});
+  const frozen = lot(2, 1000, {}, { frozen: true });
+  const ticketed = lot(1, 1000, {});
+  const pastEv = Object.assign({}, ev, { key: 'e0', vgEventId: '444', time: Date.parse('2026-11-01T20:00:00') });
+  const old = lot(2, 1000, {}, { eventKey: 'e0' });
+  const inv = lotsOf({ events: [ev, pastEv], purchases: [counted, frozen, ticketed, old], tickets: tix(ticketed.id, 1), listings: [], sales: [], lekOf, isPaid, now: NOW });
+  assert.deepEqual(stillCounted(inv).map(l => l.id), [counted.id]);
 });

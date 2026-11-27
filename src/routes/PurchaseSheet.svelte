@@ -18,11 +18,19 @@
    * too (which of its seats went). Tickets sold outside viagogo are typed
    * here and count as sold.
    *
-   * A lot of tickets (made from its PDF) lists its tickets instead, each
-   * sold, listed or not, with its PDF: view, share, save, replace. Tick
-   * some to put them on a listing, mark them sold in a sale, or sold
-   * outside viagogo. A counted lot can get its PDF (Upload PDF); a frozen
-   * one (from before tickets) only shows, and can be deleted.
+   * A lot of tickets lists its tickets instead, each with its status
+   * (core/stages.js) and its PDF: view, share, save, replace. Tick some to
+   * put them on a listing, mark them sold in a sale, or sold outside
+   * viagogo. Tap one for its details, where its status can also be set by
+   * hand (it holds until the facts change) and how it comes (a PDF, or a
+   * mobile transfer with Came). ticketId opens on that ticket.
+   *
+   * A new lot made here (no PDF yet) has its tickets at once, each waiting
+   * for its PDF or its transfer; Upload PDF then fills them in, all or some.
+   * Edit can add or drop tickets (only ones with nothing on them). A lot
+   * still counted (from before) can get its PDF (Upload PDF) or its tickets
+   * now (Make tickets); a frozen one (from before tickets) only shows, and
+   * can be deleted.
    *
    * Spent (L) is what the bank charged for the lot, in lek: auto at the
    * rate of the day it was bought until you type the real charge (in the
@@ -32,10 +40,14 @@
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import StatusPill from '../ui/StatusPill.svelte';
+  import StatusCounts from '../ui/StatusCounts.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket } from '../lib/actions.js';
+  import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
+    makeTickets, setLotSize, setTicketDelivery, setReceived } from '../lib/actions.js';
+  import { isReceived } from '../lib/tickets.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
@@ -43,7 +55,7 @@
   import { money, lek, plural, fromToday } from '../lib/fmt.js';
   import { href } from '../lib/router.svelte.js';
 
-  let { id = null, eventKey = null, vgEventId = null, requestId = null, listingId = null, saleId = null } = $props();
+  let { id = null, eventKey = null, vgEventId = null, requestId = null, listingId = null, saleId = null, ticketId = null } = $props();
   const P = SK.profit;
   const v = $derived(store.view);
   const inv = $derived(v ? v.inventory : null);
@@ -94,7 +106,9 @@
       currency: (r && r.buy && r.buy.currency) || (ev ? ev.priceCurrency : 'ALL'),
       boughtOn: new Date().toISOString().slice(0, 10), orderRef: '', notes: '',
       assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] },
-      spentAll: null, spentAuto: true
+      spentAll: null, spentAuto: true,
+      /* its tickets are made with the lot, each waiting for this */
+      delivery: 'pdf'
     };
     /* from a listing or a sale with no lot: its tickets, its section, its buy price */
     const from = listing0 || sale0;
@@ -330,9 +344,18 @@
   const sellable = $derived((chosenE.length ? chosenE : lotOf ? lotOf.tickets : []).filter(e => e.state === 'free' || e.state === 'listed'));
   let panel = $state('');                    // '' | 'list' | 'sale' | 'edit:<ticket id>'
   let td = $state(null);                     // the ticket being edited
-  const seatLine = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || `Page ${t.page || '?'}`;
-  const STATE = { free: 'not listed', listed: 'listed', unsold: 'unsold, event over' };
-  const stateText = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold') : STATE[e.state] || e.state);
+  const seatLine = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || `Ticket ${t.page || '?'}`;
+  const S = SK.stages;
+  /* tickets waiting for their PDF, and mobile transfers not come yet */
+  const noPdf = $derived(isTickets ? lotOf.tickets.filter(e => e.ticket.delivery !== 'mobile' && !e.ticket.filePath && !e.ticket.fileGoneAt) : []);
+  const notCame = $derived(isTickets ? lotOf.tickets.filter(e => e.ticket.delivery === 'mobile' && !isReceived(e.ticket)) : []);
+  /* tickets the lot can lose when bought with fewer: no PDF, not come, on no listing, not sold */
+  const spareN = $derived(isTickets ? lotOf.tickets.filter(e => { const t = e.ticket; return !t.filePath && !t.fileGoneAt && !isReceived(t) && !t.saleId && !e.links.length && !e.other; }).length : 0);
+  const receive = (ids, on) => run(() => setReceived(ids, on), k => (on ? `${plural(k, 'ticket')} came` : 'Not come yet, after all'));
+  const deliverBy = (ids, d) => run(() => setTicketDelivery(ids, d), d === 'mobile' ? 'Comes by mobile transfer' : 'Comes as a PDF');
+  /* a counted lot: its tickets now, before its PDF */
+  let makeAs = $state('pdf');
+  const make = () => run(() => makeTickets(p.id, { delivery: makeAs }), out => `${plural(out.length, 'ticket')} made, each waiting for ${makeAs === 'mobile' ? 'its transfer' : 'its PDF'}`);
   const marketOf = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
   const myTickets = $derived(v ? v.tickets : []);
   /* this event's active listings, and how many more unsold tickets each takes */
@@ -379,6 +402,20 @@
     const ok = await run(() => updateTicket(t.id, td), 'Ticket saved');
     if (ok !== undefined) panel = '';
   }
+  /* a status set by hand, over the worked-out one (null, or that one: back to it) */
+  function pinTo(e, k) {
+    const back = !k || k === e.status.worked;
+    run(() => setTicketPin(e.ticket.id, back ? null : k, e.status.worked), back ? `Back to ${S.label(e.status.worked).toLowerCase()}` : `Set to ${S.label(k).toLowerCase()}`);
+  }
+  /* opened on one ticket (from the Tickets list): its details, once */
+  let openedOn = false;
+  $effect(() => {
+    if (openedOn || !ticketId || !lotOf || lotOf.kind !== 'tickets') return;
+    const e = lotOf.tickets.find(y => y.ticket.id === ticketId);
+    if (!e) return;
+    openedOn = true;
+    openEdit(e.ticket);
+  });
   async function dropTicket(t) {
     const spentNote = p.spentAuto === false && Number(p.spentAll) > 0
       ? ` Its Spent stays ${lek(p.spentAll)}, as charged: change it on the lot if the charge changed.`
@@ -418,9 +455,18 @@
   async function save() {
     busy = true;
     try {
-      await savePurchase(Object.assign(base(), f));
+      /* a lot of tickets bought with more or fewer: tickets come or go first */
+      if (p && isTickets && lotOf && Number(f.qty) !== lotOf.qty) await setLotSize(p.id, Number(f.qty));
+      const saved = await savePurchase(Object.assign(base(), f));
       const a = acct ? acct.account.email : 'the account';
-      store.toast(`Lot saved: ${plural(f.qty, 'ticket')} on ${a}${limit ? ` · ${Math.max(0, limit - after)} left` : ''}`);
+      const left = limit ? ` · ${Math.max(0, limit - after)} left` : '';
+      if (p) store.toast(`Lot saved: ${plural(f.qty, 'ticket')} on ${a}${left}`);
+      else {
+        /* a new lot has its tickets at once, each waiting for its PDF (or transfer) */
+        const how = f.delivery === 'mobile' ? 'its transfer' : 'its PDF';
+        try { await makeTickets(saved.id, { delivery: f.delivery }); store.toast(`Lot saved on ${a}: ${plural(f.qty, 'ticket')}, each waiting for ${how}${left}`); }
+        catch (e) { store.toast(`Lot saved on ${a}, counted: its tickets were not made (${e.message}). Make them from the lot.`, { tone: 'bad', ms: 6000 }); }
+      }
       if (p) editing = false; else router.closeSheet();
     } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { busy = false; }
   }
@@ -493,12 +539,7 @@
         <i class="sold" style:width="{pct(x.sold)}%"></i><i class="listed" style:width="{pct(x.listed)}%"></i>
         <i class="unlisted" style:width="{pct(x.free)}%"></i><i class="gone" style:width="{pct(x.unsold)}%"></i>
       </div>
-      <p class="counts num">
-        {#if x.sold}<span class="c-sold">{x.sold} sold{x.elsewhere ? ` (${x.elsewhere} outside viagogo)` : ''}</span>{/if}
-        {#if x.listed}<span class="c-listed">{x.listed} listed</span>{/if}
-        {#if x.free}<span class="c-unlisted">{x.free} not listed</span>{/if}
-        {#if x.unsold}<span class="c-gone">{x.unsold} unsold, event over</span>{/if}
-      </p>
+      <div class="counts"><StatusCounts counts={x.statuses} badges={x.badges} /></div>
     </div>
 
     {#if frozen}
@@ -592,15 +633,41 @@
               <input type="checkbox" class="pickbox" checked={chosen.has(t.id)} onchange={() => pickT(t.id)} aria-label="Tick {seatLine(t)}" />
               <button class="grow plainbtn" onclick={() => openEdit(t)} aria-expanded={panel === 'edit:' + t.id}>
                 <b>{seatLine(t)}{t.sectorText ? ` · ${t.sectorText}` : ''}</b>
-                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''} · <span class="st {e.state}" class:guess={e.guess}>{stateText(e)}</span>{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '')).join(', ')}` : ''}</small>
+                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '')).join(', ')}` : ''}</small>
+                <span class="stl"><StatusPill status={e.status.key} badges={e.status.badges} />{#if e.guess}<small class="guess">which sold? pick them</small>{/if}</span>
               </button>
               {#if t.filePath}
                 <button class="ib" onclick={() => run(() => viewTicket(t.id))} aria-label="View the PDF of {seatLine(t)}"><Icon name="eye" size={18} /></button>
                 <button class="ib" onclick={() => share(t)} disabled={busy} aria-label="Share the PDF of {seatLine(t)}"><Icon name="share" size={18} /></button>
-              {:else}<small class="gone">{t.fileGoneAt ? 'PDF deleted after the event' : 'no PDF'}</small>{/if}
+              {:else if t.delivery === 'mobile'}
+                {#if isReceived(t)}<small class="gone">transfer came</small>
+                {:else}<button class="btn small" onclick={() => receive([t.id], true)} disabled={busy}>Came</button>{/if}
+              {:else}<small class="gone">{t.fileGoneAt ? 'PDF deleted after the event' : 'no PDF yet'}</small>{/if}
             </div>
             {#if panel === 'edit:' + t.id && td}
-              <div class="tkedit">
+              <div class="tkedit" use:reveal={ticketId === t.id ? 'center' : ''}>
+                <label class="field"><span>Status{e.status.pinned ? ' · set by hand' : ''}</span>
+                  <select class="input" value={e.status.key} onchange={ev0 => pinTo(e, ev0.currentTarget.value)} disabled={busy}>
+                    {#each S.STAGES as s (s.key)}<option value={s.key}>{s.label}{s.key === e.status.worked ? ' (worked out)' : ''}</option>{/each}
+                  </select></label>
+                {#if e.status.pinned}
+                  <p class="tiny muted pin">Set by hand: the facts say {S.label(e.status.worked).toLowerCase()}. Once they change, it follows them again. <button class="inl" onclick={() => pinTo(e, null)} disabled={busy}>Clear</button></p>
+                {:else}
+                  <p class="tiny muted pin">Worked out from the ticket, its listings, its sale and the event. Pick another to set it by hand.</p>
+                {/if}
+                <div class="two">
+                  <label class="field"><span>Comes</span>
+                    <select class="input" value={t.delivery} onchange={ev0 => deliverBy([t.id], ev0.currentTarget.value)} disabled={busy}>
+                      {#each S.DELIVERY as d (d.key)}<option value={d.key}>{d.key === 'pdf' ? 'As a PDF' : 'Mobile transfer'}</option>{/each}
+                    </select></label>
+                  {#if t.delivery === 'mobile'}
+                    <div class="field"><span>{isReceived(t) ? 'It came' : 'Not come yet'}</span>
+                      <button class="btn" onclick={() => receive([t.id], !isReceived(t))} disabled={busy}>{isReceived(t) ? 'Not yet, after all' : 'It came'}</button></div>
+                  {:else}
+                    <div class="field"><span>{t.filePath || t.fileGoneAt ? 'It came' : 'Not come yet'}</span>
+                      <small class="tiny muted">{t.filePath || t.fileGoneAt ? 'with its PDF' : 'it comes with its PDF: Add PDF, below, or Upload PDF for the lot'}</small></div>
+                  {/if}
+                </div>
                 <div class="two">
                   <label class="field"><span>Row</span><input class="input" bind:value={td.row} autocomplete="off" /></label>
                   <label class="field"><span>Seat</span><input class="input" bind:value={td.seat} autocomplete="off" /></label>
@@ -627,6 +694,21 @@
           {#if chosenE.some(e => e.ticket.saleId)}<button class="btn small" onclick={notSold} disabled={busy}>Not sold</button>{/if}
         </div>
       {:else}<p class="tiny muted pad">Tick tickets to put them on a listing or mark them sold. Tap one for its details and its PDF.</p>{/if}
+
+      {#if noPdf.length && !frozen}
+        <!-- tickets waiting for their PDF: its pages fill them in -->
+        <div class="upl">
+          <span class="grow"><b>{noPdf.length === x.qty ? 'Got the PDF?' : `${plural(noPdf.length, 'ticket')} still without PDF`}</b>
+            <small>Upload it: each page goes on its ticket (by its number, else row and seat, else in order). Part of it is fine: the rest keep waiting.</small></span>
+          <button class="btn small" onclick={uploadPdf} disabled={busy}><Icon name="file" size={16} /> Upload PDF</button>
+        </div>
+      {/if}
+      {#if notCame.length > 1}
+        <div class="upl">
+          <span class="grow"><b>{plural(notCame.length, 'transfer')} not come yet</b><small>Mobile transfers: tap Came on each, or all at once.</small></span>
+          <button class="btn small" onclick={() => receive(notCame.map(e => e.ticket.id), true)} disabled={busy}>All came</button>
+        </div>
+      {/if}
 
       {#if panel === 'list'}
         <div class="sellbox" use:reveal={'start'}>
@@ -690,6 +772,12 @@
         <span class="grow"><b>Got the PDF?</b><small>Upload it: each ticket is kept with its own file, and listings and sales say which ticket.</small></span>
         <button class="btn small" onclick={uploadPdf} disabled={busy}><Icon name="file" size={16} /> Upload PDF</button>
       </div>
+      <!-- a lot that still counts its tickets: make them now, each waiting for what it comes as -->
+      <div class="upl">
+        <span class="grow"><b>No PDF yet?</b><small>Make its {plural(x.qty, 'ticket')} now, put where the lot says they went{x.seats ? ', with its seats' : ''}. Each waits for
+          <select class="inlsel" bind:value={makeAs} aria-label="How its tickets come"><option value="pdf">its PDF</option><option value="mobile">its mobile transfer</option></select>.</small></span>
+        <button class="btn small" onclick={make} disabled={busy}>Make tickets</button>
+      </div>
     {/if}
     {/if}
 
@@ -750,8 +838,12 @@
     <p class="muted small ev">{evName}{limit ? ` · ${limit} per account` : ''}{!ev ? ' · viagogo' : ''}</p>
 
     <div class="box">
-      {#if isTickets}<div class="line"><span>Tickets</span><b class="num">{f.qty} · one per page</b></div>
+      {#if isTickets}<div class="line"><span>Tickets</span><Stepper value={f.qty} min={Math.max(1, lotOf.qty - spareN)} max={999} label="tickets in the lot" onchange={n => (f.qty = n)} /></div>
       {:else}<div class="line"><span>Tickets</span><Stepper value={f.qty} max={999} onchange={n => (f.qty = n)} /></div>{/if}
+      {#if !p}
+        <label class="line"><span>They come</span>
+          <select class="input mini" bind:value={f.delivery}><option value="pdf">as a PDF</option><option value="mobile">by mobile transfer</option></select></label>
+      {/if}
       {#if ev}
         <label class="line"><span>Request</span>
           <select class="input mini" value={f.requestId} onchange={e => pickRequest(e.currentTarget.value)}>
@@ -869,8 +961,7 @@
   .hero .minibar { width: 100%; display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--softer); margin: 8px 0 2px; }
   .minibar i { display: block; height: 100%; }
   .sold { background: var(--s-ok); } .listed { background: var(--accent); } .unlisted { background: var(--s-low); } .gone { background: var(--s-none); }
-  .counts { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 12px; margin: 0; font-size: 13px; color: var(--muted); }
-  .c-sold { color: var(--ok); } .c-listed { color: var(--accent); } .c-unlisted { color: var(--low); font-weight: 650; } .c-gone { color: var(--bad); }
+  .counts { display: flex; justify-content: center; margin: 0; }
   .line > span:first-child:not(.grow) { color: var(--muted); }
   .line > b { font-weight: 600; text-align: right; min-width: 0; display: inline-flex; align-items: center; gap: 4px; }
   .ell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block !important; }
@@ -896,15 +987,17 @@
   .pickbox { width: 22px; height: 22px; flex: none; accent-color: var(--accent); margin: 0; }
   .ib { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 0; border-radius: 10px; background: var(--panel); color: var(--accent); cursor: pointer; }
   .gone { flex: none; max-width: 30%; text-align: right; color: var(--muted); font-size: 11.5px; }
-  .st.sold { color: var(--ok); font-weight: 650; } .st.listed { color: var(--accent); font-weight: 650; } .st.free { color: var(--low); font-weight: 650; } .st.unsold { color: var(--bad); }
-  .st.guess { color: var(--low); }
+  .stl { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; }
+  .stl .guess { color: var(--low); font-weight: 650; }
   .tkedit { padding: 4px 0 12px; display: grid; gap: 10px; }
+  .tkedit .pin { margin: -4px 2px 0; }
   .tkedit .two { margin: 0; }
   .filebtn { position: relative; overflow: hidden; display: inline-flex; align-items: center; gap: 6px; }
   .filebtn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .upl { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; border: 1.5px dashed var(--line); }
   .upl .grow { display: grid; }
   .upl small { font-size: 12.5px; color: var(--muted); }
+  .inlsel { border: 0; border-bottom: 1px dashed var(--accent); background: none; padding: 0 2px; font: inherit; font-weight: 650; color: var(--accent); }
   .seatnote { flex: none; font-size: 13px; color: var(--muted); }
   .grow1 { flex: 1; }
   .spentedit { padding: 10px 0 12px; border-top: 1px solid var(--line); }

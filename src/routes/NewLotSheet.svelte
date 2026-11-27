@@ -2,7 +2,8 @@
   /* New Lot: the ticket PDF the site sent, read on the phone, becomes a lot
    * of tickets, one per page, each with its own PDF (private, yours alone).
    *
-   *   1. pick the PDF, or "Skip, no PDF yet" (a counted lot, the old form)
+   *   1. pick the PDF, or "Skip, no PDF yet" (the lot's form: its tickets
+   *      are made with it, each waiting for its PDF or transfer)
    *   2. its pages are read: event, sector, row, seat, ticket number, price
    *   3. everything comes filled in and stays editable; a page that is no
    *      ticket (a receipt) is left out, and can be put back
@@ -12,6 +13,12 @@
    * comes ticked with where the lot said its tickets went (sold, sold
    * elsewhere, listed), in page order, to confirm; the lot then holds one
    * ticket a page and its counts go.
+   *
+   * Into a lot that has its tickets already (its PDF had not come), each
+   * page comes matched to one of them (by its number, else row and seat,
+   * else in order; lib/tickets.js matchPages), to confirm: it fills that
+   * ticket in. Part of the PDF is fine; a page with no ticket left is a
+   * ticket more for the lot.
    *
    * Spent (L): what the bank charged for the lot, in lek, auto at the rate
    * of the day it was bought until you type it (a lot getting its PDF keeps
@@ -23,10 +30,10 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { createTicketLot, uploadIntoLot, saveAccount } from '../lib/actions.js';
+  import { createTicketLot, uploadIntoLot, fillFromPdf, saveAccount } from '../lib/actions.js';
   import { buysOf, autoSpentOf } from '../lib/model.js';
   import { pageTexts, splitPages, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
-  import { preTicksOf, KEEP_PDF_DAYS } from '../lib/tickets.js';
+  import { preTicksOf, matchPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
   import { money, plural, fromToday } from '../lib/fmt.js';
 
@@ -35,13 +42,15 @@
   const into = $derived(!!purchaseId);
   const v = $derived(store.view);
   const inv = $derived(v ? v.inventory : null);
-  /* the counted lot getting its PDF */
+  /* the lot getting its PDF: a counted one, or one whose tickets wait for it (fill) */
   const lot0 = $derived(into && inv ? inv.lotById[purchaseId] || null : null);
+  const fill = $derived(!!lot0 && lot0.kind === 'tickets');
 
   let step = $state('pick');                 // pick | reading | form
   let problem = $state('');
   let fileName = $state('');
-  /* one per page: { bytes, page, keep, ok, sectorText, row, seat, serial, price, eventAt, tick } */
+  /* one per page: { bytes, page, keep, ok, sectorText, row, seat, serial, price, eventAt, tick, to, how }
+   * tick: where a counted lot's ticket went; to/how: the ticket it fills (fill), '' = a ticket more */
   let pages = $state([]);
   let f = $state(null);
   let want = $state(0);                      // tickets bought
@@ -68,7 +77,7 @@
   const requests = $derived(v && ev ? v.requests.filter(r => r.eventKey === ev.key && !r.done) : []);
 
   const kept = $derived(pages.filter(x => x.keep));
-  const mismatch = $derived(!!f && kept.length !== want);
+  const mismatch = $derived(!!f && !fill && kept.length !== want);
   /* Spent while auto: the kept pages' prices at the rate of the day it was bought */
   const keptPrices = $derived(f ? kept.map(x => ({ price: x.price, currency: f.currency })) : []);
   const autoL = $derived(f && !into ? autoSpentOf(store.mirror, { price: null, currency: f.currency, qty: kept.length, boughtOn: f.boughtOn }, keptPrices) : null);
@@ -99,7 +108,7 @@
       pages = files.map((bytes, i) => {
         const x = parsed[i] || parseTicketPage('');
         return { bytes, page: i + 1, keep: x.ok || !any, ok: x.ok, sectorText: x.sectorText, row: x.row, seat: x.seat, serial: x.serial,
-          price: x.price ?? '', eventAt: x.eventAt, tick: 'free' };
+          price: x.price ?? '', eventAt: x.eventAt, tick: 'free', to: '', how: '' };
       });
       if (!pages.length) throw new Error('it has no pages');
       setUp(parsed.find(x => x.ok) || parsed[0] || parseTicketPage(''));
@@ -115,7 +124,7 @@
       if (!lot0) return;
       want = lot0.qty;
       f = { currency: x.currency || lot0.p.currency || 'ALL' };
-      retick();
+      if (fill) rematch(); else retick();
       return;
     }
     const hit = v ? matchEvent(x, v.events.filter(e => !e.archived)) : null;
@@ -136,6 +145,23 @@
     let k = 0;
     for (const pg of pages) pg.tick = pg.keep ? valueOf(ticks[k++]) : 'free';
   }
+  /* which of the lot's tickets each kept page fills (lib/tickets.js matchPages) */
+  function rematch() {
+    const m = matchPages(kept, lot0.tickets.map(e => e.ticket));
+    let k = 0;
+    for (const pg of pages) {
+      const r = pg.keep ? m[k++] : null;
+      pg.to = r && r.ticketId ? r.ticketId : '';
+      pg.how = r ? r.how : '';
+    }
+  }
+  const seatLine = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || `Ticket ${t.page || '?'}`;
+  const HOW = { serial: 'its number', seat: 'its row and seat', order: 'in order' };
+  /* what a page can fill: a ticket of the lot, or a ticket more */
+  const toOptions = $derived(!fill ? [] : [
+    ...lot0.tickets.map(e => ({ value: e.ticket.id, label: `${seatLine(e.ticket)}${e.ticket.serial ? ' · ' + e.ticket.serial : ''} · ${e.ticket.filePath || e.ticket.fileGoneAt ? 'has its PDF: replaced' : 'no PDF yet'}` })),
+    { value: '', label: 'A ticket more for the lot' }
+  ]);
   const valueOf = t => (!t || t.kind === 'free' ? 'free' : t.kind === 'sale' ? 's:' + t.saleId : t.kind === 'other' ? 'o:' + t.otherId : 'l:' + t.listingId);
   function tickOf(val) {
     const [kind, id] = [String(val).slice(0, 2), String(val).slice(2)];
@@ -162,6 +188,10 @@
   /* no more pages on a sale or a listing than it holds */
   const tickProblem = $derived.by(() => {
     if (!into) return '';
+    if (fill) {
+      const to = kept.map(pg => pg.to).filter(Boolean);
+      return new Set(to).size !== to.length ? 'Two pages are on the same ticket: give each its own.' : '';
+    }
     const n = {};
     for (const pg of kept) n[pg.tick] = (n[pg.tick] || 0) + 1;
     for (const o of tickOptions) if (o.max !== undefined && (n[o.value] || 0) > o.max) return `${n[o.value]} pages are put on "${o.label}": it holds ${o.max}.`;
@@ -183,7 +213,7 @@
     if (f.accountId && rows.some(r => r.account.id === f.accountId)) return;
     f.accountId = ev && ev.buys.next ? ev.buys.next.account.id : rows[0] ? rows[0].account.id : '';
   }
-  function toggle(pg) { pg.keep = !pg.keep; if (into) retick(); }
+  function toggle(pg) { pg.keep = !pg.keep; if (into) { if (fill) rematch(); else retick(); } }
 
   let newEmail = $state('');
   let adding = $state(false);
@@ -203,7 +233,12 @@
         bytes: x.bytes, page: x.page, sectorText: x.sectorText, sectorId: into ? lot0.p.sectorId : f.sectorId || null,
         row: x.row, seat: x.seat, serial: x.serial, price: x.price, currency: f.currency, eventAt: x.eventAt
       }));
-      if (into) {
+      if (fill) {
+        const n = await fillFromPdf(lot0.id, list, kept.map(x => x.to || null));
+        const more = kept.filter(x => !x.to).length;
+        store.toast(`${plural(n, 'page')} saved on the lot's tickets${more ? `, ${more} of them new` : ''}`);
+        router.closeSheet();
+      } else if (into) {
         await uploadIntoLot(lot0.id, list, kept.map(x => tickOf(x.tick)));
         store.toast(`${plural(list.length, 'ticket')} saved, each with its PDF`);
         router.closeSheet();
@@ -239,7 +274,7 @@
       {#if problem}<p class="warn">{problem}</p>{/if}
       {#if !into}
         <button class="btn block" onclick={skip}>Skip, no PDF yet</button>
-        <p class="tiny muted pad">A lot with no PDF counts its tickets. Upload its PDF into it later, from the lot.</p>
+        <p class="tiny muted pad">The lot gets its tickets at once, each waiting for its PDF (or its mobile transfer). Upload the PDF into the lot when it comes.</p>
       {/if}
     {:else if step === 'reading'}
       <p class="reading muted">Reading {fileName}…</p>
@@ -299,7 +334,8 @@
       {/if}
 
       <div class="box">
-        <div class="line"><span>{into ? 'Tickets in the lot' : 'Tickets bought'}</span><Stepper value={want} min={1} max={999} onchange={n => (want = n)} /></div>
+        {#if fill}<div class="line"><span>Tickets in the lot</span><b class="num">{lot0.qty} · {plural(lot0.tickets.filter(e => !e.ticket.filePath && !e.ticket.fileGoneAt).length, 'without PDF')}</b></div>
+        {:else}<div class="line"><span>{into ? 'Tickets in the lot' : 'Tickets bought'}</span><Stepper value={want} min={1} max={999} onchange={n => (want = n)} /></div>{/if}
         <label class="line"><span>Currency</span>
           <select class="input mini" bind:value={f.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
       </div>
@@ -333,7 +369,10 @@
               <label class="field wide"><span>Ticket number</span><input class="input" bind:value={pg.serial} autocomplete="off" /></label>
               <label class="field"><span>Price, fee in ({f.currency})</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={pg.price} /></label>
             </div>
-            {#if into}
+            {#if fill}
+              <label class="field"><span>Fills{pg.to && HOW[pg.how] ? ` · matched by ${HOW[pg.how]}` : ''}</span>
+                <select class="input" bind:value={pg.to}>{#each toOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}</select></label>
+            {:else if into}
               <label class="field"><span>Where it went</span>
                 <select class="input" bind:value={pg.tick}>{#each tickOptions as o (o.value)}<option value={o.value}>{o.label}</option>{/each}</select></label>
             {/if}
@@ -341,7 +380,8 @@
         </div>
       {/each}
       {#if tickProblem}<p class="warn">{tickProblem}</p>{/if}
-      {#if into}<p class="tiny muted pad">Ticked from what the lot said, in page order: change any that is not right. The lot's counts then go; its tickets say it all.</p>{/if}
+      {#if fill}<p class="tiny muted pad">Each page fills the ticket it is on, with what the page says (an empty box leaves the ticket's own). Tickets no page is on keep waiting for theirs.</p>
+      {:else if into}<p class="tiny muted pad">Ticked from what the lot said, in page order: change any that is not right. The lot's counts then go; its tickets say it all.</p>{/if}
     {/if}
 
     {#snippet footer()}

@@ -12,15 +12,21 @@
    *
    * New Lot starts from the ticket PDF (one ticket a page). Above the lots:
    * tickets sold but still on another active listing (take them off there),
-   * and sales that did not say which tickets they took (pick them). */
+   * and sales that did not say which tickets they took (pick them).
+   * Each lot shows how many of its tickets stand at each status
+   * (core/stages.js); the summary's counts open the Tickets list. Lots still
+   * counted (no PDF, from before tickets came that way) can make their
+   * tickets in one go, on top. */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import DateTile from '../ui/DateTile.svelte';
+  import StatusCounts from '../ui/StatusCounts.svelte';
+  import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural, fromToday, win } from '../lib/fmt.js';
-  import { sumOf } from '../lib/lots.js';
-  import { unlinkTicket } from '../lib/actions.js';
+  import { sumOf, stillCounted } from '../lib/lots.js';
+  import { unlinkTicket, makeAllTickets } from '../lib/actions.js';
 
   const KEY = 'st:inventory';
   const DISMISS = 'st:uploaded-ok';
@@ -45,6 +51,8 @@
   const test = $derived((FILTERS.find(f => f[0] === only) || FILTERS[0])[2]);
   const shown = $derived(inv ? inv.groups.filter(test) : []);
   const t = $derived(inv ? (only === 'all' ? inv.total : sumOf(shown.map(g => g.total))) : null);
+  /* the shown events' tickets, by status (core/stages.js) */
+  const stShown = $derived({ counts: SK.stages.addCounts(shown.map(g => g.statuses)), badges: SK.stages.addCounts(shown.map(g => g.badges)) });
   const uploaded = $derived(inv ? inv.uploaded.filter(e => !dismissed[e.listing.id]) : []);
   /* "To buy", event by event */
   const toBuy = $derived.by(() => {
@@ -68,6 +76,18 @@
   /* New Lot: from the ticket PDF (or skip it, for a lot that counts its tickets) */
   const addLot = () => router.openSheet({ kind: 'newlot' });
   const takeOff = $derived(inv ? inv.takeOff : []);
+  /* lots still counted (no PDF, from before): their tickets in one go */
+  const counted = $derived(inv ? stillCounted(inv) : []);
+  let makeAs = $state('pdf');
+  let making = $state(false);
+  async function makeAll() {
+    const n = counted.length;
+    if (!confirm(`Make the tickets of ${plural(n, 'lot')}? Each then keeps its tickets one by one, waiting for ${makeAs === 'mobile' ? 'their transfer' : 'their PDF'}.`)) return;
+    making = true;
+    try { const k = await makeAllTickets({ delivery: makeAs }); store.toast(`${plural(k, 'lot')} now ${k === 1 ? 'has its' : 'have their'} tickets`); }
+    catch (e) { store.toast(e.message, { tone: 'bad', ms: 6000 }); }
+    finally { making = false; }
+  }
   const toPick = $derived(inv ? inv.toPick : []);
   const seatOf = t => [t.row ? `row ${t.row}` : '', t.seat ? `seat ${t.seat}` : ''].filter(Boolean).join(' ') || t.serial || 'a ticket';
   const market = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
@@ -103,6 +123,16 @@
           </div>
         {/each}
         <p class="tiny muted">Lower the listing on {takeOff.some(e => e.listing.market === 'stubhub') ? 'that market' : 'viagogo'} first, then Done takes the ticket off it here.</p>
+      </div>
+    {/if}
+
+    {#if counted.length}
+      <!-- lots from before tickets came one by one without their PDF: their tickets, in one go -->
+      <div class="card up">
+        <h2 class="head"><Icon name="ticket" size={18} /> {plural(counted.length, 'lot')} still counted</h2>
+        <p class="tiny muted">{plural(counted.reduce((n, l) => n + l.qty, 0), 'ticket')} known only as a number. Make their tickets: one per seat, put where each lot says they went, each waiting for
+          <select class="inlsel" bind:value={makeAs} aria-label="How their tickets come"><option value="pdf">its PDF</option><option value="mobile">its mobile transfer</option></select>.</p>
+        <button class="btn small primary" onclick={makeAll} disabled={making}>{making ? 'Making…' : 'Make their tickets'}</button>
       </div>
     {/if}
 
@@ -162,6 +192,10 @@
             <span><i class="listed"></i>Listed <b class="num">{t.listed}</b></span>
             <span><i class="unlisted"></i>Not listed <b class="num">{t.free}</b></span>
             {#if t.unsold}<span><i class="gone"></i>Unsold <b class="num">{t.unsold}</b></span>{/if}
+          </div>
+          <div class="stline">
+            <StatusCounts counts={stShown.counts} badges={stShown.badges} to={k => href.tickets(k)} />
+            <a class="go" href={href.tickets()}>All tickets <Icon name="chev" size={16} /></a>
           </div>
           <div class="tiles">
             <div><span>In hand</span><b class="num">{plural(t.inHand, 'ticket')}</b><span>of {t.bought} bought{t.inHand ? ` · cost ${lek(t.leftCostL)}` : ''}</span></div>
@@ -229,11 +263,9 @@
                       <i class="unlisted" style:width="{pct(lot.free, lot.qty)}%"></i>
                       <i class="gone" style:width="{pct(lot.unsold, lot.qty)}%"></i>
                     </span>
+                    <StatusCounts counts={lot.statuses} badges={lot.badges} />
                     <span class="counts num">
-                      {#if lot.sold}<span class="c-sold">{lot.sold} sold{lot.elsewhere ? ` (${lot.elsewhere} elsewhere)` : ''}</span>{/if}
-                      {#if lot.listed}<span class="c-listed">{lot.listed} listed</span>{/if}
-                      {#if lot.free}<span class="c-unlisted">{lot.free} not listed</span>{/if}
-                      {#if lot.unsold}<span class="c-gone">{lot.unsold} unsold · tap if you sold them</span>
+                      {#if lot.unsold}<span class="c-gone">event over · tap if you sold them</span>
                       {:else if !lot.on.length && !lot.hand.length && !lot.elsewhere}<span>on no listing yet</span>
                       {:else if lot.on.length || lot.hand.length}<span>on {plural(lot.on.length + lot.hand.length, lot.on.length ? 'listing' : 'sale')}</span>{/if}
                     </span>
@@ -244,7 +276,10 @@
               {/each}
               <div class="evfoot">
                 <button class="btn small" onclick={() => addFor(g)}><Icon name="plus" size={16} /> Add lot here</button>
-                {#if g.tracked}<a class="go" href={href.event(g.eventKey)}>Open the event <Icon name="chev" size={16} /></a>{/if}
+                <span class="links">
+                  <a class="go" href={href.tickets('', g.key)}>Tickets <Icon name="chev" size={16} /></a>
+                  {#if g.tracked}<a class="go" href={href.event(g.eventKey)}>Event <Icon name="chev" size={16} /></a>{/if}
+                </span>
               </div>
             </div>
           {/if}
@@ -332,6 +367,9 @@
   .uprow small, .tbrow small { font-size: 12.5px; color: var(--muted); }
   .x { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }
   .up.alarm { box-shadow: inset 3px 0 0 var(--bad), 0 1px 0 var(--line); }
+  .up p { margin: 0; }
+  .up > .btn { justify-self: start; }
+  .inlsel { border: 0; border-bottom: 1px dashed var(--accent); background: none; padding: 0 2px; font: inherit; font-weight: 650; color: var(--accent); }
   .tag { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
   .tag.old { background: var(--softer); color: var(--muted); }
 
@@ -355,6 +393,9 @@
   .lot small { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lot :global(svg) { flex: none; color: var(--muted); }
   .evfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .evfoot .links { display: inline-flex; gap: 14px; }
+  .stline { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .stline .go { flex: none; }
   .go { display: inline-flex; align-items: center; gap: 4px; font-size: 13.5px; font-weight: 650; color: var(--accent); }
 
   .tobuy { margin: 18px 0 8px; border-top: 1px solid var(--line); padding-top: 4px; }

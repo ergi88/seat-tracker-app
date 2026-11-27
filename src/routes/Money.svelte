@@ -1,7 +1,9 @@
 <script>
   /* Your viagogo listings and sales, as the PCs last read them, with the
    * profit in lek worked out exactly as the extension does; and the Bank:
-   * the payouts that reached your bank, at the bank's own rate. */
+   * the payouts that reached your bank, at the bank's own rate. Sales open
+   * on where their money stands: sold -> awaiting payout -> paid out -> done
+   * (core/stages.js), in lek. */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import Calculator from './Calculator.svelte';
@@ -10,8 +12,8 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { lek, money, win, ago, fromToday } from '../lib/fmt.js';
-  import { byNearest, tone } from '../lib/model.js';
+  import { lek, money, win, ago, fromToday, plural } from '../lib/fmt.js';
+  import { byNearest, tone, pipelineOf } from '../lib/model.js';
 
   let tab = $state(store.deviceSettings.moneyTab || 'listings');
   let all = $state(false);
@@ -58,6 +60,8 @@
   });
   /* sales: grouped, totalled and numbered in SalesBook, as the extension's drawer does */
   const sales = $derived(v ? v.sales.filter(saleHit) : []);
+  /* the money pipeline of the sales shown (core/stages.js MONEY) */
+  const pipe = $derived(pipelineOf(sales));
   const lastRead = $derived(v && v.listings.length ? Math.max(...v.listings.map(l => l.seenAt || 0)) : 0);
 </script>
 
@@ -122,6 +126,20 @@
       {/if}
     {/each}
   {:else}
+    {#if sales.length}
+      <!-- where the money stands: sold -> awaiting payout -> paid out -> done -->
+      <div class="pipe" role="list" aria-label="Where your sales' money stands">
+        {#each SK.stages.MONEY as k (k)}
+          {@const p = pipe[k]}
+          <div class="step {SK.stages.tone(k)}" class:empty={!p.sales} role="listitem">
+            <span class="l">{SK.stages.label(k)}</span>
+            <b class="num">{p.sales ? lek(p.lek) : '—'}</b>
+            <span class="n">{plural(p.sales, 'sale')} · {p.tickets} tkt{p.noLek ? ` · ${p.noLek} no rate` : ''}</span>
+          </div>
+        {/each}
+      </div>
+      <p class="pipenote muted small">Done is in the bank at its deposit's rate; the rest at today's rate. Paid out = viagogo says Complete; awaiting payout = the event is over.</p>
+    {/if}
     <SalesBook {sales} every={v.sales}>
       {#snippet empty()}
         <div class="empty">
@@ -154,4 +172,14 @@
   .static { cursor: default; }
   .static:active { background: none; }
   .right.add { color: var(--accent); font-weight: 650; }
+  .pipe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+  .step { position: relative; background: var(--panel); border-radius: 12px; padding: 10px 8px 9px; display: grid; gap: 2px; min-width: 0; box-shadow: inset 0 3px 0 var(--s-none), 0 1px 0 var(--line); }
+  .step.ok { box-shadow: inset 0 3px 0 var(--s-ok), 0 1px 0 var(--line); }
+  .step.low { box-shadow: inset 0 3px 0 var(--s-low), 0 1px 0 var(--line); }
+  .step.accent { box-shadow: inset 0 3px 0 var(--accent), 0 1px 0 var(--line); }
+  .step.empty { opacity: .55; }
+  .step .l { font-size: 11.5px; font-weight: 650; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .step .n { font-size: 11px; color: var(--muted); }
+  .pipenote { margin: 6px 4px 0; font-size: 12px; }
 </style>

@@ -9,6 +9,11 @@
  *                         row) name exactly as many of the listing's tickets
  *   expiredFiles(...)     PDFs due to go: 7 days after their event
  *   orphanFiles(...)      PDFs in the bucket no ticket points at any more
+ *   blankTickets(n, note) a lot's tickets before its PDF: row and seat from
+ *                         its Seats note when it names exactly n seats
+ *   matchPages(...)       a PDF arriving for a lot that has its tickets:
+ *                         which ticket each page is
+ *   isReceived(t)         the ticket itself has come
  * ------------------------------------------------------------------ */
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -93,4 +98,62 @@ export function orphanFiles({ files, tickets, now = Date.now(), minAge = DAY }) 
     const at = Date.parse(f.created_at || f.updated_at || '') || 0;
     return at > 0 && now - at > minAge;
   });
+}
+
+/* The ticket itself has come: received_at (a PDF attached, or a mobile
+ * transfer you said came). A PDF ticket from before received_at counts as
+ * come once it has (or had) its file. */
+export const isReceived = t => !!t && (!!t.receivedAt || (t.delivery !== 'mobile' && !!(t.filePath || t.fileGoneAt)));
+
+/* n tickets of a lot with no PDF yet: [{ row, seat }]. The lot's Seats note
+ * ("row 5, 10-13", "R5 S10, R5 S11", "10-13") fills them when it names
+ * exactly n seats; else they stay blank, to be filled one by one or by the PDF. */
+export function blankTickets(n, note) {
+  const out = Array.from({ length: Math.max(0, n) }, () => ({ row: '', seat: '' }));
+  const text = String(note || '').trim();
+  if (!text || !out.length) return out;
+  /* the drawer's notes: "R5 S10, R5 S11" */
+  const pairs = text.split(/\s*,\s*/).map(p => /^R\s*(\S+)\s+S\s*(\S+)$/i.exec(p));
+  if (pairs.length === n && pairs.every(Boolean)) return pairs.map(m => ({ row: m[1], seat: m[2] }));
+  /* "row 5, 10-13" or "10-13" */
+  const r = /^\s*(?:row|rreshti|r)\s*([A-Z0-9]+)\s*[,;:]?\s*/i.exec(text);
+  const seats = parseSeats(r ? text.slice(r[0].length) : text);
+  if (seats.length !== n) return out;
+  return seats.map(seat => ({ row: r ? r[1] : '', seat }));
+}
+
+/* A PDF for a lot that has its tickets (some without their PDF): which
+ * ticket each page is. pages: [{ serial, row, seat }], in order; tickets:
+ * the lot's, in page order ({ id, serial, row, seat, filePath, fileGoneAt,
+ * receivedAt, delivery }). One page to one ticket, by
+ *   serial  the same ticket number (even one that has its PDF: replaced)
+ *   seat    the same row and seat, a ticket with no PDF
+ *   order   the next ticket with no PDF whose seat is not known (or any,
+ *           when the page's seat was not read)
+ *   new     none left: a ticket more for the lot
+ * -> [{ ticketId: id | null, how: 'serial' | 'seat' | 'order' | 'new' }] */
+export function matchPages(pages, tickets) {
+  const list = tickets || [];
+  const taken = new Set();
+  const out = (pages || []).map(() => null);
+  const ser = s => String(s || '').toUpperCase().replace(/\s+/g, '');
+  const noFile = t => !t.filePath && !t.fileGoneAt;
+  const give = (i, t, how) => { taken.add(t.id); out[i] = { ticketId: t.id, how }; };
+  (pages || []).forEach((pg, i) => {
+    const s = ser(pg.serial);
+    const t = s && list.find(x => !taken.has(x.id) && ser(x.serial) === s);
+    if (t) give(i, t, 'serial');
+  });
+  (pages || []).forEach((pg, i) => {
+    if (out[i] || !seatKey(pg.seat)) return;
+    const t = list.find(x => !taken.has(x.id) && noFile(x) && seatKey(x.seat) === seatKey(pg.seat) && seatKey(x.row) === seatKey(pg.row));
+    if (t) give(i, t, 'seat');
+  });
+  (pages || []).forEach((pg, i) => {
+    if (out[i]) return;
+    const known = !!seatKey(pg.seat);
+    const t = list.find(x => !taken.has(x.id) && noFile(x) && !ser(x.serial) && (!known || !seatKey(x.seat)));
+    out[i] = t ? (give(i, t, 'order'), out[i]) : { ticketId: null, how: 'new' };
+  });
+  return out;
 }

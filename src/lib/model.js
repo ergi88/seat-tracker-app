@@ -292,6 +292,22 @@ function listingState(l, request, event) {
   return event ? 'linkable' : 'untracked';
 }
 
+/* Sales by where their money stands: sold -> awaiting payout -> paid out ->
+ * done (core/stages.js MONEY), each with its sales, tickets and payout in
+ * lek (settled once done, else at today's rate; noLek: sales with none).
+ * sales: buildView's, with their stage. */
+export function pipelineOf(sales) {
+  const out = Object.fromEntries(SK.stages.MONEY.map(k => [k, { key: k, sales: 0, tickets: 0, lek: 0, noLek: 0 }]));
+  for (const s of sales || []) {
+    const p = out[s.stage];
+    if (!p) continue;
+    p.sales++;
+    p.tickets += Number(s.tickets) || 0;
+    if (s.money && Number.isFinite(s.money.payoutL)) p.lek += s.money.payoutL; else p.noLek++;
+  }
+  return out;
+}
+
 /* -> everything the screens need, for the signed-in person `me` */
 export function buildView(m, me, opts = {}) {
   const now = opts.now || Date.now();
@@ -575,6 +591,10 @@ export function buildView(m, me, opts = {}) {
     if (r) { r.buy = buy; r.profit = l.money; }
   }
 
+  /* where each sale's money stands (core/stages.js) */
+  for (const s of sales) s.stage = SK.stages.saleStage(s, { eventAt: s.time, deposited: !!(s.money && s.money.depositId), now });
+  const pipeline = pipelineOf(sales);
+
   const team = [...new Set(m.members.map(x => x.userId).concat(Object.keys(m.profiles)))]
     .map(uid => ({ userId: uid, name: ownerName(uid), me: uid === me }))
     .sort((a, b) => Number(b.me) - Number(a.me) || a.name.localeCompare(b.name));
@@ -622,7 +642,7 @@ export function buildView(m, me, opts = {}) {
     .map(t => Object.assign({}, t, { owner: ownerName(t.userId) }));
 
   return {
-    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank,
+    me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank, pipeline,
     open, attention,
     pcsOnline: devices.filter(d => d.online),
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,

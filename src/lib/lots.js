@@ -37,9 +37,17 @@
  *
  * Per lot:  bought = qty, sold, listed (still on an active listing),
  *           free = in your hands and on no listing; a lot of tickets also
- *           has tickets: [{ ticket, lotId, state, listings, links, sale, guess, other, eachL }].
- * Once the event's day has passed, what is left is unsold: no longer in
- * hand, listed or free, and its cost is lost.
+ *           has tickets: [{ ticket, lotId, state, listings, links, sale, guess, other, eachL, status }].
+ * Once the event is over (core/stages.js: 3 hours after it starts, or the
+ * end of its day when only the day is known), what is left is unsold: no
+ * longer in hand, listed or free, and its cost is lost.
+ *
+ * Statuses (core/stages.js): each ticket of a lot of tickets gets one,
+ * worked out from the above plus its PDF, viagogo's status for its sale and
+ * the deposit that paid it, with badges (no PDF yet, take it off) and any
+ * status set by hand. A counted lot knows only how many went where, so it
+ * gets counts: its free tickets are awaiting tickets (no PDF yet), but a
+ * frozen lot's are ready to list. lot.statuses / group.statuses = { [stage]: n }.
  *
  * Back the other way, for the listing and sale sheets and their money:
  *   cover[listingId] = { lots: [{ lot, qty, sold, listed, tickets?, listedTickets? }], sold, listed, tickets }
@@ -56,6 +64,7 @@
  * the rate of its day.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
+import { isReceived } from './tickets.js';
 
 const ACTIVE = new Set(['active', 'pending']);
 const norm = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -101,11 +110,12 @@ export function groupKeyer(events) {
  * group = { key, eventKey, vgEventId, name, num, time, past, archived, tracked,
  *           lots, listings, sales, toBuy, total }
  * tickets: your ticket rows; links: [{ listingId, ticketId }]
- * lekOf(amount, currency, at) -> lek or null when there's no rate */
-export function lotsOf({ events, purchases, listings, sales, tickets = [], links = [], lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')), now = Date.now() }) {
+ * lekOf(amount, currency, at) -> lek or null when there's no rate
+ * isDeposited(sale): its payout reached the bank (lib/model.js gives sales their deposit) */
+export function lotsOf({ events, purchases, listings, sales, tickets = [], links = [], lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')),
+  isDeposited = s => !!(s && s.money && s.money.depositId), now = Date.now() }) {
   const keyOf = groupKeyer(events);
   const evByKey = Object.fromEntries((events || []).map(e => [e.key, e]));
-  const t0 = new Date(now); t0.setHours(0, 0, 0, 0);
   const groups = new Map();
   const group = (key, x) => {
     if (!groups.has(key)) {
@@ -366,7 +376,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     }
   }
 
-  for (const g of groups.values()) g.past = g.time !== null && g.time < t0.getTime();
+  for (const g of groups.values()) g.past = g.time !== null && SK.stages.isOver(g.time, now);
   for (const lot of lots) {
     lot.sales.sort((a, b) => bySold(a.sale, b.sale));
     lot.inHand = Math.max(0, lot.qty - lot.sold);
@@ -430,6 +440,45 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     }
   }
 
+  /* each ticket's status, and how many of each lot's are at each stage */
+  const S = SK.stages;
+  const offIds = new Set(takeOff.map(x => x.ticket.id));
+  for (const lot of lots) {
+    const g = groups.get(lot.key);
+    if (lot.kind === 'tickets') {
+      for (const e of lot.tickets) {
+        const t = e.ticket;
+        e.status = S.ticketStatus({
+          received: isReceived(t), delivery: t.delivery, listed: e.state === 'listed', unsold: e.state === 'unsold',
+          sold: e.state === 'sold' && !e.other, sale: e.state === 'sold' ? e.sale : null, deposited: !!(e.sale && isDeposited(e.sale)),
+          elsewhere: e.other, eventAt: t.eventAt || g.time, takeOff: offIds.has(t.id), pin: t.statusPin, pinnedOver: t.pinnedOver, now
+        });
+      }
+      lot.statuses = S.addCounts(lot.tickets.map(e => ({ [e.status.key]: 1 })));
+      lot.badges = S.addCounts(lot.tickets.flatMap(e => e.status.badges.map(b => ({ [b]: 1 }))));
+      continue;
+    }
+    /* a counted lot: no PDF yet (a frozen one is from before PDFs were kept) */
+    const st = {};
+    const add = (k, n) => { if (n > 0) st[k] = (st[k] || 0) + n; };
+    let noPdf = lot.frozen ? 0 : lot.listed;
+    for (const x of lot.sales) {
+      const k = S.saleStage(x.sale, { eventAt: g.time, deposited: isDeposited(x.sale), now });
+      add(k, x.qty);
+      if (!lot.frozen && k === 'sold') noPdf += x.qty;
+    }
+    for (const x of lot.other) add(Number(x.lek) > 0 ? 'done' : 'sold_elsewhere', x.qty);
+    add('listed', lot.listed);
+    add(lot.frozen ? 'ready' : 'awaiting_tickets', lot.free);
+    add('unsold', lot.unsold);
+    lot.statuses = st;
+    lot.badges = noPdf > 0 ? { no_pdf: noPdf } : {};
+  }
+  for (const g of groups.values()) {
+    g.statuses = S.addCounts(g.lots.map(l => l.statuses));
+    g.badges = S.addCounts(g.lots.map(l => l.badges));
+  }
+
   for (const g of groups.values()) g.total = totalOf(g.lots, g, listings, rateNow);
   const held = [...groups.values()].filter(g => g.lots.length);
   /* nearest first, the past after what is coming, no date last */
@@ -439,8 +488,37 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     groups: held,
     byKey: Object.fromEntries([...groups.values()].map(g => [g.key, g])),
     total: sumOf(held.map(g => g.total)),
+    statuses: S.addCounts(held.map(g => g.statuses)), badges: S.addCounts(held.map(g => g.badges)),
     toBuy, uploaded, keyOf, cover, saleLots, toPick, takeOff, lotById, ticketById
   };
+}
+
+/* Lots that still count their tickets rather than keep them one by one
+ * (bought without their PDF before tickets came that way): not frozen,
+ * their event not over. Make tickets turns them into tickets. */
+export const stillCounted = inv => ((inv && inv.groups) || []).filter(g => !g.past)
+  .flatMap(g => g.lots.filter(l => l.kind === 'count' && !l.frozen));
+
+/* Every ticket you bought, for the Tickets list, events nearest first:
+ * one row per ticket of a lot of tickets (entry: its lotsOf entry), and one
+ * row per stage of a counted lot, with how many (n).
+ * -> [{ key, group, lot, entry, status, badges, n }] */
+export function ticketRows(inv) {
+  const out = [];
+  for (const g of (inv && inv.groups) || []) {
+    for (const lot of g.lots) {
+      if (lot.kind === 'tickets') {
+        for (const e of lot.tickets) out.push({ key: e.ticket.id, group: g, lot, entry: e, status: e.status.key, badges: e.status.badges, n: 1 });
+        continue;
+      }
+      for (const k of SK.stages.KEYS) {
+        if (!lot.statuses[k]) continue;
+        const noPdf = !lot.frozen && (k === 'listed' || k === 'sold');
+        out.push({ key: lot.id + ':' + k, group: g, lot, entry: null, status: k, badges: noPdf ? ['no_pdf'] : [], n: lot.statuses[k] });
+      }
+    }
+  }
+  return out;
 }
 
 /* What tickets taken from lots cost a ticket: parts = [{ lot, qty, tickets? }].

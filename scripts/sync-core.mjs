@@ -10,6 +10,9 @@
  *
  * The extension lives outside this repo (the repo is public and holds the
  * app only), so in CI only the hand-edit half of --check can run.
+ *
+ * Hashes are of the text with LF line ends: a Windows checkout
+ * (core.autocrlf) has CRLF on disk, and that is not an edit.
  * ------------------------------------------------------------------ */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,19 +20,21 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = resolve(ROOT, process.env.SK_EXTENSION || '../seat-tracker');
+const SOURCE = resolve(ROOT, process.env.SK_EXTENSION || '../seat-tracker-extension');
 const TARGET = join(ROOT, 'src/shared/sk');
 const MANIFEST = join(TARGET, 'manifest.json');
 
 /* load order matters: util first, registry before the site adapters */
 export const FILES = [
   'core/config.js', 'core/util.js', 'core/rules.js', 'core/registry.js', 'core/settings.js',
-  'core/profit.js', 'core/viagogo.js', 'core/team.js', 'core/sales.js', 'core/lastsales.js', 'core/market.js',
+  'core/profit.js', 'core/viagogo.js', 'core/team.js', 'core/sales.js', 'core/lastsales.js', 'core/market.js', 'core/stages.js',
   'sites/ebileta.js', 'sites/efinity.js', 'sites/posttick.js'
 ];
 
 const flat = f => f.replace('/', '-');
-const hash = buf => createHash('sha256').update(buf).digest('hex');
+/* a file's text, LF line ends: what is copied and what is hashed */
+const text = path => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
+const hash = s => createHash('sha256').update(s, 'utf8').digest('hex');
 
 function copy() {
   if (!existsSync(SOURCE)) {
@@ -39,9 +44,9 @@ function copy() {
   mkdirSync(TARGET, { recursive: true });
   const files = {};
   for (const f of FILES) {
-    const buf = readFileSync(join(SOURCE, f));
-    writeFileSync(join(TARGET, flat(f)), buf);
-    files[f] = hash(buf);
+    const src = text(join(SOURCE, f));
+    writeFileSync(join(TARGET, flat(f)), src);
+    files[f] = hash(src);
   }
   const version = /version:\s*'([^']+)'/.exec(readFileSync(join(SOURCE, 'core/config.js'), 'utf8'));
   writeFileSync(MANIFEST, JSON.stringify({ extensionVersion: version ? version[1] : '', files }, null, 2) + '\n');
@@ -55,9 +60,9 @@ function check() {
   for (const f of FILES) {
     const copyPath = join(TARGET, flat(f));
     if (!files[f] || !existsSync(copyPath)) { problems.push(`${f}: missing, run npm run sync-core`); continue; }
-    if (hash(readFileSync(copyPath)) !== files[f]) problems.push(`${f}: edited by hand. Change it in the extension, then run npm run sync-core`);
+    if (hash(text(copyPath)) !== files[f]) problems.push(`${f}: edited by hand. Change it in the extension, then run npm run sync-core`);
     const src = join(SOURCE, f);
-    if (existsSync(src) && hash(readFileSync(src)) !== files[f]) problems.push(`${f}: the extension has a newer version, run npm run sync-core`);
+    if (existsSync(src) && hash(text(src)) !== files[f]) problems.push(`${f}: the extension has a newer version, run npm run sync-core`);
   }
   if (problems.length) { console.error(problems.join('\n')); process.exit(1); }
   console.log('Shared core is in step with the extension.');

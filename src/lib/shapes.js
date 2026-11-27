@@ -99,13 +99,19 @@ export const toDeposit = r => ({
 /* a sale a deposit paid (a sale is in one deposit at most) */
 export const toDepositSale = r => ({ depositId: String(r.deposit_id), saleId: String(r.sale_id), userId: r.user_id });
 
-/* one ticket: a page of a PDF, with its own file (private, its owner's alone).
- * saleId: the viagogo sale that took it; filePath: '' once its PDF is deleted */
+/* one ticket: a page of a PDF, with its own file (private, its owner's alone),
+ * or a ticket of a lot whose PDF has not come yet (no file).
+ * saleId: the viagogo sale that took it; filePath: '' once its PDF is deleted.
+ * delivery: 'pdf' | 'mobile' (a mobile transfer); receivedAt: when it came (0: not yet).
+ * statusPin: a status set by hand (core/stages.js), over pinnedOver: the
+ * worked-out one when it was set (null: none, or a database without them) */
 export const toTicket = r => ({
   id: r.id, userId: r.user_id, purchaseId: r.purchase_id, page: numOr(r.page),
   sectorText: r.sector_text || '', sectorId: r.sector_id || null, row: r.row_label || '', seat: r.seat || '',
   serial: r.serial || '', price: numOr(r.price), currency: r.currency || 'ALL',
   eventAt: time(r.event_at), saleId: r.sale_id || null, filePath: r.file_path || '', fileGoneAt: time(r.file_gone_at),
+  delivery: r.delivery === 'mobile' ? 'mobile' : 'pdf', receivedAt: time(r.received_at),
+  statusPin: r.status_pin || null, pinnedOver: r.pinned_over || null,
   createdAt: time(r.created_at)
 });
 

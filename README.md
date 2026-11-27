@@ -75,10 +75,13 @@ listed or sold. You often sell first and buy after: those tickets are on **To bu
 
 A lot is one of two kinds:
 
-- a **lot of tickets**, made from the ticket PDF: every ticket is its own record (one page of the
-  PDF, with its own file), so the app knows which seat is on which listing and which one sold;
-- a **counted lot**, with only a number of tickets: one made without a PDF (**Skip, no PDF yet**,
-  Add lot from a listing or a sale, Add lot here, the extension's checkout drawer), or a **frozen** one.
+- a **lot of tickets**: every ticket is its own record, so the app knows which seat is on which
+  listing and which one sold. A lot made from the ticket PDF has one ticket per page, each with its own
+  file. A lot bought **without its PDF** has its tickets from the start too (**Skip, no PDF yet**, Add
+  lot from a listing or a sale, Add lot here, the extension's checkout drawer), each waiting for its
+  PDF or its mobile transfer;
+- a **counted lot**, with only a number of tickets: a **frozen** one, or one made without a PDF before
+  tickets came that way (**Make tickets** turns it into a lot of tickets).
 
 ### New Lot, from the ticket PDF
 
@@ -96,14 +99,17 @@ A lot is one of two kinds:
   and offers to fix the number.
 - A ticket number is saved **once per person**: the same PDF twice, or a ticket already in another
   lot of yours, is refused.
-- **Skip, no PDF yet** opens the counted-lot form. Upload the PDF into that lot later.
+- **Skip, no PDF yet** opens the lot's form. **They come** says how its tickets come: **as a PDF**
+  (the default) or **by mobile transfer**. Saving makes the lot with its tickets at once, one per ticket,
+  each **Awaiting tickets**; the row and seats come from **Seats** when it names exactly that many
+  (`row 5, 10-13`), else they stay blank to fill later. Upload the PDF into the lot when it comes.
 
 ### A lot of tickets
 
-- **Opening it** lists its tickets, each **sold**, **listed** or **not listed** (unsold, once the
-  event is over), with the listings it is on. **View** and **Share** (WhatsApp, mail…; where the
-  phone cannot share a file it is saved instead) are on the row; tap the ticket for its details
-  (row, seat, number, price, sector, all editable), **Save PDF**, **Replace PDF** and delete.
+- **Opening it** lists its tickets, each with its [status](#ticket-statuses) and the listings it is
+  on. **View** and **Share** (WhatsApp, mail…; where the phone cannot share a file it is saved
+  instead) are on the row; tap the ticket for its details: its status (which you can set by hand),
+  row, seat, number, price, sector (all editable), **Save PDF**, **Replace PDF** and delete.
 - **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left),
   **Take off** a listing, mark them **Sold in a sale** (this event's viagogo sales) or **Not sold**.
   **Add sale** records the ticked tickets as sold outside viagogo.
@@ -121,6 +127,55 @@ A lot is one of two kinds:
   shows on top of Inventory and on that listing: lower the listing there, then **Done**.
 - **Cost:** each ticket at its own price, else the lot's. Its listing and its sale cost what their
   very tickets cost.
+- **Tickets that have not come yet** can be listed, sold and put on sales like any other; they say
+  **no PDF yet** (or **Came** for a mobile transfer) on their row. In the ticket's details, **Comes**
+  switches between a PDF and a mobile transfer.
+  - **A PDF:** the ticket comes with its page. **Upload PDF** on the lot (shown while tickets wait for
+    theirs) reads the PDF and puts each page on its ticket: by its ticket number, else its row and seat,
+    else in order, each shown to confirm or change. Part of the PDF is fine: the tickets no page is on
+    keep waiting. A page with no ticket left is a ticket more for the lot. **Add PDF** in a ticket's
+    details does one ticket.
+  - **A mobile transfer:** tap **Came** on the row (or **All came** on the lot); **Not yet, after all**
+    takes it back.
+- **Edit** can change how many tickets a lot of tickets has: more adds tickets waiting for theirs;
+  fewer drops only tickets with nothing on them (no PDF, not come, on no listing, not sold), the last
+  first.
+
+### Ticket statuses
+
+Every ticket you bought has one status, worked out from what the app knows: its PDF, the listings it
+is on, the sale that took it, viagogo's status for that sale, the event's time and the deposit that
+paid it. You never have to move a ticket along by hand.
+
+| Status | When |
+|---|---|
+| **Awaiting tickets** | Bought, but the ticket itself has not come yet: no PDF, or a mobile transfer not come. |
+| **Ready to list** | It came, and it is on no listing. |
+| **Listed** | On an active (or pending) listing. |
+| **Reserved** | Held for a buyer viagogo is still checking. *(Coming: marked by hand on a listing.)* |
+| **Sold** | A viagogo sale took it. |
+| **Awaiting payout** | Sold, and the event is over; viagogo has not paid yet. |
+| **Paid out** | viagogo says the sale is **Complete**: the money went to PayPal (or the like). |
+| **Done** | Its sale is in a deposit: the money reached your bank in lek, at the bank's rate. |
+| **Sold elsewhere** | Sold outside viagogo, with no price known yet. With a price (or **Received**), it is **Done**. |
+| **Unsold** | The event is over and it never sold: its cost is lost. |
+
+**Purchased** is the first two together (Awaiting tickets + Ready to list).
+
+- **An event is over 3 hours after it starts**; one whose time is unknown (only its day) is over when
+  that day ends. That is when Sold turns into Awaiting payout and unsold tickets into Unsold.
+- **Badges** next to a status: **No PDF yet** (listed or sold, but the ticket has not come; **Not
+  received** for a mobile transfer) and **Take it off** (sold, still on another active listing).
+- **Setting a status by hand:** open the ticket in its lot and pick a status. It shows **set by hand**
+  there (lists look the same) and holds while the facts stay what they were; once they change (the sale
+  comes, the listing ends…) the ticket follows the facts again and the pin is cleared. Use it for odd
+  cases, e.g. viagogo says Complete but nothing came: set it back to Awaiting payout.
+- **A counted lot** knows how many tickets went where, not which: it shows counts. Its tickets not
+  placed are Awaiting tickets; a frozen lot's are Ready to list.
+- **Where:** each ticket in its lot; each lot on Inventory (counts); the Stock card of an event (counts:
+  tap one); Inventory's summary (tap a count, or **All tickets**); and **Tickets**, a list of every
+  ticket you bought, nearest event first, filtered by status or by Purchased (from an event: only its
+  tickets). Tap a ticket there to open it in its lot.
 
 ### Ticket PDFs
 
@@ -134,8 +189,14 @@ A lot is one of two kinds:
 ### Counted lots
 
 - **Add lot** (Add lot here on an event, on "To buy", on an uploaded listing, a listing's Lots) makes
-  a counted lot. It asks for the event when it does not come with one: a tracked one, or a viagogo
+  a lot with its tickets, waiting for their PDF (see **Skip, no PDF yet** above), put where the form
+  says they went. It asks for the event when it does not come with one: a tracked one, or a viagogo
   event you list or sold on that nobody tracks (then the section is typed).
+- **Lots still counted** (made without a PDF before tickets came that way): **Make tickets** on the lot
+  makes its tickets now, one per ticket, put where the lot said they went (sold, sold outside viagogo,
+  listed) and with its seats when its Seats note names them, each waiting for its PDF or its mobile
+  transfer. On top of Inventory, **Make their tickets** does every such lot whose event is not over, in
+  one go.
 - **Upload PDF** (on a counted lot) reads its PDF the same way, with each page ticked with where the
   lot said its tickets went, in page order (sold first, then sold outside viagogo, then listed):
   check them and save. The lot becomes a lot of tickets and its counts go. A PDF with more or fewer
@@ -167,8 +228,8 @@ A lot is one of two kinds:
   a ticket (optional), where, seats and the date. Those tickets count as sold and the money counts in
   the lot's. **Received (L)** is what it brought in lek, all its tickets: left empty, it is the price at
   the rate of the day it sold; type what you really got (say, the euros you changed).
-- **Once the event is over**, a lot's tickets not counted as sold are **unsold**: no longer in hand or
-  at risk, and their cost is **lost**. If you did sell them, open the lot and put them on their sale
+- **Once the event is over** (3 hours after it starts), a lot's tickets not counted as sold are
+  **unsold**: no longer in hand or at risk, and their cost is **lost**. If you did sell them, open the lot and put them on their sale
   or under Sold outside viagogo.
 - **On top:** a bar of sold, listed, not listed and unsold, then In hand, Spent, From their sales (with
   what is not paid yet) and Covered or **At risk** (with what each ticket left must bring; what finished
@@ -179,7 +240,7 @@ A lot is one of two kinds:
   in from the listing (event, section, tickets, buy price, on that listing); check the account and
   price, then save. Nothing is made without you. × hides it on this phone.
 - **To buy** (folded, at the bottom): the tickets you listed or sold with no lot, event by event, each
-  with **Add lot**. An event drops off the list once its day has passed.
+  with **Add lot**. An event drops off the list once it is over.
 
 ### Spent: what the bank charged
 
@@ -203,9 +264,10 @@ Everything that counts the lot's money uses its Spent: the lot's tiles, the Stoc
 totals, and the cost of every listing and sale its tickets went to.
 
 Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
-`purchases.spent_all`, `listings.market`, `sales.seats`, the `deposits` tables and the private `tickets`
-bucket) **before this version of the app is published**; until then a new lot of tickets says so, and
-a typed Spent or a deposit asks for it.
+`purchases.spent_all`, `listings.market`, `sales.seats`, the `deposits` tables, the private `tickets`
+bucket, `tickets.status_pin`, `tickets.delivery` and `received_at`) **before this version of the app is
+published**; until then a new lot of tickets says so, and a typed Spent, a deposit, a status set by
+hand or a mobile transfer asks for it.
 
 ## Money
 
@@ -220,8 +282,10 @@ a typed Spent or a deposit asks for it.
   event, oldest = 1, so the numbers stay put when new ones arrive. **Select** ticks sales (or a whole
   event or section) and a bar adds them up. A sale whose tickets came off a lot costs what the lot
   paid (see [Buy price from your lots](#buy-price-from-your-lots)). Buy prices for other sales without
-  one are typed in the extension's sales sidebar. A sale whose money reached your bank says **in bank**
-  and counts what the bank credited for it; the others count at today's rate.
+  one are typed in the extension's sales sidebar. Each sale shows where its money stands: **Sold**,
+  **Awaiting payout** (the event is over), **Paid out** (viagogo says Complete) or **Done** (in a
+  deposit: it counts what the bank credited for it; the others count at today's rate). Above the
+  sales, the four add up in lek, for the sales shown.
 - **Bank**: the viagogo payouts that reached your bank. On top, what is in the bank and what is on its
   way (paid by viagogo, no deposit yet, at today's rate). **It came** opens a deposit with those sales
   ticked: untick any it did not pay, type what came (it starts at what the sales paid out; less is a
@@ -325,11 +389,11 @@ statuses, blocks, prices, profit and settings come from the same code as the ext
 them here.** Change the extension, then run:
 
 ```
-npm run sync-core          # copies from ../seat-tracker (or SK_EXTENSION=/path)
+npm run sync-core          # copies from ../seat-tracker-extension (or SK_EXTENSION=/path)
 ```
 
 `npm test` and every deploy fail if a copy was edited by hand, or if the extension next door has
-changed since the last copy.
+changed since the last copy. Line ends don't count: a Windows checkout (CRLF) is not an edit.
 
 ## Develop
 

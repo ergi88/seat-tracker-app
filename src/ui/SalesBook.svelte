@@ -25,6 +25,8 @@
 
   const P = SK.profit;
   const S = SK.sales;
+  /* each sale's money stage (lib/model.js sets s.stage: sold, awaiting payout, paid out, done) */
+  const ST = SK.stages;
 
   /* ---------------- grouping and numbering --------------------------- */
 
@@ -143,7 +145,8 @@
       {#if m.missing === null}
         <span class="sg num">spent {bare(m.costL)} + profit {bare(m.profitL, true)} = <b class="nw">you get {lek(m.costL + m.profitL)}</b></span>
       {/if}
-      {#if !paid}<span class="pill low">not paid yet</span>{:else if m.deposited}<span class="pill ok">in bank</span>{/if}
+      {#if s.stage}<span class="pill {ST.tone(s.stage)}">{ST.label(s.stage)}</span>
+      {:else if !paid}<span class="pill low">not paid yet</span>{:else if m.deposited}<span class="pill ok">in bank</span>{/if}
       {#if toPick.has(s.id)}<span class="pill low">which tickets? pick them</span>{/if}
       {#if !selecting && openSale === s.id}
         <span class="more">

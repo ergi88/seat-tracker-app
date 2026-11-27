@@ -4,8 +4,10 @@
    * back from their sales, and what the tickets left must bring to break
    * even. Listings and sales with no lot are not stock: they are counted
    * apart, as tickets still to buy. See lib/lots.js. A lot made from its
-   * PDF knows each ticket (PDF); a frozen one is from before that. */
+   * PDF knows each ticket (PDF); a frozen one is from before that. The
+   * tickets' statuses (core/stages.js) open the Tickets list on this event. */
   import Icon from './Icon.svelte';
+  import StatusCounts from './StatusCounts.svelte';
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural } from '../lib/fmt.js';
 
@@ -31,6 +33,10 @@
         <span><i class="listed"></i>Listed <b class="num">{t.listed}</b></span>
         <span><i class="unlisted"></i>Not listed <b class="num">{t.free}</b></span>
         {#if t.unsold}<span><i class="gone"></i>Unsold <b class="num">{t.unsold}</b></span>{/if}
+      </div>
+      <div class="stline">
+        <StatusCounts counts={st.statuses} badges={st.badges} to={k => href.tickets(k, st.key)} />
+        <a class="go" href={href.tickets('', st.key)}>Tickets</a>
       </div>
 
       <div class="tiles">
@@ -100,6 +106,8 @@
   .legend span { display: inline-flex; align-items: center; gap: 6px; }
   .legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
   .legend b { color: var(--ink); font-weight: 700; }
+  .stline { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .stline .go { flex: none; font-size: 13.5px; }
 
   .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .tiles div { background: var(--soft); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
