@@ -11,7 +11,8 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale,
-    reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation } from '../lib/actions.js';
+    reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation,
+    soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day } from '../lib/fmt.js';
 
@@ -39,7 +40,9 @@
   const team = $derived((r ? r.teamPrices : l ? l.teamPrices : null) || []);
   const viagogoUrl = $derived(l ? l.url : r && r.listingUrl ? r.listingUrl : '');
   const sectorUrl = $derived(r ? r.sectorUrl : l ? l.sectorUrl : '');
-  const canTrack = $derived(!!(l && !r && l.eventKey && l.sectorId));
+  /* a StubHub listing: typed by hand, sold by hand (nothing reads StubHub) */
+  const isSh = $derived(!!l && l.market === 'stubhub');
+  const canTrack = $derived(!!(l && !r && l.eventKey && l.sectorId && !isSh));
   /* its sector's sheet, over this one: closing it brings this deal back on the same tab */
   const sectorId = $derived(r ? String(r.sec) : l && l.sectorId ? String(l.sectorId) : '');
   const hasSector = $derived(!!(ev && sectorId && ev.sectors.some(s => s.id === sectorId)));
@@ -63,7 +66,8 @@
   const live = $derived(!!l && ['active', 'pending'].includes(l.statusKind));
   /* sales of it that did not say which tickets, and sold tickets still on it */
   const picks = $derived(l && inv ? inv.toPick.filter(k => k.listing.id === l.id) : []);
-  const offHere = $derived(l && inv ? inv.takeOff.filter(e => e.listing.id === l.id) : []);
+  /* the double-sale alarm's tickets on this listing (lib/model.js vitalOf) */
+  const offHere = $derived(l && inv ? inv.takeOff.filter(e => String(e.listing.id) === String(l.id)) : []);
   const seatOf = t => [t.row ? `Row ${t.row}` : '', t.seat ? `Seat ${t.seat}` : ''].filter(Boolean).join(' · ') || t.serial || 'Ticket';
   const tState = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold')
     : e.state === 'reserved' ? (e.reservation && e.reservation.confirmedAt ? 'sold, waiting for its sale' : e.guess ? 'reserved? pick which' : 'reserved')
@@ -95,6 +99,31 @@
     picked = Object.assign({}, picked, { [k.sale.id]: n });
   }
   const savePick = k => act(() => setTicketSale([...pickOf(k)], k.sale.id), `Sale #${String(k.sale.id).slice(-5)}: tickets picked`);
+
+  /* ---------------- StubHub: its sales, typed here ---------------- */
+  const shSales = $derived(isSh && v ? v.sales.filter(s => s.market === 'stubhub' && String(s.listingId) === String(l.id)) : []);
+  const unsoldHere = $derived(linked.filter(e => !e.ticket.saleId));
+  let shSelling = $state(false);
+  let sh = $state({ order: '', picked: new Set(), amount: '', currency: 'USD', soldOn: '' });
+  function startShSale() {
+    sh = { order: '', picked: new Set(unsoldHere.length === 1 ? [unsoldHere[0].ticket.id] : []), amount: '', currency: l.currency || 'USD', soldOn: new Date().toISOString().slice(0, 10) };
+    shSelling = true;
+  }
+  function toggleSh(id) { const n = new Set(sh.picked); if (n.has(id)) n.delete(id); else n.add(id); sh = Object.assign({}, sh, { picked: n }); }
+  async function saveShSale() {
+    const out = await act(() => soldOnStubhub(l.id, { order: sh.order, ticketIds: [...sh.picked], amount: sh.amount, currency: sh.currency, soldOn: sh.soldOn }),
+      s => `Sold on StubHub: ${SK.util.plural(s.tickets, 'ticket')}. Now take ${s.tickets === 1 ? 'it' : 'them'} off viagogo if listed there.`);
+    if (out) shSelling = false;
+  }
+  const shField = (s, k, value) => act(() => editStubhubSale(s.id, { [k]: value }), k === 'paid' ? (value ? 'Paid: its money came' : 'Not paid yet') : 'Saved');
+  function dropShSale(s) {
+    if (!confirm(`Delete StubHub order ${String(s.id).slice(3)}? Its tickets are unsold again and go back on this listing's count.`)) return;
+    act(() => deleteStubhubSale(s.id), 'Sale deleted');
+  }
+  function endSh() {
+    if (!confirm('Took this listing down on StubHub? It ends here too: nothing on it can sell twice any more.')) return;
+    act(() => endStubhubListing(l.id), 'StubHub listing ended');
+  }
 
   /* ---------------- buyers viagogo is checking (reservations, by hand) ---------------- */
   const resHere = $derived(cov ? cov.reservations || [] : []);
@@ -215,7 +244,8 @@
     if (statusOut !== l.status) out.push({ label: 'Status', from: l.status || '—', to: statusOut });
     return out;
   });
-  const priceOk = $derived(!!draft && Number(draft.price) > 0);
+  /* a StubHub listing may have no price: it is typed by hand */
+  const priceOk = $derived(!!draft && (Number(draft.price) > 0 || isSh));
   async function saveListing() {
     const out = await act(() => editListing(l.id, { price: draft.price, tickets: draft.tickets, status: statusOut }));
     if (!out) { step = 'edit'; return; }
@@ -283,6 +313,11 @@
             <span class="k">Seats</span>
             <b class="big {tone}">{r.done ? 'DONE' : r.status}</b>
             <span class="s num">{bought ? 'not tracked' : `${r.free ?? '—'} free · ${r.options} opt.`}</span>
+          </div>
+        {:else if isSh}
+          <!-- a StubHub listing watches no seats: it is typed by hand -->
+          <div class="cell">
+            <span class="k">Market</span><b class="big">StubHub</b><span class="s">typed by hand</span>
           </div>
         {:else}
           <button class="cell add" onclick={() => (tab = 'seats')}>
@@ -424,12 +459,13 @@
               {/each}
             </div>
             {#if !priceOk}<p class="small bad-text">Type a price above 0.</p>{/if}
+            {#if isSh && step !== 'confirm'}<p class="tiny muted">A StubHub listing: lower its tickets or set it Off when you change it on StubHub. Off, nothing on it can sell twice any more.</p>{/if}
           </div>
           {#if step === 'confirm'}
             <div class="confirm" role="alert">
               <b>Save these changes?</b>
               {#each diffs as d (d.label)}<div class="kv"><span>{d.label}</span><b class="num"><s>{d.from}</s> → {d.to}</b></div>{/each}
-              <p class="tiny muted">Only the app's copy changes. Change it on viagogo too: the next read of your listings page on a PC writes viagogo's numbers over these.</p>
+              <p class="tiny muted">{isSh ? 'Change it on StubHub too: nothing reads StubHub, so this is all Seat Tracker knows of it.' : 'Only the app\'s copy changes. Change it on viagogo too: the next read of your listings page on a PC writes viagogo\'s numbers over these.'}</p>
             </div>
           {/if}
           <h3 class="section-title">Lots{cov ? ` · ${covLots.reduce((n, x) => n + x.sold + x.listed, 0)} of ${covLots.reduce((n, x) => n + x.sold + x.listed, 0) + noLot} tickets covered` : ''}</h3>
@@ -450,11 +486,59 @@
           </div>
           <p class="tiny muted pad">A lot's price is this listing's buy price for its tickets.</p>
 
-          <!-- buyers viagogo is checking: marked by hand, confirmed or cancelled here -->
-          {#if resHere.length || live}
+          <!-- StubHub: its sales are typed here, and it ends by hand -->
+          {#if isSh}
+            <h3 class="section-title">Sold on StubHub{shSales.length ? ` · ${shSales.reduce((n, s) => n + (Number(s.tickets) || 0), 0)}` : ''}</h3>
+            {#each shSales as s (s.id)}
+              {@const paid = SK.sales.isPaid(s)}
+              <div class="pick shsale" class:rsv-ok={paid}>
+                <b>Order {String(s.id).slice(3)} · {plural(s.tickets || 0, 'ticket')}{s.seats ? ` · seats ${s.seats}` : ''}</b>
+                <div class="shrow">
+                  <label class="field"><span>You get</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" value={s.amount ?? ''} placeholder="—"
+                    onchange={e => shField(s, 'amount', e.currentTarget.value)} disabled={busy} /></label>
+                  <label class="field"><span>Currency</span><select class="input" value={s.currency} onchange={e => shField(s, 'currency', e.currentTarget.value)} disabled={busy}>
+                    {#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
+                  <label class="field"><span>Sold on</span><input class="input" type="date" value={s.soldOn} onchange={e => shField(s, 'soldOn', e.currentTarget.value)} disabled={busy} /></label>
+                </div>
+                <div class="row2">
+                  <label class="check"><input type="checkbox" class="switch" role="switch" checked={paid} onchange={e => shField(s, 'paid', e.currentTarget.checked)} disabled={busy} /> Paid: StubHub's money came</label>
+                  <button class="iconx" onclick={() => dropShSale(s)} disabled={busy} aria-label="Delete order {String(s.id).slice(3)}"><Icon name="trash" size={16} /></button>
+                </div>
+              </div>
+            {/each}
+            {#if live}
+              {#if shSelling}
+                <div class="choose">
+                  <b>Sold on StubHub</b>
+                  <label class="field"><span>StubHub's order number</span><input class="input" bind:value={sh.order} inputmode="numeric" autocomplete="off" /></label>
+                  <span class="tiny muted">Which tickets sold?</span>
+                  {#each unsoldHere as e (e.ticket.id)}
+                    <label class="check"><input type="checkbox" checked={sh.picked.has(e.ticket.id)} onchange={() => toggleSh(e.ticket.id)} /> {seatOf(e.ticket)}{e.ticket.serial ? ` · ${e.ticket.serial}` : ''}</label>
+                  {:else}<span class="tiny muted">No unsold ticket of yours is on it: put them on it first (Tickets on it, below).</span>{/each}
+                  <div class="shrow">
+                    <label class="field"><span>You get (optional)</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={sh.amount} /></label>
+                    <label class="field"><span>Currency</span><select class="input" bind:value={sh.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
+                    <label class="field"><span>Sold on</span><input class="input" type="date" bind:value={sh.soldOn} /></label>
+                  </div>
+                  <div class="row2">
+                    <button class="btn" onclick={() => (shSelling = false)} disabled={busy}>Cancel</button>
+                    <button class="btn primary grow1" onclick={saveShSale} disabled={busy || !sh.order.trim() || !sh.picked.size}>Sold {sh.picked.size || ''}</button>
+                  </div>
+                </div>
+              {:else}
+                <div class="box">
+                  <button class="line add-buy" onclick={startShSale} disabled={!unsoldHere.length}><Icon name="plus" size={18} /> Sold on StubHub…</button>
+                  <button class="line add-buy" onclick={endSh} disabled={busy}><Icon name="close" size={18} /> Taken down on StubHub: end it</button>
+                </div>
+              {/if}
+            {/if}
+          {/if}
+
+          <!-- buyers viagogo is checking: marked by hand, confirmed or cancelled here (viagogo's alone) -->
+          {#if !isSh && (resHere.length || live)}
             <h3 class="section-title">Reserved{resHere.length ? ` · ${resHere.reduce((n, x) => n + x.r.tickets, 0)}` : ''}</h3>
           {/if}
-          {#each resHere as x (x.r.id)}
+          {#each isSh ? [] : resHere as x (x.r.id)}
             {@const sel = resPickOf(x)}
             <div class="pick rsv" class:rsv-ok={!!x.r.confirmedAt}>
               <b>{x.r.confirmedAt ? 'Sold' : 'Reserved'} · {plural(x.r.tickets, 'ticket')}{x.r.seats ? ` · seats ${x.r.seats}` : ''}</b>
@@ -482,7 +566,7 @@
               </div>
             </div>
           {/each}
-          {#if live}
+          {#if live && !isSh}
             {#if reserving}
               <div class="choose">
                 <b>A buyer reserved tickets</b>
@@ -499,10 +583,11 @@
             {/if}
           {/if}
 
+          <!-- the double-sale alarm: sold (or maybe sold) elsewhere, still on this listing -->
           {#each offHere as e (e.key)}
             <div class="alarm">
-              <span class="grow lotline"><b>Take {seatOf(e.ticket)} off this listing</b>
-                <small>{e.elsewhere ? 'it sold outside viagogo' : 'it sold'}{e.sale ? ` (sale #${String(e.sale.id).slice(-5)})` : ''}: lower the listing on {l.market === 'stubhub' ? 'StubHub' : 'viagogo'}, then Done</small></span>
+              <span class="grow lotline"><b>🚨 Take {seatOf(e.ticket)} off this listing</b>
+                <small>{SK.ticketAlerts.soldText(e)}: lower the listing on {isSh ? 'StubHub' : 'viagogo'}, then Done</small></span>
               <button class="btn small primary" onclick={() => unlink(e)} disabled={busy}>Done</button>
             </div>
           {/each}
@@ -552,10 +637,10 @@
           {/if}
 
           <div class="box">
-            <div class="kv row"><span>You'll get</span><b class="num">{money(l.payout, l.currency)}{l.tickets ? ` · ${money(l.payout / l.tickets, l.currency)} a ticket` : ''}</b></div>
-            <div class="kv row"><span>Listing</span><b class="num">{l.id}</b></div>
+            {#if !isSh || l.payout !== null}<div class="kv row"><span>You'll get</span><b class="num">{money(l.payout, l.currency)}{l.tickets ? ` · ${money(l.payout / l.tickets, l.currency)} a ticket` : ''}</b></div>{/if}
+            <div class="kv row"><span>Listing</span><b class="num">{isSh ? `StubHub ${String(l.id).slice(3)}` : l.id}</b></div>
           </div>
-          <p class="tiny muted pad">Read on viagogo {ago(l.seenAt)}.</p>
+          <p class="tiny muted pad">{isSh ? `Added by hand ${ago(l.seenAt)}: nothing reads StubHub, so change it here when you change it there.` : `Read on viagogo ${ago(l.seenAt)}.`}</p>
         {/if}
       {:else if r && r.listing}
         <div class="empty-card">
@@ -828,5 +913,12 @@
   .pick.rsv .row2 .btn { flex: 1; }
   .check.dim { opacity: .5; }
   .row2 { display: flex; gap: 8px; }
+  .pick.shsale { background: var(--soft); }
+  .pick.shsale.rsv-ok { background: var(--okbg); }
+  .shsale .row2 { align-items: center; justify-content: space-between; }
+  .shrow { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .shrow .field { margin: 0; min-width: 0; }
+  .shrow .field:last-child { grid-column: 1 / -1; }
+  .shrow .input { width: 100%; min-width: 0; box-sizing: border-box; }
   .grow1 { flex: 1; }
 </style>

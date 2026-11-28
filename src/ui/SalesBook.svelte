@@ -139,7 +139,7 @@
         <span class="sp num">{money(s.amount, s.currency)}</span>
       </span>
       <span class="l2">
-        <span class="sn num">#{s.id} · {s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each${s.buy.currency !== 'ALL' && Number(s.buy.lek) > 0 ? ` (${lek(s.buy.lek)})` : ''}` : 'no buy price'}</span>
+        <span class="sn num">{s.market === 'stubhub' ? `StubHub order ${String(s.id).slice(3)}` : '#' + s.id} · {s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each${s.buy.currency !== 'ALL' && Number(s.buy.lek) > 0 ? ` (${lek(s.buy.lek)})` : ''}` : 'no buy price'}</span>
         <b class="num {m.missing === null ? tone(m.profitL) : 'muted'}">{m.missing === null ? lek(m.profitL, true) : '—'}{#if m.missing === null && m.winRate}{' '}<small>{win(m.winRate)}</small>{/if}</b>
       </span>
       {#if m.missing === null}
@@ -151,7 +151,7 @@
       {#if !selecting && openSale === s.id}
         <span class="more">
           {#if s.soldAt}<span>Sold {fmtDate(s.soldAt, true)}</span>{/if}
-          <span>Sale {s.id}{s.listingId ? ` · listing ${s.listingId}` : ''}{s.requestNum ? ` · request #${s.requestNum}` : ''}</span>
+          <span>{s.market === 'stubhub' ? `StubHub order ${String(s.id).slice(3)}, typed by hand (Paid on its listing)` : `Sale ${s.id}`}{s.listingId ? ` · listing ${s.listingId}` : ''}{s.requestNum ? ` · request #${s.requestNum}` : ''}</span>
           {#if s.seats}<span>Seats {s.seats}{s.row ? `, row ${s.row}` : ''}</span>{/if}
           <span>{s.status || 'status unknown'}{s.when ? ` · event ${fmtDate(s.when, true)}` : ''}</span>
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>

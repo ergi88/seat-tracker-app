@@ -255,10 +255,9 @@ test('a sale that did not say which tickets takes the listing\'s first unsold on
   assert.equal(inv.toPick.length, 1);
   assert.deepEqual([inv.toPick[0].sale.id, inv.toPick[0].need, inv.toPick[0].candidates.length], ['S2', 2, 4]);
   assert.deepEqual(x.sales.map(e => [e.via, e.qty]), [['guess', 2]]);
-  assert.equal(inv.takeOff.length, 0, 'a guess asks nobody to take anything off');
 });
 
-test('sold outside viagogo, by ticket; a sold ticket still on another market\'s active listing is to be taken off', () => {
+test('sold outside viagogo, by ticket, and by a viagogo sale, while still on a StubHub listing', () => {
   const p = lot(3, 2575, { other: [{ id: 'o1', qty: 1, price: 4000, currency: 'ALL', tickets: [] }] });
   const t = tix(p.id, 3, i => (i === 1 ? { saleId: 'S3' } : {}));
   p.assigned.other[0].tickets = [t[2].id];
@@ -268,8 +267,35 @@ test('sold outside viagogo, by ticket; a sold ticket still on another market\'s 
   const x = inv.groups[0].lots[0];
   assert.deepEqual(states(x), ['free', 'sold', 'sold']);
   assert.deepEqual([x.sold, x.elsewhere, x.payoutL], [2, 1, 9000 + 4000]);
-  assert.deepEqual(inv.takeOff.map(e => [e.ticket.id, e.listing.id]).sort(), [[t[1].id, 'sh:9'], [t[2].id, 'sh:9']],
-    'both are still on StubHub; the viagogo sale\'s own listing is not asked');
+  assert.deepEqual(inv.takeOff, [], 'the double-sale alarm is not worked out here: lib/model.js vitalOf gives it');
+});
+
+test('the view: the double-sale alarm, by the PCs\' own rule, on the banner, the badges and the listing', () => {
+  const m = demoMirror(NOW);
+  const lotId = 'p-vital';
+  const base = Object.values(m.purchases).find(p => p.userId === ME);
+  m.purchases[lotId] = Object.assign({}, base, { id: lotId, qty: 3, price: 2575, currency: 'ALL', requestId: null,
+    assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] }, frozen: false });
+  m.tickets = {};
+  for (const t of tix(lotId, 3, { userId: ME })) m.tickets[t.id] = t;
+  const vg = Object.values(m.listings).find(x => x.userId === ME && /^active/i.test(x.status) && x.eventKey === base.eventKey);
+  m.listings['sh:77'] = Object.assign({}, vg, { id: 'sh:77', market: 'stubhub', status: 'Active', tickets: 3, payout: null });
+  m.sales['7700'] = { id: '7700', userId: ME, listingId: vg.id, eventKey: base.eventKey, tickets: 1, status: 'Get Paid', soldOn: '2026-11-13', currency: 'USD', amount: 100, market: 'viagogo' };
+  m.tickets[lotId + '-t1'].saleId = '7700';
+  m.ticketLinks = [1, 2, 3].flatMap(i => [{ listingId: vg.id, ticketId: `${lotId}-t${i}`, userId: ME }, { listingId: 'sh:77', ticketId: `${lotId}-t${i}`, userId: ME }]);
+  const v = buildView(m, ME, { now: NOW });
+  assert.deepEqual(v.vital.groups.map(g => [g.key, g.market, g.items.map(a => a.ticket.id)]), [['sh:77', 'stubhub', [lotId + '-t1']]],
+    'sold on viagogo, still on StubHub: one group, for the listing to fix');
+  assert.equal(v.vital.tickets, 1);
+  assert.match(v.vital.groups[0].message.title, /^DOUBLE SALE RISK · take it off StubHub$/);
+  const lt = v.inventory.ticketById[lotId + '-t1'];
+  assert.deepEqual(lt.status.badges.includes('take_off'), true, 'its status shows Take it off');
+  assert.deepEqual(v.inventory.takeOff.map(a => a.key), [`takeoff:${lotId}-t1:sh:77`], 'and its listing sheet asks for it');
+  assert.equal(v.listings.find(l => l.id === 'sh:77').url, '', 'a StubHub listing has no viagogo link');
+  /* sold on viagogo, naming none of three: each may be it */
+  m.tickets[lotId + '-t1'].saleId = null;
+  const maybe = buildView(m, ME, { now: NOW }).vital;
+  assert.deepEqual(maybe.items.map(a => [a.ticket.id, a.maybe]), [1, 2, 3].map(i => [`${lotId}-t${i}`, true]));
 });
 
 test('a frozen lot is a counted lot: the tickets of others never touch it', () => {
@@ -405,7 +431,9 @@ test('badges: no PDF yet on a listed ticket; take it off on one sold and still l
   const p = lot(2, 2575, {});
   const t = tix(p.id, 2, i => (i ? { saleId: 'S1' } : { filePath: '' }));
   const sh = listing('sh:1', 1, { market: 'stubhub' });
-  const inv = run({ purchases: [p], tickets: t, links: [...on('L1', t[0].id), ...on('sh:1', t[1].id)], listings: [listing('L1', 1), sh], sales: [sale('S1', 1, 9000, { listingId: 'L1' })] });
+  /* the double-sale alarm (lib/model.js vitalOf) has t[1] still on StubHub */
+  const inv = run({ purchases: [p], tickets: t, links: [...on('L1', t[0].id), ...on('sh:1', t[1].id)], listings: [listing('L1', 1), sh], sales: [sale('S1', 1, 9000, { listingId: 'L1' })],
+    takeOff: [{ key: `takeoff:${t[1].id}:sh:1`, ticket: t[1], listing: sh }] });
   const x = inv.groups[0].lots[0];
   assert.deepEqual(x.tickets.map(e => e.status.badges), [['no_pdf'], ['take_off']]);
   assert.deepEqual(x.badges, { no_pdf: 1, take_off: 1 });

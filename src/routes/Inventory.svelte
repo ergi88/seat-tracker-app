@@ -11,8 +11,10 @@
    * (lost); open the lot to say where they went.
    *
    * New Lot starts from the ticket PDF (one ticket a page). Above the lots:
-   * tickets sold but still on another active listing (take them off there),
-   * and sales that did not say which tickets they took (pick them).
+   * the double-sale alarm (tickets sold, or maybe sold, still on another
+   * active listing: take them off there; lib/model.js vitalOf, the very list
+   * the PCs push every minute), and sales that did not say which tickets
+   * they took (pick them).
    * Each lot shows how many of its tickets stand at each status
    * (core/stages.js); the summary's counts open the Tickets list. Lots still
    * counted (no PDF, from before tickets came that way) can make their
@@ -21,12 +23,13 @@
   import Icon from '../ui/Icon.svelte';
   import DateTile from '../ui/DateTile.svelte';
   import StatusCounts from '../ui/StatusCounts.svelte';
+  import VitalList from '../ui/VitalList.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural, fromToday, win } from '../lib/fmt.js';
   import { sumOf, stillCounted } from '../lib/lots.js';
-  import { unlinkTicket, makeAllTickets } from '../lib/actions.js';
+  import { makeAllTickets } from '../lib/actions.js';
 
   const KEY = 'st:inventory';
   const DISMISS = 'st:uploaded-ok';
@@ -75,7 +78,8 @@
 
   /* New Lot: from the ticket PDF (or skip it, for a lot that counts its tickets) */
   const addLot = () => router.openSheet({ kind: 'newlot' });
-  const takeOff = $derived(inv ? inv.takeOff : []);
+  /* the double-sale alarm: one block per listing to fix */
+  const vital = $derived(v && v.vital ? v.vital : { groups: [], tickets: 0 });
   /* lots still counted (no PDF, from before): their tickets in one go */
   const counted = $derived(inv ? stillCounted(inv) : []);
   let makeAs = $state('pdf');
@@ -91,12 +95,6 @@
   const toPick = $derived(inv ? inv.toPick : []);
   /* a confirmed reservation that more than one sale could be: which, you say on its listing */
   const toJoin = $derived(inv ? inv.toJoin || [] : []);
-  const seatOf = t => [t.row ? `row ${t.row}` : '', t.seat ? `seat ${t.seat}` : ''].filter(Boolean).join(' ') || t.serial || 'a ticket';
-  const market = l => (l.market === 'stubhub' ? 'StubHub' : 'viagogo');
-  async function tookOff(e) {
-    try { await unlinkTicket(e.listing.id, e.ticket.id); store.toast(`Off #${String(e.listing.id).slice(-5)}`); }
-    catch (err) { store.toast(err.message, { tone: 'bad' }); }
-  }
   const addFor = g => router.openSheet({ kind: 'purchase', eventKey: g.eventKey, vgEventId: g.eventKey ? null : g.vgEventId });
   const lotFrom = e => router.openSheet(e.kind === 'listing' ? { kind: 'purchase', listingId: e.listing.id } : { kind: 'purchase', saleId: e.sale.id });
   function dismiss(e) {
@@ -112,19 +110,12 @@
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else}
-    {#if takeOff.length}
-      <!-- sold, and still on another active listing: it could sell twice -->
+    {#if vital.groups.length}
+      <!-- the double-sale alarm (lib/model.js vitalOf, the PCs' own rule): sold, still on another active listing -->
       <div class="card up alarm">
-        <h2 class="head"><Icon name="ticket" size={18} /> Take {takeOff.length === 1 ? 'this ticket' : 'these tickets'} off</h2>
-        {#each takeOff as e (e.key)}
-          <div class="uprow">
-            <span class="grow"><b>{seatOf(e.ticket)} off #{String(e.listing.id).slice(-5)} · {market(e.listing)}</b>
-              <small>{e.elsewhere ? `sold elsewhere${e.elsewhere.where ? ' · ' + e.elsewhere.where : ''}` : e.sale ? `sold on viagogo, sale #${String(e.sale.id).slice(-5)}` : 'sold'} · {e.lot.code || 'lot'}</small></span>
-            <button class="btn small" onclick={() => router.openSheet({ kind: 'listing', id: e.listing.id, tab: 'listing' })}>Listing</button>
-            <button class="btn small primary" onclick={() => tookOff(e)}>Done</button>
-          </div>
-        {/each}
-        <p class="tiny muted">Lower the listing on {takeOff.some(e => e.listing.market === 'stubhub') ? 'that market' : 'viagogo'} first, then Done takes the ticket off it here.</p>
+        <h2 class="head">🚨 Double sale risk · {plural(vital.tickets, 'ticket')}</h2>
+        <VitalList groups={vital.groups} />
+        <p class="tiny muted">Take each listing down on its market first (a StubHub one by its number), then Done takes the tickets off it here. Until then the PCs push this every minute.</p>
       </div>
     {/if}
 

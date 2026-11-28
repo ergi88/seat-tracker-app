@@ -25,8 +25,11 @@
  *           counted lots oldest first. Not listed any more (viagogo took them
  *           off), not sold yet; confirmed, they count as sold. A confirmed one
  *           whose sale is read already IS that sale (it holds the tickets):
- *           until it is joined to it, the reservation holds none itself. A ticket that sold while it is still on another active
- * listing (another market) is to be taken off there (takeOff).
+ *           until it is joined to it, the reservation holds none itself.
+ * A ticket sold (or maybe sold) while it is still on another active listing
+ * is to be taken off there: the double-sale alarm. It is not worked out
+ * here but given (takeOff): lib/model.js vitalOf, by the very rule a PC
+ * sends it (core/ticketalerts.js), so phone and PC list the same tickets.
  *
  * A counted lot (no PDF yet, or frozen: one from before tickets) has only
  * a number of tickets, put on viagogo listings by hand: purchase.assigned
@@ -118,9 +121,10 @@ export function groupKeyer(events) {
  *           lots, listings, sales, toBuy, total }
  * tickets: your ticket rows; links: [{ listingId, ticketId }]
  * lekOf(amount, currency, at) -> lek or null when there's no rate
- * isDeposited(sale): its payout reached the bank (lib/model.js gives sales their deposit) */
+ * isDeposited(sale): its payout reached the bank (lib/model.js gives sales their deposit)
+ * takeOff: the double-sale alarm's items (lib/model.js vitalOf), handed back as is */
 export function lotsOf({ events, purchases, listings, sales, tickets = [], links = [], reservations = [], lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')),
-  isDeposited = s => !!(s && s.money && s.money.depositId), now = Date.now() }) {
+  isDeposited = s => !!(s && s.money && s.money.depositId), now = Date.now(), takeOff = [] }) {
   const keyOf = groupKeyer(events);
   const evByKey = Object.fromEntries((events || []).map(e => [e.key, e]));
   const groups = new Map();
@@ -492,23 +496,10 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     }
   }
 
-  /* a ticket sold (or sold elsewhere) that is still on an active listing:
-   * take it off there, or it can sell twice */
-  const takeOff = [];
-  for (const lot of lots) {
-    if (groups.get(lot.key).past) continue;
-    for (const e of lot.tickets) {
-      if (e.state !== 'sold' || e.guess) continue;
-      for (const l of e.links) {
-        if (!ACTIVE.has(l.statusKind) || (e.sale && e.sale.listingId === l.id)) continue;
-        takeOff.push({ key: e.ticket.id + ':' + l.id, ticket: e.ticket, entry: e, lot, listing: l, sale: e.sale, elsewhere: e.other });
-      }
-    }
-  }
-
-  /* each ticket's status, and how many of each lot's are at each stage */
+  /* each ticket's status, and how many of each lot's are at each stage;
+   * take_off: the double-sale alarm has it (takeOff, given) */
   const S = SK.stages;
-  const offIds = new Set(takeOff.map(x => x.ticket.id));
+  const offIds = new Set((takeOff || []).map(x => String(x.ticket.id)));
   for (const lot of lots) {
     const g = groups.get(lot.key);
     if (lot.kind === 'tickets') {

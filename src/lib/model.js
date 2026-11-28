@@ -275,6 +275,22 @@ export function pipelineOf(sales) {
   return out;
 }
 
+/* THE DOUBLE-SALE ALARM, the highest there is: a ticket sold (or maybe
+ * sold) still on another active listing. The very rule a PC sends it by
+ * every minute (the extension's core/ticketalerts.js takeOff, copied here),
+ * worked out from the same rows, so phone and PC list the same tickets.
+ * -> { items: [one per ticket and listing], groups: [one per listing to fix,
+ *      with its message], tickets: how many tickets are at risk } */
+export function vitalOf(m, me, now = Date.now()) {
+  const T = SK.ticketAlerts;
+  const items = T.takeOff({
+    purchases: m.purchases || {}, tickets: m.tickets || {}, links: m.ticketLinks || [], listings: m.listings || {},
+    sales: m.sales || {}, reservations: m.reservations || {}, events: m.events || {}, me, now
+  });
+  const groups = T.toFix(items).map(g => Object.assign(g, { message: T.message('takeOff', g.items) }));
+  return { items, groups, tickets: new Set(items.map(a => a.ticket.id)).size };
+}
+
 /* -> everything the screens need, for the signed-in person `me` */
 export function buildView(m, me, opts = {}) {
   const now = opts.now || Date.now();
@@ -455,7 +471,8 @@ export function buildView(m, me, opts = {}) {
       state: listingState(l, r, ev),
       statusKind: SK.viagogo.listingStatus(l.status),
       market: l.market || 'viagogo',
-      url: SK.util.viagogoUrl(l.id),
+      /* a StubHub listing is typed by hand: no link (its seller pages are not known here) */
+      url: l.market === 'stubhub' ? '' : SK.util.viagogoUrl(l.id),
       buy, money: moneyOf(m, l, buy, now)
     };
   });
@@ -512,7 +529,9 @@ export function buildView(m, me, opts = {}) {
   const rateNow = c => SK.profit.rateOf(live.rates, c);
   /* your reservations: buyers viagogo is checking, marked by hand on your listings */
   const reservations = Object.values(m.reservations || {}).filter(r => r.userId === me);
-  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, reservations, lekOf, rateNow, isPaid: SK.sales.isPaid, now });
+  /* the double-sale alarm, by the very rule a PC sends it */
+  const vital = vitalOf(m, me, now);
+  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, reservations, lekOf, rateNow, isPaid: SK.sales.isPaid, now, takeOff: vital.items });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
   /* Tickets that came from a lot cost what the lot paid: that price wins
@@ -606,7 +625,7 @@ export function buildView(m, me, opts = {}) {
 
   return {
     me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank, pipeline,
-    open, attention,
+    open, attention, vital,
     pcsOnline: devices.filter(d => d.online),
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,
     displayName: ownerName(me),

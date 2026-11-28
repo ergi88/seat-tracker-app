@@ -14,6 +14,8 @@
   const active = $derived(['event', 'add', 'map'].includes(router.route.name) ? 'events'
     : router.route.name === 'settings' ? router.lastTab : router.route.name);
   const attention = $derived(store.view ? store.view.attention.length : 0);
+  /* tickets the double-sale alarm has: sold, still on another active listing */
+  const atRisk = $derived(store.view && store.view.vital ? store.view.vital.tickets : 0);
   const unread = $derived.by(() => {
     const v = store.view;
     if (!v || !v.alerts.length) return 0;
@@ -37,6 +39,7 @@
       <span class="ic">
         <Icon name={t.icon} size={24} />
         {#if t.name === 'now' && attention}<span class="badge">{attention}</span>{/if}
+        {#if t.name === 'inventory' && atRisk}<span class="badge vital" aria-label="{atRisk} at risk of selling twice">{atRisk > 9 ? '9+' : atRisk}</span>{/if}
         {#if t.name === 'inbox' && unread}<span class="badge">{unread > 9 ? '9+' : unread}</span>{/if}
       </span>
       <span class="lbl">{t.label}</span>
@@ -66,4 +69,7 @@
     border-radius: 9px; background: var(--s-bad); color: #fff; font-size: 11px; font-weight: 700;
     display: grid; place-items: center; border: 2px solid var(--panel);
   }
+  .badge.vital { animation: blink 1.2s ease-in-out infinite; }
+  @keyframes blink { 50% { transform: scale(1.18); } }
+  @media (prefers-reduced-motion: reduce) { .badge.vital { animation: none; } }
 </style>

@@ -4,6 +4,7 @@
   import { router } from './lib/router.svelte.js';
   import TabBar from './ui/TabBar.svelte';
   import Toasts from './ui/Toasts.svelte';
+  import VitalBanner from './ui/VitalBanner.svelte';
   import InstallPrompt from './ui/InstallPrompt.svelte';
   import SignIn from './routes/SignIn.svelte';
   import Now from './routes/Now.svelte';
@@ -32,6 +33,10 @@
 
   const route = $derived(router.route);
   const sheet = $derived(router.sheet);
+  /* the double-sale alarm's strip on top: screens and sheets start under it
+   * (they keep the top's safe area in --safe-t, which then is the strip's height) */
+  let vitalH = $state(0);
+  const top = $derived(vitalH ? vitalH + 'px' : null);
 
   /* theme: this phone's choice, else the phone's own */
   $effect(() => {
@@ -55,7 +60,8 @@
 {:else if !store.user}
   <SignIn />
 {:else}
-  <div class="screen">
+  <VitalBanner bind:height={vitalH} />
+  <div class="screen" style:--safe-t={top}>
     {#key route.name + route.arg}
       {#if route.name === 'now'}<Now />
       {:else if route.name === 'events'}<Events />
@@ -75,6 +81,7 @@
   {#if route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts'}<TabBar />{/if}
 
   {#if sheet}
+    <div class="sheets" style:--safe-t={top}>
     {#key sheet}
       {#if sheet.kind === 'request'}<DealSheet requestId={sheet?.id} tab={sheet?.tab} />
       {:else if sheet.kind === 'sector'}<SectorSheet eventKey={sheet?.eventKey} sectorId={sheet?.sectorId} table={sheet?.table} />
@@ -90,6 +97,7 @@
       {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
       {/if}
     {/key}
+    </div>
   {/if}
 {/if}
 {#if store.ready && !sheet}<InstallPrompt tabbar={!!store.user && route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts'} />{/if}
@@ -98,4 +106,5 @@
 <style>
   .boot { height: 100%; background: var(--bg); }
   .screen { position: fixed; inset: 0; }
+  .sheets { display: contents; }
 </style>

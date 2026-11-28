@@ -13,7 +13,7 @@
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
@@ -243,7 +243,8 @@ export async function setListingBuy(id, price, currency) {
     buy_currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'ALL'
   };
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).select().maybeSingle());
-  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); m.teamPrices[row.listing_id] = toTeamPrice(row); });
+  /* the team's prices are viagogo's (schema.sql team_prices) */
+  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); if (l.market !== 'stubhub') m.teamPrices[row.listing_id] = toTeamPrice(row); });
 }
 
 /* Your saved copy of one listing, gone: hidden at once, deleted once the
@@ -286,11 +287,13 @@ export async function editListing(id, fields) {
   const l = store.mirror.listings[String(id)];
   if (!l) throw new Error('That listing is not saved yet: read your viagogo listings page on a PC first.');
   if (l.userId !== me()) throw new Error('That listing belongs to someone else.');
+  /* a StubHub listing is typed by hand and may have no price */
+  const stubhub = l.market === 'stubhub';
   const price = Number(fields.price);
-  if (!(price > 0)) throw new Error('Type a price above 0.');
+  if (!(price > 0) && !stubhub) throw new Error('Type a price above 0.');
   const tickets = U.clampInt(fields.tickets, l.tickets ?? 1, 0, 9999);
   const status = String(fields.status || l.status || '').trim();
-  const next = { price: Math.round(price * 100) / 100, tickets, status };
+  const next = { price: price > 0 ? Math.round(price * 100) / 100 : null, tickets, status };
   if (next.price === l.price && next.tickets === l.tickets && next.status === l.status) return { before: l, after: l };
 
   /* the fee as a share of the price stays what it was */
@@ -301,8 +304,167 @@ export async function editListing(id, fields) {
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).eq('user_id', l.userId).select().maybeSingle());
   if (!row) throw new Error('That listing is no longer saved.');
   const after = toListing(row);
-  store.mutate(m => { m.listings[row.listing_id] = after; m.teamPrices[row.listing_id] = toTeamPrice(row); });
+  /* the team's prices are viagogo's (schema.sql team_prices) */
+  store.mutate(m => { m.listings[row.listing_id] = after; if (!stubhub) m.teamPrices[row.listing_id] = toTeamPrice(row); });
   return { before: l, after };
+}
+
+/* ---------------- StubHub, by hand ----------------------------------
+ * Nothing reads StubHub: a StubHub listing and its sales are typed here.
+ * A listing is "sh:<StubHub's listing number>", a sale "sh:<order number>"
+ * (schema.sql holds both to it). A ticket on a StubHub listing can be on a
+ * viagogo one at the same time: that is the point, and why the double-sale
+ * alarm (core/ticketalerts.js takeOff) watches it until one of them sells. */
+
+const SH = 'sh:';
+const shNumber = v => String(v ?? '').trim().replace(/^sh:/i, '').replace(/\s+/g, '');
+const shOk = n => /^[A-Za-z0-9-]{3,40}$/.test(n);
+const DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
+function shErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/market/i.test(msg) && /does not exist|schema cache|could not find|column/i.test(msg)) return new Error('Run schema.sql again in Supabase: this database does not know StubHub yet.');
+  if (/_market_id|_market_check/.test(msg)) return new Error('That number does not fit a StubHub listing or sale.');
+  if (/duplicate key|already exists/i.test(msg)) return new Error('That number is saved already.');
+  return ticketErr(e);
+}
+function ownListing(id) {
+  const l = store.mirror.listings[String(id)];
+  if (!l) throw new Error('That listing is no longer saved.');
+  if (l.userId !== me()) throw new Error('That listing belongs to someone else.');
+  return l;
+}
+function ownStubhubSale(id) {
+  const s = (store.mirror.sales || {})[String(id)];
+  if (!s) throw new Error('That sale is no longer saved.');
+  if (s.userId !== me()) throw new Error('That sale belongs to someone else.');
+  if (s.market !== 'stubhub') throw new Error('Only a StubHub sale is typed by hand: viagogo\'s are read on a PC.');
+  return s;
+}
+/* a StubHub listing's count or status, changed here (its history notes it) */
+async function patchStubhubListing(l, next) {
+  const body = {};
+  if ('tickets' in next) body.tickets = Math.max(0, Math.round(Number(next.tickets) || 0));
+  if ('status' in next) body.status = String(next.status || '').trim() || l.status;
+  body.history = (Array.isArray(l.history) ? l.history : []).concat([{
+    at: Date.now(), price: l.price, tickets: body.tickets ?? l.tickets, status: body.status ?? l.status, by: 'app'
+  }]).slice(-30);
+  const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).eq('user_id', l.userId).select().maybeSingle()).catch(e => { throw shErr(e); });
+  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); });
+  return row ? toListing(row) : null;
+}
+
+/* A StubHub listing of these tickets (a lot's, ticked): StubHub's listing
+ * number, and its price a ticket when you know it. It lists as many as it
+ * takes; the event, section and row come from the lot. -> the listing */
+export async function addStubhubListing({ number, ticketIds, price, currency, eventKey = null, vgEventId = '', title = '', when = '', section = '', row = '', sectorId = null } = {}) {
+  const userId = me();
+  const n = shNumber(number);
+  if (!shOk(n)) throw new Error('Type StubHub\'s listing number.');
+  const id = SH + n;
+  if (store.mirror.listings[id]) throw new Error(`StubHub listing ${n} is saved already: put the tickets on it instead.`);
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (!ids.length) throw new Error('Tick the tickets that are on it.');
+  for (const tid of ids) { const t = ownTicket(tid); if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`); }
+  const p = Number(price);
+  const at = p > 0 ? round2(p) : null;
+  const saved = await must(supa.from('listings').insert([{
+    listing_id: id, user_id: userId, market: 'stubhub', status: 'Active', tickets: ids.length,
+    event_key: eventKey || null, sector_id: eventKey && sectorId ? String(sectorId) : null, vg_event_id: String(vgEventId || ''),
+    title: String(title || '').slice(0, 200), event_when: String(when || '').slice(0, 80),
+    section: String(section || '').trim().slice(0, 60), row_label: String(row || '').trim().slice(0, 20),
+    price: at, currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'USD',
+    seen_by: 'app', history: [{ at: Date.now(), price: at, tickets: ids.length, status: 'Active', by: 'app' }]
+  }]).select().single()).catch(e => { throw shErr(e); });
+  store.mutate(m => { m.listings[saved.listing_id] = toListing(saved); });
+  try { await linkTickets(saved.listing_id, ids); }
+  catch (e) { throw new Error(`StubHub listing ${n} is saved, but its tickets are not on it yet: ${e.message}`); }
+  return store.mirror.listings[saved.listing_id];
+}
+
+/* Sold on StubHub: a sale of these tickets of a StubHub listing, StubHub's
+ * order number its ID. The tickets are sold (the double-sale alarm then asks
+ * for them off viagogo), and the listing lists that many fewer (none left:
+ * Sold). What it paid, in which currency, and the day are optional. -> the sale */
+export async function soldOnStubhub(listingId, { order, ticketIds, amount, currency, soldOn } = {}) {
+  const userId = me();
+  const l = ownListing(listingId);
+  if (l.market !== 'stubhub') throw new Error('That is not a StubHub listing.');
+  const n = shNumber(order);
+  if (!shOk(n)) throw new Error('Type StubHub\'s order number.');
+  const id = SH + n;
+  if ((store.mirror.sales || {})[id]) throw new Error(`Order ${n} is saved already.`);
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (!ids.length) throw new Error('Tick the tickets it sold.');
+  const tix = ids.map(ownTicket);
+  for (const t of tix) if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`);
+  const a = Number(amount);
+  const rows = [...new Set(tix.map(t => t.row).filter(Boolean))];
+  const row = await must(supa.from('sales').insert([{
+    sale_id: id, user_id: userId, market: 'stubhub', listing_id: l.id, event_key: l.eventKey || null, sector_id: l.sectorId || null,
+    vg_event_id: l.vgEventId || '', title: l.title || '', event_when: l.when || '', section: l.section || '',
+    row_label: rows.length === 1 ? rows[0] : l.row || '', seats: tix.map(t => t.seat).filter(Boolean).join(', ').slice(0, 80),
+    tickets: ids.length, amount: a > 0 ? round2(a) : null,
+    currency: SK.profit.CURRENCIES.includes(currency) ? currency : l.currency || 'USD',
+    sold_on: DAY_RE.test(String(soldOn || '')) ? soldOn : new Date().toISOString().slice(0, 10),
+    status: '', seen_by: 'app'
+  }]).select().single()).catch(e => { throw shErr(e); });
+  store.mutate(m => { (m.sales = m.sales || {})[row.sale_id] = toSale(row); });
+  await setTicketSale(ids, row.sale_id);
+  const left = Math.max(0, (Number(l.tickets) || 0) - ids.length);
+  await patchStubhubListing(l, { tickets: left, status: left ? l.status : 'Sold' });
+  return store.mirror.sales[row.sale_id];
+}
+
+/* A StubHub sale, filled in or corrected: amount, currency, sold on; paid:
+ * StubHub's money came ('Complete', as viagogo says it; nothing reads StubHub) */
+export async function editStubhubSale(id, fields = {}) {
+  const s = ownStubhubSale(id);
+  const body = {};
+  if ('amount' in fields) { const a = Number(fields.amount); body.amount = a > 0 ? round2(a) : null; }
+  if ('currency' in fields && SK.profit.CURRENCIES.includes(fields.currency)) body.currency = fields.currency;
+  if ('soldOn' in fields && DAY_RE.test(String(fields.soldOn || ''))) body.sold_on = fields.soldOn;
+  if ('paid' in fields) body.status = fields.paid ? 'Complete' : '';
+  if (!Object.keys(body).length) return s;
+  const row = await must(supa.from('sales').update(body).eq('sale_id', s.id).eq('user_id', s.userId).select().maybeSingle()).catch(e => { throw shErr(e); });
+  if (!row) throw new Error('That sale is no longer saved.');
+  const next = toSale(row);
+  store.mutate(m => { m.sales[next.id] = next; });
+  return next;
+}
+
+/* A StubHub sale typed by mistake: gone. Its tickets are unsold again, and
+ * back on its listing's count (a listing it sold out is active again). */
+export async function deleteStubhubSale(id) {
+  const s = ownStubhubSale(id);
+  const l = s.listingId ? store.mirror.listings[s.listingId] : null;
+  await must(supa.from('sales').delete().eq('sale_id', s.id).eq('user_id', s.userId)).catch(e => { throw shErr(e); });
+  store.mutate(m => {
+    delete m.sales[s.id];
+    for (const t of Object.values(m.tickets || {})) if (t.saleId === s.id) m.tickets[t.id] = Object.assign({}, t, { saleId: null });
+    if (m.depositSales) m.depositSales = m.depositSales.filter(k => k.saleId !== s.id);
+  });
+  if (l && l.userId === s.userId) {
+    await patchStubhubListing(l, { tickets: (Number(l.tickets) || 0) + (Number(s.tickets) || 0), status: /^sold/i.test(l.status) ? 'Active' : l.status });
+  }
+}
+
+/* A StubHub listing you took down on StubHub: it ends here too (Deactivated),
+ * so nothing on it can sell twice any more. */
+export async function endStubhubListing(id) {
+  const l = ownListing(id);
+  if (l.market !== 'stubhub') throw new Error('That is not a StubHub listing.');
+  return patchStubhubListing(l, { status: 'Deactivated' });
+}
+
+/* The double-sale alarm's Done: you took these tickets off that listing on
+ * its market, so they come off it here too, and the alarm stops for them. */
+export async function takenOff(listingId, ticketIds) {
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (!ids.length) return 0;
+  for (const id of ids) ownTicket(id);
+  await must(supa.from('listing_tickets').delete().eq('listing_id', String(listingId)).in('ticket_id', ids));
+  store.mutate(m => { m.ticketLinks = (m.ticketLinks || []).filter(k => !(k.listingId === String(listingId) && ids.includes(k.ticketId))); });
+  return ids.length;
 }
 
 /* ---------------- phone (ntfy) -------------------------------------- */

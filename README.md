@@ -110,21 +110,23 @@ A lot is one of two kinds:
   on. **View** and **Share** (WhatsApp, mail…; where the phone cannot share a file it is saved
   instead) are on the row; tap the ticket for its details: its status (which you can set by hand),
   row, seat, number, price, sector (all editable), **Save PDF**, **Replace PDF** and delete.
-- **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left),
-  **Take off** a listing, mark them **Sold in a sale** (this event's viagogo sales) or **Not sold**.
-  **Add sale** records the ticked tickets as sold outside viagogo.
+- **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left,
+  or **a new StubHub listing**: see [StubHub](#stubhub-by-hand)), **Take off** a listing, mark them
+  **Sold in a sale** (this event's viagogo sales) or **Not sold**. **Add sale** records the ticked
+  tickets as sold outside viagogo.
 - **A ticket goes on one active listing per market**: on viagogo and on StubHub at once, never on two
   viagogo listings at once. **A listing takes no more unsold tickets than it lists.** The database
   refuses both, and the app says so first.
 - **A listing that ended** keeps its tickets linked, as history; the unsold ones count as not listed.
   A listing that went down (6 to 4) holds only as many as it lists; the rest are not listed.
-- **Which tickets a sale took**: once a PC has read the sale (viagogo's Seats, e.g. `1-4`), the app
-  marks the tickets with those seats (in its row) as sold, by itself. When it cannot tell (no seats,
+- **Which tickets a sale took**: once a PC has read the sale (viagogo's Seats, e.g. `1-4`), the PC
+  and the app mark the tickets with those seats (in its row) as sold, by themselves (the same rule on
+  both, so it does not wait for the app to be opened). When it cannot tell (no seats,
   seats that are not on the listing, a row with the same seat twice), the sale asks: **Which tickets
   sold?** on Inventory, **Pick the tickets** on the sale in Money, and the picker on the listing.
   Until then the first tickets on the listing count as sold, so the numbers stay right.
-- **Take it off:** a ticket that sold (on viagogo or elsewhere) but is still on another active listing
-  shows on top of Inventory and on that listing: lower the listing there, then **Done**.
+- **Double sale risk:** a ticket that sold (on viagogo, on StubHub or elsewhere) but is still on
+  another active listing is the app's loudest alarm: see [Double sale risk](#double-sale-risk).
 - **Cost:** each ticket at its own price, else the lot's. Its listing and its sale cost what their
   very tickets cost.
 - **Tickets that have not come yet** can be listed, sold and put on sales like any other; they say
@@ -141,6 +143,51 @@ A lot is one of two kinds:
   fewer drops only tickets with nothing on them (no PDF, not come, on no listing, not sold), the last
   first.
 
+### StubHub, by hand
+
+Nothing reads StubHub, so a StubHub listing and its sales are typed in the app. The same tickets can
+be on viagogo and on StubHub at once (never on two listings of one market).
+
+- **Add one:** in a lot, tick its tickets → **Put on listing** → **Or a new StubHub listing**: StubHub's
+  listing number (needed: it is how the alarm names the listing to take down), and its price a ticket
+  if you know it. The event, section and row come from the lot. It is listed as `sh:<number>`, marked
+  **StubHub**, and shows with the event's listings; more tickets can go on it from **Put on listing**.
+- **Sold on StubHub:** open the listing → **Sold on StubHub…**: StubHub's order number and which
+  tickets sold (needed); what you get, its currency and the day (optional, fill them later). The
+  tickets are sold, the listing lists that many fewer (none left: **Sold**), and the [double sale
+  alarm](#double-sale-risk) starts at once for any of them still on viagogo.
+- **Its money:** the sale goes through the same stages as a viagogo one (Sold → Awaiting payout →
+  Paid out → Done). Tap **Paid** on the sale (on its listing) when StubHub's money came; put it in a
+  deposit as any sale. In Money it shows as **StubHub order …**.
+- **Changing it:** lower its tickets or set it **Off** on the listing's editor when you change it on
+  StubHub, or **Taken down on StubHub: end it**. A sale typed by mistake: the bin on the sale puts
+  its tickets back (unsold, and on the listing's count).
+- An active StubHub listing is never deleted on its own (a viagogo one not seen for 120 days is); an
+  ended one goes 120 days after it ended. StubHub listings are not team prices.
+
+### Double sale risk
+
+A ticket **sold on one market and still listed on another** can sell twice. It is the highest alarm
+Seat Tracker has:
+
+- **When:** a ticket of a lot of tickets, before its event, still on an active listing it did not sell
+  from, when a sale took it (viagogo's, or one you recorded on StubHub), a confirmed reservation holds
+  it, or it sold outside viagogo. Also **maybe sold**: a sale of one of its listings that has not said
+  which tickets it took puts every unsold ticket of that listing at risk; once it is known which sold
+  (the seats matched, or picked by hand), the others drop out. A counted lot names no tickets, so it is
+  not watched.
+- **Phone push, every minute** from one of your PCs that is on (🚨‼️ **DOUBLE SALE RISK**, ntfy's top
+  priority), one per listing to take down, through mute and quiet hours. It cannot be switched off.
+  **Taken off** on the push (with your command topic set) does Done for you.
+- **In the app:** a red strip on top of every screen and sheet, a red count on the **Inventory** tab,
+  the list on top of Inventory and on the listing, and, while the app is open, a buzz and an alarm sound
+  every minute (an iPhone has no buzz for web pages, and plays the sound only after your first tap).
+- **On the PCs:** a pop-up that stays, a red badge and banner in the popup and on the site sidebar, and
+  an alarm sound, on every PC where you are signed in.
+- **It stops** when you take the tickets down on that market and tap **Done** (in the app or the popup:
+  the tickets come off that listing in Seat Tracker), when a PC reads the viagogo listing as ended, or
+  when you end or lower the StubHub listing here.
+
 ### Ticket statuses
 
 Every ticket you bought has one status, worked out from what the app knows: its PDF, the listings it
@@ -153,9 +200,9 @@ paid it. You never have to move a ticket along by hand.
 | **Ready to list** | It came, and it is on no listing. |
 | **Listed** | On an active (or pending) listing. |
 | **Reserved** | Held for a buyer viagogo is still checking: marked by hand on the listing (see [Reservations](#reservations)). Confirmed, it is **Sold**. |
-| **Sold** | A viagogo sale took it. |
-| **Awaiting payout** | Sold, and the event is over; viagogo has not paid yet. |
-| **Paid out** | viagogo says the sale is **Complete**: the money went to PayPal (or the like). |
+| **Sold** | A sale took it: viagogo's, or one you recorded on StubHub. |
+| **Awaiting payout** | Sold, and the event is over; it has not been paid yet. |
+| **Paid out** | viagogo says the sale is **Complete** (a StubHub one: you tapped **Paid**): the money went to PayPal (or the like). |
 | **Done** | Its sale is in a deposit: the money reached your bank in lek, at the bank's rate. |
 | **Sold elsewhere** | Sold outside viagogo, with no price known yet. With a price (or **Received**), it is **Done**. |
 | **Unsold** | The event is over and it never sold: its cost is lost. |
@@ -165,7 +212,8 @@ paid it. You never have to move a ticket along by hand.
 - **An event is over 3 hours after it starts**; one whose time is unknown (only its day) is over when
   that day ends. That is when Sold turns into Awaiting payout and unsold tickets into Unsold.
 - **Badges** next to a status: **No PDF yet** (listed or sold, but the ticket has not come; **Not
-  received** for a mobile transfer) and **Take it off** (sold, still on another active listing).
+  received** for a mobile transfer) and **Take it off** (sold, or maybe sold, still on another active
+  listing: the [double sale alarm](#double-sale-risk)).
 - **Setting a status by hand:** open the ticket in its lot and pick a status. It shows **set by hand**
   there (lists look the same) and holds while the facts stay what they were; once they change (the sale
   comes, the listing ends…) the ticket follows the facts again and the pin is cleared. Use it for odd
@@ -178,19 +226,21 @@ paid it. You never have to move a ticket along by hand.
   tickets). Tap a ticket there to open it in its lot. On a PC, the extension shows each sale's stage
   (Sold, Awaiting payout, Paid out, Done) on its viagogo sales sidebar and on the popup's listing
   cards, timed the same way.
-- **Alerts about your tickets**, pushed by your PCs through ntfy even with this app closed, each once
-  (switch them in **Settings → Which alerts**; they show in your **Inbox** too):
-  - **No tickets yet**: a ticket still has no PDF (or a mobile transfer is not received) 7 days, and
-    again 2 days, before its event. It says **Listed** or **Sold, no tickets yet**, and rings louder,
-    when some of them are already on sale or sold.
-  - **Reservation not confirmed**: one you marked is still not confirmed 48 hours later.
-  - **Take it off**: a sold ticket is still on another active listing.
+- **Alerts about your tickets**, pushed by your PCs through ntfy even with this app closed (switch
+  them in **Settings → Which alerts**; they show in your **Inbox** too):
+  - **No tickets yet**, once: a ticket still has no PDF (or a mobile transfer is not received) 7 days,
+    and again 2 days, before its event. It says **Listed** or **Sold, no tickets yet** when some of
+    them are already on sale or sold.
+  - **Reservation not confirmed**, once: one you marked is still not confirmed 48 hours later.
+  - **Double sale risk**, every minute until it is done, always on: see
+    [Double sale risk](#double-sale-risk).
 
-  Your tickets are yours alone, so only a PC where you are signed in works these out (every 10
-  minutes); with all your PCs off they wait. A PC goes by what is recorded: a sale that never said
-  which tickets it took leaves them as they were, so where this app guesses "sold" (and asks you to
-  pick), the PC may send the milder **No tickets yet**. Quiet hours and mute hold them until they end.
-  The extension's NOTIFICATIONS.md has every detail.
+  Your tickets are yours alone, so only a PC where you are signed in works these out (the first two
+  every 10 minutes, the double sale risk every minute); with all your PCs off they wait. A PC goes by
+  what is recorded: a sale that never said which tickets it took leaves them as they were, so where
+  this app guesses "sold" (and asks you to pick), the PC may send the milder **No tickets yet**. Quiet
+  hours and mute hold the first two until they end, never the double sale risk. The extension's
+  NOTIFICATIONS.md has every detail.
 
 ### Reservations
 
@@ -409,12 +459,13 @@ fills the ticket holders from these accounts and adds the order as purchases.
 It writes your requests, your settings and profile, mute, buy prices on your listings, team messages,
 your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
+StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits (team settings), and it can delete your
 saved viagogo scans and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
 rates or members: those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
-`tests/boundary.test.js` holds the code to this (tickets, their links, deposits and Storage only in
-`lib/actions.js`).
+`tests/boundary.test.js` holds the code to this (tickets, their links, listings, sales, deposits and
+Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.

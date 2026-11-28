@@ -53,6 +53,14 @@ test('tickets and the listings they are on: written by lib/actions.js alone', ()
   }
 });
 
+test('listings and sales (StubHub\'s, typed by hand): written by lib/actions.js alone', () => {
+  for (const t of ['listings', 'sales']) {
+    const w = writesTo(t);
+    assert.ok(w.length > 0, `${t} is written somewhere`);
+    assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `${t} is written only in ${ACTIONS}`);
+  }
+});
+
 test('reservations: written by lib/actions.js alone', () => {
   const w = writesTo('reservations');
   assert.ok(w.length > 0, 'reservations is written somewhere');

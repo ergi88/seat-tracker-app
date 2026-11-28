@@ -199,10 +199,11 @@
       <div class="group">
         <div class="row head"><span class="grow"></span><span class="col">Phone</span><span class="col">PCs</span></div>
         {#each SK.settings.NOTIFY_TYPES as t}
+          <!-- locked: the double-sale alarm, always on (core/settings.js) -->
           <div class="row static">
-            <span class="grow">{t.label}</span>
-            <span class="col"><input type="checkbox" checked={s.notify[t.key].phone} onchange={e => route(t.key, 'phone', e.currentTarget.checked)} aria-label="{t.label} on the phone" /></span>
-            <span class="col"><input type="checkbox" checked={s.notify[t.key].desktop} onchange={e => route(t.key, 'desktop', e.currentTarget.checked)} aria-label="{t.label} on PCs" /></span>
+            <span class="grow">{t.label}{#if t.locked}<small class="muted"> · always on, through mute and quiet hours</small>{/if}</span>
+            <span class="col"><input type="checkbox" checked={t.locked || s.notify[t.key].phone} disabled={t.locked} onchange={e => route(t.key, 'phone', e.currentTarget.checked)} aria-label="{t.label} on the phone" /></span>
+            <span class="col"><input type="checkbox" checked={t.locked || s.notify[t.key].desktop} disabled={t.locked} onchange={e => route(t.key, 'desktop', e.currentTarget.checked)} aria-label="{t.label} on PCs" /></span>
           </div>
         {/each}
       </div>

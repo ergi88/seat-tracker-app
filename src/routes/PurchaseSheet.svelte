@@ -46,7 +46,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
-    makeTickets, setLotSize, setTicketDelivery, setReceived } from '../lib/actions.js';
+    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing } from '../lib/actions.js';
   import { isReceived } from '../lib/tickets.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
@@ -378,6 +378,28 @@
     const n = await run(() => linkTickets(o.l.id, ids), k => `${plural(k, 'ticket')} on #${String(o.l.id).slice(-5)}`);
     if (n !== undefined) { panel = ''; chosen = new Set(); }
   }
+  /* a new StubHub listing of the ticked tickets: typed by hand (nothing reads
+   * StubHub); the double-sale alarm then watches them on both markets */
+  let shNo = $state('');
+  let shPrice = $state('');
+  let shCur = $state('USD');
+  function openList() {
+    if (panel === 'list') { panel = ''; return; }
+    const known = g ? g.listings.find(l => l.currency) : null;
+    if (!shNo) shCur = known ? known.currency : 'USD';
+    panel = 'list';
+  }
+  async function newStubhub() {
+    const ids = sellable.map(e => e.ticket.id);
+    const rows = [...new Set(sellable.map(e => e.ticket.row).filter(Boolean))];
+    const vgL = g ? g.listings.find(l => l.market !== 'stubhub' && l.when) : null;
+    const out = await run(() => addStubhubListing({
+      number: shNo, ticketIds: ids, price: shPrice, currency: shCur,
+      eventKey: g ? g.eventKey : null, vgEventId: g ? g.vgEventId : '', title: evName, when: vgL ? vgL.when : '',
+      section: (lotOf && lotOf.code) || p.section || '', row: rows.length === 1 ? rows[0] : '', sectorId: p.sectorId
+    }), l => `${plural(ids.length, 'ticket')} on StubHub listing ${String(l.id).slice(3)}`);
+    if (out) { panel = ''; chosen = new Set(); shNo = ''; shPrice = ''; }
+  }
   async function takeOffListings() {
     const pairs = chosenE.flatMap(e => e.listings.map(l => [l.id, e.ticket.id]));
     const ok = await run(async () => { for (const [lid, tid] of pairs) await unlinkTicket(lid, tid); return pairs.length; }, k => `Taken off ${plural(k, 'listing')}`);
@@ -688,7 +710,7 @@
       </div>
       {#if chosen.size}
         <div class="sellbtns wrapbtns">
-          <button class="btn small" onclick={() => (panel = panel === 'list' ? '' : 'list')} disabled={busy || !sellable.length}>Put on listing</button>
+          <button class="btn small" onclick={openList} disabled={busy || !sellable.length}>Put on listing</button>
           {#if chosenE.some(e => e.listings.length)}<button class="btn small" onclick={takeOffListings} disabled={busy}>Take off</button>{/if}
           <button class="btn small" onclick={() => (panel = panel === 'sale' ? '' : 'sale')} disabled={busy || !sellable.length}>Sold in a sale</button>
           {#if chosenE.some(e => e.ticket.saleId)}<button class="btn small" onclick={notSold} disabled={busy}>Not sold</button>{/if}
@@ -724,6 +746,20 @@
             {:else}<p class="tiny muted pad">No active listing for this event yet. Once a PC reads it, it shows here.</p>{/each}
           </div>
           <p class="tiny muted pad">A ticket goes on one active listing per market, and a listing takes no more unsold tickets than it lists.</p>
+          <!-- StubHub is typed by hand: nothing reads it -->
+          <h3 class="section-title">Or a new StubHub listing</h3>
+          <div class="box shnew">
+            <label class="field"><span>StubHub's listing number</span>
+              <input class="input" bind:value={shNo} inputmode="numeric" autocomplete="off" placeholder="as StubHub shows it" /></label>
+            <div class="two">
+              <label class="field"><span>Price a ticket (if you know it)</span>
+                <input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={shPrice} /></label>
+              <label class="field"><span>Currency</span>
+                <select class="input" bind:value={shCur}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
+            </div>
+            <button class="btn small primary" onclick={newStubhub} disabled={busy || !shNo.trim() || !sellable.length}>Put {plural(sellable.length, 'ticket')} on StubHub</button>
+          </div>
+          <p class="tiny muted pad">The same tickets can stay on viagogo too. Once one side sells, the other must come down: the app and the PCs alarm every minute until it does.</p>
           <button class="btn" onclick={() => (panel = '')}>Cancel</button>
         </div>
       {:else if panel === 'sale'}
@@ -977,6 +1013,8 @@
   .sellbox { background: var(--panel); border: 1.5px solid var(--accent); border-radius: 14px; padding: 4px 12px 12px; margin: 0 0 12px; }
   .sellbox .box { background: var(--soft); }
   .sellbox .two { grid-template-columns: 1fr 1fr; }
+  .shnew { padding: 12px 14px; display: grid; gap: 10px; }
+  .shnew .two { margin-bottom: 0; }
   .sellbtns { display: flex; gap: 8px; }
   .wrapbtns { flex-wrap: wrap; margin: 8px 0 12px; }
   .tix { padding: 0 10px; }

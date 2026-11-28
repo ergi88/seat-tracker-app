@@ -21,8 +21,11 @@ import { SK } from './sk.js';
 const DAY = 24 * 60 * 60 * 1000;
 export const KEEP_PDF_DAYS = 7;
 
-/* "07" and "7", "a1" and "A 1" are the same seat */
-export const seatKey = s => String(s ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+(?=\d)/, '');
+/* "07" and "7", "a1" and "A 1" are the same seat. seatKey, parseSeats and
+ * autoSellPlan live in the extension's core/stages.js now, so a PC matches a
+ * sale to its tickets by the very same rule (and the double-sale alarm does
+ * not wait for the app to be opened). */
+export const seatKey = s => SK.stages.seatKey(s);
 
 /* lot: a counted lot from lib/lots.js -> [{ kind: 'sale'|'other'|'listing'|'free', saleId, listingId, otherId }], n long */
 export function preTicksOf(lot, n) {
@@ -39,46 +42,12 @@ export function preTicksOf(lot, n) {
 
 /* -> seat keys, or [] when it does not read as seats. "1-4" "1 - 4" "1 to 4"
  * "1, 2, 3" "A1-A3" "12;13"; a range of more than 50 is not believed */
-export function parseSeats(text) {
-  const raw = String(text ?? '').replace(/^\s*seats?\s*:?\s*/i, '').trim();
-  if (!raw) return [];
-  const out = [];
-  for (const part of raw.split(/\s*[,;/&+]\s*|\s+and\s+/i).filter(Boolean)) {
-    const r = /^([A-Za-z]*)\s*0*(\d+)\s*(?:-|–|to)\s*([A-Za-z]*)\s*0*(\d+)$/i.exec(part.trim());
-    if (r) {
-      const [, p1, a, p2, b] = r;
-      if (p2 && p1.toUpperCase() !== p2.toUpperCase()) return [];
-      const from = Number(a), to = Number(b);
-      if (to < from || to - from > 50) return [];
-      for (let i = from; i <= to; i++) out.push(seatKey(p1 + i));
-      continue;
-    }
-    const one = seatKey(part);
-    if (!one) return [];
-    out.push(one);
-  }
-  return [...new Set(out)];
-}
+export const parseSeats = text => SK.stages.parseSeats(text);
 
 /* picks: lib/lots.js inventory.toPick. A sale no ticket names yet (matched
  * 0) whose Seats name exactly its number of the listing's unsold tickets,
  * one each, in its row when it gives one -> [{ saleId, ticketIds }] */
-export function autoSellPlan(picks) {
-  const plan = [];
-  for (const k of picks || []) {
-    const s = k.sale;
-    if (!s || k.matched > 0) continue;
-    const want = parseSeats(s.seats);
-    const n = Number(s.tickets) || 0;
-    if (!n || want.length !== n) continue;
-    const row = seatKey(s.row);
-    const fits = (k.candidates || []).filter(e => want.includes(seatKey(e.ticket.seat)) && (!row || seatKey(e.ticket.row) === row));
-    const keys = fits.map(e => seatKey(e.ticket.seat));
-    if (fits.length !== n || new Set(keys).size !== n) continue;
-    plan.push({ saleId: s.id, ticketIds: fits.map(e => e.ticket.id) });
-  }
-  return plan;
-}
+export const autoSellPlan = picks => SK.stages.autoSellPlan(picks);
 
 /* tickets whose PDF is due to go: their event (as printed, else the
  * event's own time) more than 7 days ago. eventTimeOf(ticket) -> ms or null */
