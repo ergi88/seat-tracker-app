@@ -33,10 +33,13 @@
 
   const KEY = 'st:inventory';
   const DISMISS = 'st:uploaded-ok';
+  /* an event's own lots by their totals; a lot a teammate shares with you
+   * (its money is not yours, so not in the totals) by its own tickets */
+  const has = (g, k) => g.total[k] > 0 || g.lots.some(l => !l.mine && l[k] > 0);
   const FILTERS = [
-    ['hand', 'In hand', g => g.total.inHand > 0],
-    ['free', 'Not listed', g => g.total.free > 0],
-    ['gone', 'Unsold', g => g.total.unsold > 0],
+    ['hand', 'In hand', g => has(g, 'inHand')],
+    ['free', 'Not listed', g => has(g, 'free')],
+    ['gone', 'Unsold', g => has(g, 'unsold')],
     ['all', 'All lots', () => true]
   ];
   const stored = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
@@ -264,8 +267,8 @@
               {#each g.lots as lot (lot.id)}
                 <button class="lot" onclick={() => router.openSheet({ kind: 'purchase', id: lot.id })}>
                   <span class="grow">
-                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}</b>
-                    <small>{Number(lot.p.price) > 0 ? money(lot.p.price, lot.p.currency) + ' each' : lot.each !== null ? `${lek(lot.each)} each (price list)` : 'no price'} · {shortDate(lot.p.boughtOn)} · {accountOf(lot.p.accountId)}</small>
+                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}{#if !lot.mine} <span class="tag shared">shared · {lot.p.owner}'s lot</span>{:else if lot.shares && lot.shares.length} <span class="tag shared">shared</span>{/if}</b>
+                    <small>{Number(lot.p.price) > 0 ? money(lot.p.price, lot.p.currency) + ' each' : lot.each !== null ? `${lek(lot.each)} each (price list)` : 'no price'} · {shortDate(lot.p.boughtOn)} · {lot.mine ? accountOf(lot.p.accountId) : `bought by ${lot.p.owner}`}</small>
                     <span class="minibar" aria-hidden="true">
                       <i class="sold" style:width="{pct(lot.sold, lot.qty)}%"></i>
                       <i class="listed" style:width="{pct(lot.listed, lot.qty)}%"></i>
@@ -383,6 +386,7 @@
   .inlsel { border: 0; border-bottom: 1px dashed var(--accent); background: none; padding: 0 2px; font: inherit; font-weight: 650; color: var(--accent); }
   .tag { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
   .tag.old { background: var(--softer); color: var(--muted); }
+  .tag.shared { background: var(--okbg); color: var(--ok); }
 
   .ev { background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); margin-bottom: 10px; overflow: hidden; }
   .evtop { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }

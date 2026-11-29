@@ -64,7 +64,7 @@
             <span class="grow">
               {#if r.entry}
                 <span class="title">{seatLine(r.entry.ticket)}{r.entry.ticket.sectorText ? ` · ${r.entry.ticket.sectorText}` : r.lot.code ? ` · ${r.lot.code}` : ''}</span>
-                <span class="sub">{r.entry.ticket.serial || 'no number'}</span>
+                <span class="sub">{r.entry.ticket.serial || 'no number'}{r.entry.ticket.shareId ? (r.lot.mine === false ? ` · shared by ${r.lot.p.owner}` : ' · shared') : ''}{r.entry.splitTo ? ` · ${r.entry.splitTo === store.view.me ? 'yours' : 'a teammate\'s'}` : ''}</span>
               {:else}
                 <span class="title">{r.lot.code || 'no section'}{r.lot.seats ? ` · ${r.lot.seats}` : ''} · {plural(r.n, 'ticket')}</span>
                 <span class="sub">{r.lot.frozen ? 'an old lot, counted' : 'no PDF yet: counted, not one by one'}</span>

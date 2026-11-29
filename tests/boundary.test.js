@@ -4,7 +4,9 @@
  * extension's own reset of a request's baseline after you change it.
  * Tickets, the listings they are on and their PDFs are written in one
  * place (lib/actions.js), and the PDFs only ever go to the "tickets" bucket.
- * So are deposits and the sales they paid, and reservations. */
+ * So are deposits and the sales they paid, and reservations. The one write
+ * to handled_commands is claiming a shared sale's alert, as a PC claims it;
+ * shares and what teammates share go only through the database's functions. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -20,7 +22,10 @@ const files = [];
   }
 })(fileURLToPath(new URL('../src', import.meta.url)));
 
-const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'handled_commands', 'fx_rates', 'events', 'members'];
+/* shares and the shared_* views: only through the database's save_share,
+ * drop_share and share_* functions */
+const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'events', 'members',
+  'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -38,6 +43,13 @@ function writesTo(table) {
 for (const t of NEVER) {
   test(`the app never writes ${t}`, () => assert.deepEqual(writesTo(t), []));
 }
+
+test('handled_commands: only the claim of a shared sale\'s alert ("once:"), in lib/actions.js', () => {
+  const w = writesTo('handled_commands');
+  assert.equal(w.length, 1, 'one place claims');
+  assert.ok(w[0].includes(ACTIONS));
+  assert.match(w[0], /\.upsert\(\[\{ id: 'once:' \+/, 'an "alert once" claim, never a phone command');
+});
 
 test('request_state: only the baseline reset (a delete of one request\'s row)', () => {
   const w = writesTo('request_state');

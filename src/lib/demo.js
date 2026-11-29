@@ -275,6 +275,44 @@ export function demoMirror(now = Date.now()) {
   return m;
 }
 
+/* Shared tickets, for ?demo (the tests' demo has none): Alex bought 4 VIP
+ * tickets for a concert and shares them with you, 2 each. Alex listed all 4
+ * on viagogo and StubHub, you on StubHub; Alex sold 2 on viagogo 20 minutes
+ * ago, so the double-sale alarm rings for your StubHub listing and Alex's,
+ * and the split says whose each is. -> the mirror, with them in */
+export function demoShared(m, now = Date.now()) {
+  const when = new Date(now + 12 * 86400000);
+  const whenText = `${when.toISOString().slice(0, 10)} 21:00`;
+  const base = { eventKey: null, sectorId: null, vgEventId: '161600007', title: 'Dua Lipa - Tirana', when: whenText, section: 'VIP B', row: '2', currency: 'USD', seenAt: now - 600000 };
+  m.shares = { g8: { id: 'g8', userId: MATE, purchaseId: 'p8', members: [{ user: MATE, qty: 2 }, { user: ME, qty: 2 }], createdAt: now - 3 * 86400000 } };
+  m.sharedLots = {
+    p8: { id: 'p8', userId: MATE, eventKey: null, vgEventId: '161600007', eventTitle: 'Dua Lipa - Tirana', section: 'VIP B', sectorId: null, qty: 4,
+      price: 12000, currency: 'ALL', boughtOn: new Date(now - 4 * 86400000).toISOString().slice(0, 10), spentAll: 48600, spentAuto: false,
+      assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] }, frozen: false, createdAt: now - 4 * 86400000 }
+  };
+  m.sharedTickets = Object.fromEntries([1, 2, 3, 4].map(n => [`s${n}`, {
+    id: `s${n}`, userId: MATE, purchaseId: 'p8', page: n, sectorText: 'VIP B', sectorId: null, row: '2', seat: String(10 + n), serial: `DL 7700${n}`,
+    price: 12000, currency: 'ALL', eventAt: 0, saleId: n <= 2 ? '1460029001' : null, filePath: `demo/s${n}.pdf`, fileGoneAt: 0, delivery: 'pdf', receivedAt: now - 3 * 86400000,
+    shareId: 'g8', soldAt: n <= 2 ? now - 20 * 60000 : 0, createdAt: now - 4 * 86400000
+  }]));
+  m.sharedListings = {
+    20000000008: Object.assign({ id: '20000000008', userId: MATE, status: 'Active', price: 190, payout: 330, tickets: 2, market: 'viagogo' }, base),
+    'sh:880002': Object.assign({ id: 'sh:880002', userId: MATE, status: 'Active', price: 199, payout: null, tickets: 4, market: 'stubhub' }, base)
+  };
+  m.listings = Object.assign({}, m.listings, {
+    'sh:880001': Object.assign({ id: 'sh:880001', userId: ME, status: 'Active', price: 195, payout: null, tickets: 4, market: 'stubhub', history: [], track: 'auto' }, base)
+  });
+  m.ticketLinks = (m.ticketLinks || []).concat([1, 2, 3, 4].map(n => ({ listingId: 'sh:880001', ticketId: `s${n}`, userId: ME, createdAt: now - 86400000 })));
+  m.sharedLinks = [1, 2, 3, 4].flatMap(n => ['20000000008', 'sh:880002'].map(l => ({ listingId: l, ticketId: `s${n}`, userId: MATE, createdAt: now - 2 * 86400000 })));
+  m.sharedSales = {
+    1460029001: { id: '1460029001', userId: MATE, eventKey: null, sectorId: null, vgEventId: '161600007', listingId: '20000000008', title: 'Dua Lipa - Tirana', when: whenText,
+      venue: '', section: 'VIP B', row: '2', seats: '11-12', tickets: 2, currency: 'USD', amount: 330, status: 'Get Paid', soldOn: new Date(now).toISOString().slice(0, 10),
+      market: 'viagogo', seenAt: now - 20 * 60000, bankedAll: null, bankedOn: '', named: 2 }
+  };
+  m.sharedReservations = {};
+  return m;
+}
+
 export const demoScans = (now = Date.now()) => ({
   [SEN_KEY]: { 'BAR TABLES': barScan(now - 4 * 60000) },
   [MAX_KEY]: Object.fromEntries(Object.keys(MAX_BLOCKS).map(code => ['Block ' + code, maxScan(code, now - 6 * 60000)])),

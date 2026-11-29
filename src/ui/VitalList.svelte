@@ -2,7 +2,10 @@
   /* The double-sale alarm, one block per listing to fix (lib/model.js
    * vitalOf: the very list a PC pushes every minute): its tickets, how each
    * sold (or may have), the listing, and Done once you took them off it on
-   * its market. Shown in the banner on every screen and on Inventory. */
+   * its market. Shown in the banner on every screen and on Inventory.
+   * Shared tickets: a teammate's listing is theirs to take down ("Call
+   * Aldo"); anyone in the share can press Done once it is down. It has no
+   * viagogo link and no sheet here: it opens only on their account. */
   import Icon from './Icon.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
@@ -15,13 +18,18 @@
   let busy = $state('');
 
   const what = g => (g.items.length === 1 ? 'it' : plural(g.items.length, 'ticket'));
+  const nameOf = g => T.listingName(g.listing, g.mine === false ? g.ownerName : '');
   async function done(g) {
     const where = g.market === 'stubhub' ? 'StubHub' : 'viagogo';
-    if (!confirm(`Did you take ${what(g)} off ${T.listingName(g.listing)} on ${where}? Done takes ${g.items.length === 1 ? 'it' : 'them'} off that listing here too, and the alarm stops for ${g.items.length === 1 ? 'it' : 'them'}.`)) return;
+    const them = g.items.length === 1 ? 'it' : 'them';
+    const ask = g.mine === false
+      ? `Is ${what(g)} off ${nameOf(g)} on ${where}? Check with ${g.ownerName} first. Done takes ${them} off that listing here too, and the alarm stops for ${them}, for everyone.`
+      : `Did you take ${what(g)} off ${nameOf(g)} on ${where}? Done takes ${them} off that listing here too, and the alarm stops for ${them}.`;
+    if (!confirm(ask)) return;
     busy = g.key;
     try {
       const n = await takenOff(g.listing.id, g.items.map(a => a.ticket.id));
-      store.toast(`${plural(n, 'ticket')} off ${T.listingName(g.listing)}`);
+      store.toast(`${plural(n, 'ticket')} off ${nameOf(g)}`);
     } catch (e) { store.toast(e.message, { tone: 'bad', ms: 6000 }); }
     finally { busy = ''; }
   }
@@ -34,8 +42,12 @@
 {#each groups as g (g.key)}
   <div class="grp">
     <div class="gh">
-      <b>Take {what(g)} off {T.listingName(g.listing)}</b>
-      <small>{g.name}{g.at ? ` · ${T.whenText(g.at)}` : ''}{g.listing.status ? ` · ${g.listing.status}` : ''}</small>
+      {#if g.mine === false}
+        <b>Call {g.ownerName}: {what(g)} must come off {nameOf(g)}</b>
+      {:else}
+        <b>Take {what(g)} off {nameOf(g)}</b>
+      {/if}
+      <small>{g.name}{g.at ? ` · ${T.whenText(g.at)}` : ''}{g.listing.status ? ` · ${g.listing.status}` : ''}{g.items.some(a => a.share) ? ' · shared' : ''}</small>
     </div>
     <ul>
       {#each g.items as a (a.key)}
@@ -43,10 +55,10 @@
       {/each}
     </ul>
     <div class="btns">
-      {#if g.market === 'viagogo'}
+      {#if g.market === 'viagogo' && g.mine !== false}
         <a class="btn small" href={SK.util.viagogoUrl(g.listing.id)} target="_blank" rel="noopener"><Icon name="external" size={16} /> viagogo</a>
       {/if}
-      <button class="btn small" onclick={() => openListing(g)}>Listing</button>
+      {#if g.mine !== false}<button class="btn small" onclick={() => openListing(g)}>Listing</button>{/if}
       <button class="btn small primary grow" onclick={() => done(g)} disabled={!!busy}>{busy === g.key ? 'Saving…' : 'Done: taken off'}</button>
     </div>
   </div>

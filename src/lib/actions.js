@@ -9,12 +9,21 @@
  * they are on and their PDFs (Storage, the "tickets" bucket only) are
  * written here and nowhere else, and so are deposits and the sales they
  * paid. tests/boundary.test.js holds this file to that.
+ *
+ * Shared tickets (teammates who bought together): the buyer shares or stops
+ * sharing through the database's save_share / drop_share; a teammate changes
+ * the buyer's shared tickets only through the share_* functions (which sold
+ * them, Done on anyone's listing, sold elsewhere), never straight. When a
+ * shared ticket sells here, every member's phone hears at once: the app
+ * claims that alert in handled_commands ("once:<them>:sharedsold:..."), the
+ * very claim a PC makes, so no PC sends it again. That claim is the one
+ * write the app makes to handled_commands.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation } from './shapes.js';
-import { settingsFor, eventUrlOf, autoSpentOf } from './model.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare } from './shapes.js';
+import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
 
@@ -364,7 +373,7 @@ export async function addStubhubListing({ number, ticketIds, price, currency, ev
   if (store.mirror.listings[id]) throw new Error(`StubHub listing ${n} is saved already: put the tickets on it instead.`);
   const ids = [...new Set((ticketIds || []).map(String))];
   if (!ids.length) throw new Error('Tick the tickets that are on it.');
-  for (const tid of ids) { const t = ownTicket(tid); if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`); }
+  for (const tid of ids) { const t = ticketFor(tid); if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`); }
   const p = Number(price);
   const at = p > 0 ? round2(p) : null;
   const saved = await must(supa.from('listings').insert([{
@@ -395,7 +404,7 @@ export async function soldOnStubhub(listingId, { order, ticketIds, amount, curre
   if ((store.mirror.sales || {})[id]) throw new Error(`Order ${n} is saved already.`);
   const ids = [...new Set((ticketIds || []).map(String))];
   if (!ids.length) throw new Error('Tick the tickets it sold.');
-  const tix = ids.map(ownTicket);
+  const tix = ids.map(ticketFor);
   for (const t of tix) if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`);
   const a = Number(amount);
   const rows = [...new Set(tix.map(t => t.row).filter(Boolean))];
@@ -412,6 +421,8 @@ export async function soldOnStubhub(listingId, { order, ticketIds, amount, curre
   await setTicketSale(ids, row.sale_id);
   const left = Math.max(0, (Number(l.tickets) || 0) - ids.length);
   await patchStubhubListing(l, { tickets: left, status: left ? l.status : 'Sold' });
+  /* shared tickets: every teammate in on them hears at once */
+  if (tix.some(t => t.shareId)) await pushSharedSold().catch(e => console.warn('[seat-tracker] shared sale push:', e.message));
   return store.mirror.sales[row.sale_id];
 }
 
@@ -456,15 +467,174 @@ export async function endStubhubListing(id) {
   return patchStubhubListing(l, { status: 'Deactivated' });
 }
 
-/* The double-sale alarm's Done: you took these tickets off that listing on
- * its market, so they come off it here too, and the alarm stops for them. */
+/* The double-sale alarm's Done: these tickets are off that listing on its
+ * market, so they come off it here too, and the alarm stops for them. A
+ * teammate's listing of shared tickets too (you called them, it is down). */
 export async function takenOff(listingId, ticketIds) {
   const ids = [...new Set((ticketIds || []).map(String))];
   if (!ids.length) return 0;
-  for (const id of ids) ownTicket(id);
-  await must(supa.from('listing_tickets').delete().eq('listing_id', String(listingId)).in('ticket_id', ids));
-  store.mutate(m => { m.ticketLinks = (m.ticketLinks || []).filter(k => !(k.listingId === String(listingId) && ids.includes(k.ticketId))); });
-  return ids.length;
+  for (const id of ids) ticketFor(id);
+  return dropLinks(listingId, ids);
+}
+
+/* ---------------- shared tickets ------------------------------------
+ * Teammates who bought together. The buyer ticks tickets of a lot of theirs
+ * and shares them: each one's share is a number of them, the buyer first.
+ * The cost is split by those numbers and sold tickets go round the members
+ * in that order (lib/shares.js). Until one of them sells, the share can
+ * change or be undone; then it stays as it is. Each member lists the shared
+ * tickets on their own accounts; whoever sells first, all must hear at once. */
+
+function shareErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/(save_share|drop_share|share_sell|share_reserve|share_unlink|share_sold_elsewhere|share_drop_elsewhere)/.test(msg) && /does not exist|schema cache|could not find/i.test(msg)) {
+    return new Error('Run schema.sql again in Supabase: this database does not know shared tickets yet.');
+  }
+  if (/share_locked/.test(msg)) return new Error('A shared ticket has sold: the share stays as it is now.');
+  if (/share_qty/.test(msg)) return new Error('The shares must add up to the tickets shared, 1 or more each.');
+  if (/share_members/.test(msg)) return new Error('Share with teammates only, each once, you first.');
+  if (/share_other/.test(msg)) return new Error('A ticket you ticked is in another share already.');
+  if (/share_sold/.test(msg)) return new Error('A ticket you ticked is sold already.');
+  if (/ticket_not_shared/.test(msg)) return new Error('That ticket is not one shared with you.');
+  if (/share_entry/.test(msg)) return new Error('Only who recorded that sale, or the buyer, can undo it.');
+  if (/not_member/.test(msg)) return new Error('Only the team shares tickets.');
+  return ticketErr(e);
+}
+
+/* Share these tickets of a lot of yours. members: [{ user, qty }] (you are
+ * put first), adding up to the tickets ticked; shareId: the share to change
+ * (none: a new one). -> the share's id */
+export async function saveShare(purchaseId, { shareId = null, ticketIds, members } = {}) {
+  const userId = me();
+  const m = store.mirror;
+  const p = (m.purchases || {})[purchaseId];
+  if (!p || p.userId !== userId) throw new Error('Only the buyer shares a lot.');
+  const ids = [...new Set((ticketIds || []).map(String))];
+  for (const id of ids) {
+    const t = (m.tickets || {})[id];
+    if (!t || t.purchaseId !== purchaseId) throw new Error('A ticket you ticked is not of this lot.');
+    if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already: share tickets before they sell.`);
+    if (t.shareId && t.shareId !== shareId) throw new Error(`${ticketLabel(t)} is in another share already.`);
+  }
+  const team = new Set((m.members || []).map(x => x.userId).concat(Object.keys(m.profiles || {})));
+  const list = [];
+  for (const x of members || []) {
+    const user = String((x && x.user) || '');
+    const qty = Math.round(Number(x && x.qty));
+    if (!user || list.some(y => y.user === user)) continue;
+    if (!team.has(user)) throw new Error('Share with teammates only.');
+    if (!(qty >= 1)) throw new Error('Each one\'s share is 1 ticket or more.');
+    list.push({ user, qty });
+  }
+  const own = list.find(y => y.user === userId);
+  if (!own) throw new Error('Keep at least 1 ticket for yourself: you bought them.');
+  const ordered = [own, ...list.filter(y => y.user !== userId)];
+  if (ordered.length < 2) throw new Error('Pick a teammate to share with.');
+  const sum = ordered.reduce((n, y) => n + y.qty, 0);
+  if (sum !== ids.length) throw new Error(`The shares add up to ${sum}, and ${U.plural(ids.length, 'ticket')} ${ids.length === 1 ? 'is' : 'are'} ticked.`);
+  const id = shareId || U.newId('g');
+  await must(supa.rpc('save_share', { p_share: id, p_purchase: purchaseId, p_tickets: ids, p_members: ordered })).catch(e => { throw shareErr(e); });
+  store.mutate(mm => {
+    const before = (mm.shares || {})[id];
+    (mm.shares = mm.shares || {})[id] = toShare({ id, user_id: userId, purchase_id: purchaseId, members: ordered, created_at: before ? new Date(before.createdAt).toISOString() : new Date().toISOString() });
+    for (const t of Object.values(mm.tickets || {})) {
+      if (t.shareId === id && !ids.includes(t.id)) mm.tickets[t.id] = Object.assign({}, t, { shareId: null });
+      else if (ids.includes(t.id) && t.shareId !== id) mm.tickets[t.id] = Object.assign({}, t, { shareId: id });
+    }
+  });
+  return id;
+}
+
+/* The buyer stops sharing (before any of it sold): the tickets are theirs
+ * alone again, off the teammates' listings. */
+export async function dropShare(shareId) {
+  const sh = ((store.mirror && store.mirror.shares) || {})[shareId];
+  if (!sh) throw new Error('That share is gone already.');
+  if (sh.userId !== me()) throw new Error('Only the buyer stops sharing.');
+  await must(supa.rpc('drop_share', { p_share: shareId })).catch(e => { throw shareErr(e); });
+  store.mutate(mm => {
+    const ids = Object.values(mm.tickets || {}).filter(t => t.shareId === shareId).map(t => t.id);
+    delete mm.shares[shareId];
+    for (const id of ids) mm.tickets[id] = Object.assign({}, mm.tickets[id], { shareId: null });
+    mm.sharedLinks = (mm.sharedLinks || []).filter(k => !ids.includes(k.ticketId));
+  });
+}
+
+/* Shared tickets of a teammate's lot sold outside viagogo (cash, a friend),
+ * by you: the money is with you. Recorded on their lot, as they record
+ * their own (the database's share_sold_elsewhere). -> the entry */
+export async function sellSharedElsewhere(purchaseId, { ticketIds, price, currency, lek, on, where, seats } = {}) {
+  const ids = [...new Set((ticketIds || []).map(String))];
+  if (!ids.length) throw new Error('Tick the tickets that sold.');
+  for (const id of ids) { const t = ticketFor(id); if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`); }
+  const n = Number(price), l = Number(lek);
+  const text = (x, k) => String(x === null || x === undefined ? '' : x).trim().slice(0, k);
+  const entry = {
+    id: U.newId('o'), qty: ids.length, price: n > 0 ? round2(n) : null,
+    currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'ALL',
+    ...(l > 0 ? { lek: round2(l), lekAuto: false } : {}),
+    on: DATE.test(on || '') ? on : new Date().toISOString().slice(0, 10), where: text(where, 60), seats: text(seats, 80), tickets: ids
+  };
+  const saved = await must(supa.rpc('share_sold_elsewhere', { p_purchase: purchaseId, p_entry: entry })).catch(e => { throw shareErr(e); });
+  store.mutate(mm => {
+    const p = (mm.sharedLots || {})[purchaseId];
+    if (p) mm.sharedLots[purchaseId] = Object.assign({}, p, { assigned: Object.assign({}, p.assigned, { other: (p.assigned.other || []).concat([saved]) }) });
+  });
+  await pushSharedSold().catch(e => console.warn('[seat-tracker] shared sale push:', e.message));
+  return saved;
+}
+
+/* such a sale undone, by whoever recorded it (or the buyer) */
+export async function unsellSharedElsewhere(purchaseId, entryId) {
+  await must(supa.rpc('share_drop_elsewhere', { p_purchase: purchaseId, p_id: String(entryId) })).catch(e => { throw shareErr(e); });
+  store.mutate(mm => {
+    for (const k of ['purchases', 'sharedLots']) {
+      const p = (mm[k] || {})[purchaseId];
+      if (p) mm[k][purchaseId] = Object.assign({}, p, { assigned: Object.assign({}, p.assigned, { other: (p.assigned.other || []).filter(x => x.id !== String(entryId)) }) });
+    }
+  });
+}
+
+/* an alert claimed once, whoever finds it first (a PC claims the same):
+ * true when this claim is the first */
+async function claimOnce(uid, key) {
+  const rows = await must(supa.from('handled_commands').upsert([{ id: 'once:' + uid + ':' + key, user_id: uid }], { onConflict: 'id', ignoreDuplicates: true }).select());
+  return (rows || []).length > 0;
+}
+
+/* A SHARED TICKET SOLD, here: every member of its share hears at once, at
+ * the top priority, through mute and quiet hours (it is locked, like the
+ * double-sale alarm), one push per sale each, worded for them
+ * (core/ticketalerts.js sharedSold), and a row in their alerts (their PCs
+ * and Inbox). Each is claimed first, as a PC claims it, so it goes once
+ * whoever gets there first. -> how many pushes went */
+export async function pushSharedSold() {
+  const m = store.mirror;
+  if (!m || !store.user || store.demo) return 0;
+  const T = SK.ticketAlerts;
+  const def = SK.settings.notifyType('sharedSold') || { tags: ['rotating_light'] };
+  const now = Date.now();
+  let sent = 0;
+  for (const a of T.sharedSold(ticketsX(m, me(), now))) {
+    for (const uid of T.usersOf(a.share)) {
+      try {
+        if (!m.profiles[uid]) continue;
+        const it = T.sharedSold(ticketsX(m, uid, now)).find(x => x.key === a.key) || a;
+        if (!(await claimOnce(uid, a.key))) continue;
+        const msg = T.message('sharedSold', [it]);
+        await must(supa.from('alerts').insert([{
+          user_id: uid, event_key: m.events[it.group] ? it.group : null, request_id: null, type: 'sharedSold',
+          title: msg.title, message: msg.message, click: msg.click || null, data: { buttons: [] }, created_by: 'app'
+        }])).catch(() => {});
+        const cfg = settingsFor(m, uid, {});
+        const push = await publish(cfg, { title: msg.title, message: msg.message, priority: 5, tags: def.tags, click: msg.click });
+        if (push.ok) sent++;
+      } catch (e) {
+        console.warn('[seat-tracker] shared sale push:', e.message);
+      }
+    }
+  }
+  return sent;
 }
 
 /* ---------------- phone (ntfy) -------------------------------------- */
@@ -676,7 +846,9 @@ function cleanAssigned(a, qty) {
       currency: SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL',
       ...(lek ? { lek, lekAuto: x.lekAuto !== false } : {}),
       on: DATE.test(x.on || '') ? x.on : '', where: text(x.where, 60), seats: text(x.seats, 80),
-      ...(tickets.length ? { tickets } : {})
+      ...(tickets.length ? { tickets } : {}),
+      /* who sold it (a teammate, shared tickets) and when it was recorded: kept as they are */
+      ...(x.by ? { by: text(x.by, 40) } : {}), at: Number(x.at) > 0 ? Math.round(Number(x.at)) : Date.now()
     };
   });
   const out = {
@@ -760,6 +932,8 @@ export async function savePurchase(fields) {
   const p = toPurchase(saved);
   store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
   await afterPurchase(p, before);
+  /* shared tickets sold elsewhere: every teammate in on them hears at once */
+  if (own.some(t => t.shareId) && p.assigned.other.length) await pushSharedSold().catch(e => console.warn('[seat-tracker] shared sale push:', e.message));
   return p;
 }
 
@@ -836,6 +1010,39 @@ function ownTicket(id) {
   if (!t) throw new Error('That ticket no longer exists.');
   if (t.userId !== me()) throw new Error('That ticket belongs to someone else.');
   return t;
+}
+
+/* A ticket you may list, sell, take off or open: yours, or one a teammate
+ * shares with you (theirs changes only through the share_* functions) */
+function ticketFor(id) {
+  const m = store.mirror || {};
+  const own = (m.tickets || {})[id];
+  if (own) { if (own.userId !== me()) throw new Error('That ticket belongs to someone else.'); return own; }
+  const t = (m.sharedTickets || {})[id];
+  if (!t) throw new Error('That ticket no longer exists.');
+  return t;
+}
+const isMine = t => t.userId === me();
+/* a ticket row back into the mirror: yours, or a teammate's shared one */
+function putTicket(mm, row) {
+  const t = toTicket(row);
+  if (t.userId === me()) mm.tickets[t.id] = t;
+  else (mm.sharedTickets = mm.sharedTickets || {})[t.id] = t;
+}
+
+/* Tickets off a listing: your own listing (your links), or a teammate's
+ * listing of shared tickets (the double-sale alarm's Done, by anyone in the
+ * share: the database's share_unlink). -> how many */
+async function dropLinks(listingId, ids) {
+  const lid = String(listingId);
+  if ((store.mirror.listings || {})[lid]) await must(supa.from('listing_tickets').delete().eq('listing_id', lid).in('ticket_id', ids));
+  else await must(supa.rpc('share_unlink', { p_listing: lid, p_ids: ids })).catch(e => { throw shareErr(e); });
+  store.mutate(m => {
+    const keep = k => !(k.listingId === lid && ids.includes(k.ticketId));
+    m.ticketLinks = (m.ticketLinks || []).filter(keep);
+    m.sharedLinks = (m.sharedLinks || []).filter(keep);
+  });
+  return ids.length;
 }
 
 /* one page -> a ticket row (no file yet) */
@@ -1156,20 +1363,23 @@ export async function linkTickets(listingId, ticketIds) {
   const l = m.listings[String(listingId)];
   if (!l) throw new Error('That listing is not saved yet: read your viagogo listings on a PC first.');
   if (l.userId !== userId) throw new Error('That listing belongs to someone else.');
-  const links = m.ticketLinks || [];
+  /* your links, and a teammate's of shared tickets (the double listing
+   * check is per person: shared tickets are on each one's listings at once) */
+  const links = (m.ticketLinks || []).concat(m.sharedLinks || []);
   const ids = [...new Set((ticketIds || []).map(String))].filter(id => !links.some(k => k.listingId === l.id && k.ticketId === id));
   if (!ids.length) return 0;
-  for (const id of ids) ownTicket(id);
+  for (const id of ids) ticketFor(id);
+  const tk = id => (m.tickets || {})[id] || (m.sharedTickets || {})[id];
   if (isActive(l)) {
     const market = l.market || 'viagogo';
     for (const id of ids) {
       const other = links.find(k => k.ticketId === id && k.listingId !== l.id && m.listings[k.listingId]
         && (m.listings[k.listingId].market || 'viagogo') === market && isActive(m.listings[k.listingId]));
-      if (other) throw new Error(`${ticketLabel(m.tickets[id])} is already on listing #${String(other.listingId).slice(-5)}: take it off there first.`);
+      if (other) throw new Error(`${ticketLabel(tk(id))} is already on listing #${String(other.listingId).slice(-5)}: take it off there first.`);
     }
     if (l.tickets !== null && l.tickets !== undefined) {
-      const held = links.filter(k => k.listingId === l.id && m.tickets[k.ticketId] && !m.tickets[k.ticketId].saleId).length;
-      const adding = ids.filter(id => !m.tickets[id].saleId).length;
+      const held = links.filter(k => k.listingId === l.id && tk(k.ticketId) && !tk(k.ticketId).saleId).length;
+      const adding = ids.filter(id => !tk(id).saleId).length;
       if (held + adding > l.tickets) {
         throw new Error(`That listing holds ${l.tickets} and has ${held} of your tickets on it: pick ${Math.max(0, l.tickets - held)} at most.`);
       }
@@ -1182,29 +1392,35 @@ export async function linkTickets(listingId, ticketIds) {
 }
 
 export async function unlinkTicket(listingId, ticketId) {
-  ownTicket(String(ticketId));
-  await must(supa.from('listing_tickets').delete().eq('listing_id', String(listingId)).eq('ticket_id', String(ticketId)));
-  store.mutate(m => { m.ticketLinks = (m.ticketLinks || []).filter(k => !(k.listingId === String(listingId) && k.ticketId === String(ticketId))); });
+  ticketFor(String(ticketId));
+  await dropLinks(listingId, [String(ticketId)]);
 }
 
-/* which tickets a viagogo sale took (null: not sold) */
+/* Which tickets a sale took (null: not sold). A sale of yours, or a
+ * teammate's of shared tickets; a teammate's shared ticket is marked
+ * through the database's share_sell. */
 export async function setTicketSale(ticketIds, saleId) {
   const userId = me();
   const m = store.mirror;
   const ids = [...new Set((ticketIds || []).map(String))];
   if (!ids.length) return 0;
-  for (const id of ids) ownTicket(id);
+  const tix = ids.map(ticketFor);
   if (saleId) {
-    const s = (m.sales || {})[saleId];
-    if (!s || s.userId !== userId) throw new Error('That sale is not saved yet: scan My Sales on a PC first.');
-    const already = Object.values(m.tickets || {}).filter(t => t.saleId === saleId && !ids.includes(t.id)).length;
+    const s = (m.sales || {})[saleId] || (m.sharedSales || {})[saleId];
+    if (!s) throw new Error('That sale is not saved yet: scan My Sales on a PC first.');
+    if (s.userId !== userId && tix.some(t => !t.shareId)) throw new Error('That sale is a teammate\'s: it takes only tickets you share with them.');
+    const all = Object.values(m.tickets || {}).concat(Object.values(m.sharedTickets || {}));
+    const already = all.filter(t => t.saleId === saleId && !ids.includes(t.id)).length;
     if (Number(s.tickets) > 0 && already + ids.length > Number(s.tickets)) {
       throw new Error(`That sale took ${s.tickets}${already ? `, and ${already} ${already === 1 ? 'is' : 'are'} picked already` : ''}.`);
     }
   }
-  const rows = await must(supa.from('tickets').update({ sale_id: saleId || null }).in('id', ids).select()).catch(e => { throw ticketErr(e); });
-  store.mutate(mm => { for (const r of rows || []) mm.tickets[r.id] = toTicket(r); });
-  return (rows || []).length;
+  const mine = tix.filter(isMine).map(t => t.id), theirs = tix.filter(t => !isMine(t)).map(t => t.id);
+  const rows = [];
+  if (mine.length) rows.push(...((await must(supa.from('tickets').update({ sale_id: saleId || null }).in('id', mine).select()).catch(e => { throw ticketErr(e); })) || []));
+  if (theirs.length) rows.push(...((await must(supa.rpc('share_sell', { p_ids: theirs, p_sale: saleId || null })).catch(e => { throw shareErr(e); })) || []));
+  store.mutate(mm => { for (const r of rows) putTicket(mm, r); });
+  return rows.length;
 }
 
 /* a ticket's own details, as printed (or as corrected) */
@@ -1285,13 +1501,20 @@ export async function pickReserved(id, ticketIds) {
   const ids = [...new Set((ticketIds || []).map(String))];
   if (ids.length > r.tickets) throw new Error(`It holds ${r.tickets}: pick ${r.tickets} at most.`);
   for (const tid of ids) {
-    const t = ownTicket(tid);
+    const t = ticketFor(tid);
     if (t.saleId) throw new Error(`${ticketLabel(t)} is sold already.`);
   }
-  const drop = Object.values(store.mirror.tickets || {}).filter(t => t.reservationId === r.id && !ids.includes(t.id)).map(t => t.id);
-  const put = (rows) => store.mutate(m => { for (const x of rows || []) m.tickets[x.id] = toTicket(x); });
-  if (drop.length) put(await must(supa.from('tickets').update({ reservation_id: null }).in('id', drop).select()).catch(e => { throw ticketErr(e); }));
-  if (ids.length) put(await must(supa.from('tickets').update({ reservation_id: r.id }).in('id', ids).select()).catch(e => { throw ticketErr(e); }));
+  const all = Object.values(store.mirror.tickets || {}).concat(Object.values(store.mirror.sharedTickets || {}));
+  const drop = all.filter(t => t.reservationId === r.id && !ids.includes(t.id));
+  const put = (rows) => store.mutate(m => { for (const x of rows || []) putTicket(m, x); });
+  /* yours straight; a teammate's shared ticket through share_reserve */
+  const mark = async (list, to) => {
+    const mine = list.filter(isMine).map(t => t.id), theirs = list.filter(t => !isMine(t)).map(t => t.id);
+    if (mine.length) put(await must(supa.from('tickets').update({ reservation_id: to }).in('id', mine).select()).catch(e => { throw ticketErr(e); }));
+    if (theirs.length) put(await must(supa.rpc('share_reserve', { p_ids: theirs, p_reservation: to })).catch(e => { throw shareErr(e); }));
+  };
+  if (drop.length) await mark(drop, null);
+  if (ids.length) await mark(ids.map(ticketFor), r.id);
   return ids.length;
 }
 
@@ -1313,6 +1536,8 @@ export async function confirmReservation(id) {
   const r = ownReservation(id);
   const sale = await must(supa.rpc('confirm_reservation', { p_id: r.id })).catch(e => { throw ticketErr(e); });
   await refreshReservation(r, sale);
+  /* viagogo said yes to shared tickets: every teammate in on them hears at once */
+  if (Object.keys(store.mirror.shares || {}).length) await pushSharedSold().catch(e => console.warn('[seat-tracker] shared sale push:', e.message));
   return sale || null;
 }
 
@@ -1460,18 +1685,19 @@ export function deleteDepositWithUndo(id, label) {
   }, 5200);
 }
 
-/* a short-lived link to a ticket's PDF (download: saved as a file, not opened) */
+/* a short-lived link to a ticket's PDF (download: saved as a file, not opened);
+ * a teammate's shared ticket too (the members read its PDF, schema.sql) */
 export async function ticketFileUrl(id, opts = {}) {
-  const t = ownTicket(id);
+  const t = ticketFor(id);
   if (!t.filePath) throw new Error('This ticket\'s PDF was deleted after the event.');
   const name = `ticket-${(t.serial || t.seat || t.id).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
   const out = await must(supa.storage.from('tickets').createSignedUrl(t.filePath, 120, opts.download ? { download: name } : undefined));
   return { url: out.signedUrl, name };
 }
 
-/* the PDF itself, for sharing it on */
+/* the PDF itself, for sharing it on (a shared ticket's too) */
 export async function ticketFile(id) {
-  const t = ownTicket(id);
+  const t = ticketFor(id);
   if (!t.filePath) throw new Error('This ticket\'s PDF was deleted after the event.');
   const blob = await must(supa.storage.from('tickets').download(t.filePath));
   const name = `ticket-${(t.serial || t.seat || t.id).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
@@ -1503,7 +1729,9 @@ async function autoSell() {
   const v = store.view;
   if (!v || !v.inventory) return 0;
   let n = 0;
-  for (const x of autoSellPlan(v.inventory.toPick)) n += await setTicketSale(x.ticketIds, x.saleId).catch(() => 0);
+  /* your own sales: a teammate's (shared tickets) their own phone or PC matches */
+  const userId = me();
+  for (const x of autoSellPlan(v.inventory.toPick.filter(p => p.sale.userId === userId))) n += await setTicketSale(x.ticketIds, x.saleId).catch(() => 0);
   return n;
 }
 
@@ -1511,7 +1739,8 @@ async function autoSell() {
 async function autoReserve() {
   const v = store.view;
   if (!v || !v.inventory || !v.inventory.reservations) return 0;
-  const picks = v.inventory.reservations.filter(x => x.r.seats && !x.picked.length)
+  const userId = me();
+  const picks = v.inventory.reservations.filter(x => x.r.userId === userId && x.r.seats && !x.picked.length)
     .map(x => ({ sale: { id: x.r.id, seats: x.r.seats, tickets: x.r.tickets, row: '' }, matched: 0, candidates: x.candidates }));
   let n = 0;
   for (const p of autoSellPlan(picks)) n += await pickReserved(p.saleId, p.ticketIds).catch(() => 0);
@@ -1523,7 +1752,9 @@ async function autoReserve() {
 async function autoJoin() {
   const v = store.view;
   if (!v || !v.inventory || !v.inventory.reservations) return 0;
-  const all = v.inventory.reservations;
+  /* yours: a teammate's reservation (on their listing of shared tickets) is theirs to join */
+  const userId = me();
+  const all = v.inventory.reservations.filter(y => y.r.userId === userId);
   let n = 0;
   for (const x of all.filter(y => y.r.confirmedAt && y.sales.length === 1)) {
     const same = all.filter(y => y.r.confirmedAt && y.r.listingId === x.r.listingId && y.r.tickets === x.r.tickets);

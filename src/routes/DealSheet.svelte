@@ -52,7 +52,9 @@
   const addPurchase = () => router.swapSheet({ kind: 'purchase', eventKey: r.eventKey, requestId: r.id }, { tab });
   /* the lots this listing's tickets come from, and what no lot covers yet */
   const cov = $derived(l && v && v.inventory ? v.inventory.cover[l.id] || null : null);
-  const covLots = $derived(cov ? cov.lots.map(x => ({ ...x, email: (v.accounts.find(a => a.id === x.lot.p.accountId) || {}).email || 'deleted account' })) : []);
+  /* a teammate's lot (shared tickets): theirs, by name, not an account of yours */
+  const covLots = $derived(cov ? cov.lots.map(x => ({ ...x, email: x.lot.mine === false ? `${x.lot.p.owner}'s lot · shared`
+    : ((v.accounts.find(a => a.id === x.lot.p.accountId) || {}).email || 'deleted account') + (x.lot.shares && x.lot.shares.length ? ' · shared' : '') })) : []);
   const noLot = $derived(cov ? cov.sold + cov.listed : 0);
   const addLotFor = () => router.swapSheet({ kind: 'purchase', listingId: l.id }, { tab });
   const openPurchase = id => router.swapSheet({ kind: 'purchase', id }, { tab });
@@ -72,15 +74,17 @@
   const tState = e => (e.state === 'sold' ? (e.guess ? 'sold? pick which' : e.other ? 'sold elsewhere' : 'sold')
     : e.state === 'reserved' ? (e.reservation && e.reservation.confirmedAt ? 'sold, waiting for its sale' : e.guess ? 'reserved? pick which' : 'reserved')
     : e.state === 'listed' ? 'listed' : e.state === 'unsold' ? 'unsold' : 'not listed');
-  /* your tickets for this event not sold yet and not on it; one on another
-   * active listing of the same market cannot come (it is shown, greyed) */
+  /* your tickets for this event not sold yet and not on it (shared ones a
+   * teammate bought too); one on another active listing of yours of the same
+   * market cannot come (it is shown, greyed). A teammate's listing of a shared
+   * ticket does not stop it: each of you lists them, whoever sells first. */
   const candidates = $derived.by(() => {
     if (!l || !inv) return [];
     const g = inv.byKey[inv.keyOf(l)];
     const market = l.market || 'viagogo';
     return ((g && g.lots) || []).filter(x => x.kind === 'tickets').flatMap(x => x.tickets
       .filter(e => (e.state === 'free' || e.state === 'listed') && !linkedIds.has(e.ticket.id))
-      .map(e => ({ e, lot: x, on: e.links.find(o => o.id !== l.id && (o.market || 'viagogo') === market && ['active', 'pending'].includes(o.statusKind)) || null })));
+      .map(e => ({ e, lot: x, on: e.links.find(o => !o.partner && o.id !== l.id && (o.market || 'viagogo') === market && ['active', 'pending'].includes(o.statusKind)) || null })));
   });
   let choosing = $state(false);
   let chosenT = $state(new Set());

@@ -46,7 +46,8 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
-    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing } from '../lib/actions.js';
+    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere } from '../lib/actions.js';
+  import ShareCard from '../ui/ShareCard.svelte';
   import { isReceived } from '../lib/tickets.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
@@ -59,7 +60,10 @@
   const P = SK.profit;
   const v = $derived(store.view);
   const inv = $derived(v ? v.inventory : null);
-  const p = $derived(id && v ? v.purchases.find(x => x.id === id) || null : null);
+  /* yours, or a teammate's whose tickets they share with you (partner: only
+   * the shared tickets, and only what a partner may do to them) */
+  const p = $derived(id && v ? v.purchases.find(x => x.id === id) || (v.sharedPurchases || []).find(x => x.id === id) || null : null);
+  const partner = $derived(!!(p && p.partner));
   const listing0 = $derived(listingId && v ? v.listings.find(l => l.id === listingId) || null : null);
   const sale0 = $derived(saleId && v ? v.sales.find(s => s.id === saleId) || null : null);
 
@@ -280,6 +284,16 @@
     const q = Number(sell.qty) || 0;
     if (q < 1 || q > sellMax) return;
     const a = assignedOf(p);
+    if (partner) {
+      /* shared tickets of a teammate's lot, sold by you: on their lot, the money with you */
+      const took = sellable.slice(0, q);
+      const lekNow = sellLek();
+      const out = await run(() => sellSharedElsewhere(p.id, { ticketIds: took.map(e => e.ticket.id), price: sell.price, currency: sell.currency,
+        lek: lekNow.lekAuto ? null : lekNow.lek, on: sell.on, where: sell.where, seats: sell.seats || took.map(e => e.ticket.seat).filter(Boolean).join(', ') }),
+        `${plural(took.length, 'ticket')} sold: every partner hears now${took.some(e => e.listings.length) ? '. Take them off their listings too' : ''}`);
+      if (out !== undefined) { selling = false; chosen = new Set(); flashRow('o:' + out.id); }
+      return;
+    }
     if (isTickets) {
       /* the ticked tickets (else the first not sold); the ones listed say so */
       const took = sellable.slice(0, q);
@@ -329,6 +343,8 @@
   }
   async function dropSale(o) {
     if (!confirm(`Remove this sale of ${plural(o.qty, 'ticket')}? They go back to the lot.`)) return;
+    /* a teammate's lot, or a sale a teammate recorded on yours: through the database's share_drop_elsewhere */
+    if (partner || (o.by && o.by !== v.me)) { await run(() => unsellSharedElsewhere(p.id, o.id), 'Sale removed'); return; }
     const a = assignedOf(p);
     a.other = a.other.filter(x => x.id !== o.id);
     await persist(a, 'Sale removed');
@@ -465,6 +481,50 @@
   }
   const uploadPdf = () => router.swapSheet({ kind: 'newlot', purchaseId: p.id });
 
+  /* ---------------- shared with teammates ----------------
+   * The buyer ticks tickets (or the whole lot) and shares them: each one's
+   * share a number of them, equal to start (the buyer takes an odd one).
+   * Until one of them sells it can change or stop; then it stays. */
+  const splits = $derived(lotOf && lotOf.shares ? lotOf.shares : []);
+  const shareOf = t => (t.shareId ? splits.find(s => s.share.id === t.shareId) || null : null);
+  const nameOfUser = u => ((v && v.team.find(x => x.userId === u)) || {}).name || 'someone';
+  const whoseTicket = e => (!e.splitTo ? '' : e.splitTo === v.me ? 'yours' : `${nameOfUser(e.splitTo)}'s`);
+  let sh = $state(null);                     // { id, ids: [ticketId], qty: { userId: n } } while sharing
+  const shTotal = $derived(sh ? Object.values(sh.qty).reduce((n, q) => n + (Number(q) || 0), 0) : 0);
+  const shPeople = $derived(sh ? Object.keys(sh.qty).filter(u => sh.qty[u] > 0) : []);
+  /* even shares of n among people (the buyer, first, takes what is left over) */
+  function evenOut(people, n) {
+    const out = Object.fromEntries(people.map(u => [u, Math.floor(n / people.length)]));
+    let left = n - Object.values(out).reduce((a, b) => a + b, 0);
+    for (const u of people) { if (left <= 0) break; out[u]++; left--; }
+    return out;
+  }
+  function openShare(existing = null) {
+    if (panel === 'share' && !existing) { panel = ''; sh = null; return; }
+    if (existing) {
+      sh = { id: existing.share.id, ids: existing.tickets.map(e => e.ticket.id), qty: Object.fromEntries(existing.share.members.map(m => [m.user, m.qty])) };
+    } else {
+      const free = (chosenE.length ? chosenE : lotOf.tickets).filter(e => !e.ticket.saleId && !e.other && !e.ticket.shareId);
+      sh = { id: null, ids: free.map(e => e.ticket.id), qty: { [v.me]: free.length } };
+    }
+    panel = 'share';
+  }
+  function toggleMate(u) {
+    const people = sh.qty[u] > 0 ? shPeople.filter(x => x !== u) : [...shPeople, u];
+    const ordered = [v.me, ...people.filter(x => x !== v.me)];
+    sh.qty = Object.assign(Object.fromEntries(Object.keys(sh.qty).map(x => [x, 0])), evenOut(ordered, sh.ids.length));
+  }
+  async function saveSharing() {
+    const members = [v.me, ...shPeople.filter(u => u !== v.me)].map(u => ({ user: u, qty: Number(sh.qty[u]) || 0 })).filter(m => m.qty > 0);
+    const names = members.filter(m => m.user !== v.me).map(m => nameOfUser(m.user)).join(', ');
+    const ok = await run(() => saveShare(p.id, { shareId: sh.id, ticketIds: sh.ids, members }), `${plural(sh.ids.length, 'ticket')} shared with ${names}`);
+    if (ok !== undefined) { panel = ''; sh = null; chosen = new Set(); }
+  }
+  async function stopSharing(s) {
+    if (!confirm('Stop sharing these tickets? They are yours alone again, and come off your teammates\' listings here (take them off on viagogo and StubHub too).')) return;
+    await run(() => dropShare(s.share.id), 'Not shared any more');
+  }
+
   let newEmail = $state('');
   let adding = $state(false);
   async function addEmail() {
@@ -557,6 +617,7 @@
       {:else}<p class="evlink plain">{evName || 'viagogo event'}{g && g.time !== null ? ` · ${fromToday(g.time)}` : ''} · viagogo</p>{/if}
       <h2 class="big">{sectorName || 'No section'} · {plural(x.qty, 'ticket')}</h2>
       {#if x.seats}<p class="seats">Seats {x.seats}</p>{/if}
+      {#if partner}<p class="seats">Shared with you by {p.owner}, who bought them</p>{/if}
       <div class="minibar" aria-hidden="true">
         <i class="sold" style:width="{pct(x.sold)}%"></i><i class="listed" style:width="{pct(x.listed)}%"></i><i class="reserved" style:width="{pct(x.reserved)}%"></i>
         <i class="unlisted" style:width="{pct(x.free)}%"></i><i class="gone" style:width="{pct(x.unsold)}%"></i>
@@ -567,6 +628,16 @@
     {#if frozen}
       <p class="note">This lot is from before tickets were kept one by one. It stays as it is, counted: you can only correct its Spent (what the bank charged) or delete it.</p>
     {/if}
+
+    {#each splits as s (s.share.id)}
+      <ShareCard split={s} me={v.me} />
+      {#if s.mine && !s.sold.length && !partner}
+        <div class="sellbtns wrapbtns">
+          <button class="btn small" onclick={() => openShare(s)} disabled={busy}>Change share</button>
+          <button class="btn small" onclick={() => stopSharing(s)} disabled={busy}>Stop sharing</button>
+        </div>
+      {/if}
+    {/each}
 
     {#if x.unsold && !selling && !frozen}
       <p class="note">The event is over and {plural(x.unsold, 'ticket')} of this lot {x.unsold === 1 ? 'is' : 'are'} not counted as sold. Sold them? <button class="inl" onclick={startSell}>Add sale</button></p>
@@ -614,12 +685,16 @@
     <div class="box">
       {#if ev}<div class="line"><span>Sector</span><b>{sectorName || '—'}</b></div>{:else}<div class="line"><span>Section</span><b>{p.section || '—'}</b></div>{/if}
       <div class="line"><span>Seats</span><b>{x.seats || '—'}</b></div>
-      {#if req}
+      {#if partner}
+        <div class="line"><span>Bought by</span><b class="ell">{p.owner}</b></div>
+      {:else if req}
         <button class="line link" onclick={openRequest}><span>Request</span><b>#{req.num} {req.code} ×{req.qty}{req.client ? ` · ${req.client}` : ''}<Icon name="chev" size={16} /></b></button>
       {:else if ev}<div class="line"><span>Request</span><b class="muted">none</b></div>{/if}
-      <div class="line"><span>Account</span><b class="ell">{email}</b></div>
+      {#if !partner}<div class="line"><span>Account</span><b class="ell">{email}</b></div>{/if}
       <div class="line"><span>Paid</span><b class="num">{Number(p.price) > 0 ? `${money(p.price, p.currency)} each` : x.each !== null ? `${lek(x.each)} each (price list)` : 'no price'}</b></div>
-      {#if spending && sp}
+      {#if partner}
+        <div class="line"><span>Spent{splits.length ? ' (theirs, for these)' : ''}</span><b class="num">{x.costL !== null ? lek(x.costL) : '—'}</b></div>
+      {:else if spending && sp}
         <div class="spentedit" use:reveal={'center'}>
           <SpentField bind:total={sp.total} bind:auto={sp.auto} autoL={viewAutoL} qty={x.qty} foreign={foreignOf(p.price, x.qty)} currency={p.currency} day={p.boughtOn} />
           <div class="sellbtns">
@@ -643,6 +718,7 @@
       <div><span>{netL === null ? 'Result' : netL >= 0 ? 'Covered' : x.inHand ? 'At risk' : 'Lost'}</span>
         <b class="num" class:ok={netL !== null && netL >= 0} class:bad={netL !== null && netL < 0}>{netL === null ? '—' : lek(netL, true)}</b></div>
     </div>
+    {#if splits.length}<p class="tiny muted pad">{partner ? 'These tickets\' money as a whole' : 'The whole lot\'s money'}: the share above says each one's.</p>{/if}
 
     {#if isTickets}
       <div class="sechead"><h3 class="section-title">Tickets · {x.qty}</h3>
@@ -655,7 +731,7 @@
               <input type="checkbox" class="pickbox" checked={chosen.has(t.id)} onchange={() => pickT(t.id)} aria-label="Tick {seatLine(t)}" />
               <button class="grow plainbtn" onclick={() => openEdit(t)} aria-expanded={panel === 'edit:' + t.id}>
                 <b>{seatLine(t)}{t.sectorText ? ` · ${t.sectorText}` : ''}</b>
-                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '')).join(', ')}` : ''}</small>
+                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '') + (l.partner ? ` (${l.owner}'s)` : '')).join(', ')}` : ''}{t.shareId ? ' · shared' : ''}{e.splitTo ? ` · ${whoseTicket(e)}` : ''}</small>
                 <span class="stl"><StatusPill status={e.status.key} badges={e.status.badges} />{#if e.guess}<small class="guess">{e.state === 'reserved' ? 'which are reserved? pick them on the listing' : 'which sold? pick them'}</small>{/if}</span>
               </button>
               {#if t.filePath}
@@ -663,10 +739,20 @@
                 <button class="ib" onclick={() => share(t)} disabled={busy} aria-label="Share the PDF of {seatLine(t)}"><Icon name="share" size={18} /></button>
               {:else if t.delivery === 'mobile'}
                 {#if isReceived(t)}<small class="gone">transfer came</small>
+                {:else if partner}<small class="gone">transfer not come yet</small>
                 {:else}<button class="btn small" onclick={() => receive([t.id], true)} disabled={busy}>Came</button>{/if}
               {:else}<small class="gone">{t.fileGoneAt ? 'PDF deleted after the event' : 'no PDF yet'}</small>{/if}
             </div>
-            {#if panel === 'edit:' + t.id && td}
+            {#if panel === 'edit:' + t.id && td && partner}
+              <!-- a teammate's ticket: theirs to change; its PDF is yours to read, save and share -->
+              <div class="tkedit" use:reveal={ticketId === t.id ? 'center' : ''}>
+                <p class="tiny muted pin">{S.label(e.status.key)}{t.serial ? ` · ${t.serial}` : ''}{t.sectorText ? ` · ${t.sectorText}` : ''}. {p.owner} bought it: only they change it.</p>
+                <div class="sellbtns wrapbtns">
+                  {#if t.filePath}<button class="btn small" onclick={() => run(() => downloadTicket(t.id))} disabled={busy}><Icon name="download" size={16} /> Save PDF</button>
+                  {:else}<small class="tiny muted">No PDF yet: {p.owner} adds it.</small>{/if}
+                </div>
+              </div>
+            {:else if panel === 'edit:' + t.id && td}
               <div class="tkedit" use:reveal={ticketId === t.id ? 'center' : ''}>
                 <label class="field"><span>Status{e.status.pinned ? ' · set by hand' : ''}</span>
                   <select class="input" value={e.status.key} onchange={ev0 => pinTo(e, ev0.currentTarget.value)} disabled={busy}>
@@ -714,10 +800,14 @@
           {#if chosenE.some(e => e.listings.length)}<button class="btn small" onclick={takeOffListings} disabled={busy}>Take off</button>{/if}
           <button class="btn small" onclick={() => (panel = panel === 'sale' ? '' : 'sale')} disabled={busy || !sellable.length}>Sold in a sale</button>
           {#if chosenE.some(e => e.ticket.saleId)}<button class="btn small" onclick={notSold} disabled={busy}>Not sold</button>{/if}
+          {#if !partner && chosenE.some(e => !e.ticket.saleId && !e.other && !e.ticket.shareId)}<button class="btn small" onclick={() => openShare()} disabled={busy}>Share…</button>{/if}
         </div>
-      {:else}<p class="tiny muted pad">Tick tickets to put them on a listing or mark them sold. Tap one for its details and its PDF.</p>{/if}
+      {:else}
+        <p class="tiny muted pad">Tick tickets to put them on a listing or mark them sold{partner ? '' : ', or to share them with a teammate who bought them with you'}. Tap one for its details and its PDF.
+          {#if !partner && !splits.length && x.tickets.some(e => !e.ticket.saleId && !e.other)}<button class="inl" onclick={() => openShare()} disabled={busy}>Share the whole lot</button>{/if}</p>
+      {/if}
 
-      {#if noPdf.length && !frozen}
+      {#if noPdf.length && !frozen && !partner}
         <!-- tickets waiting for their PDF: its pages fill them in -->
         <div class="upl">
           <span class="grow"><b>{noPdf.length === x.qty ? 'Got the PDF?' : `${plural(noPdf.length, 'ticket')} still without PDF`}</b>
@@ -725,7 +815,7 @@
           <button class="btn small" onclick={uploadPdf} disabled={busy}><Icon name="file" size={16} /> Upload PDF</button>
         </div>
       {/if}
-      {#if notCame.length > 1}
+      {#if notCame.length > 1 && !partner}
         <div class="upl">
           <span class="grow"><b>{plural(notCame.length, 'transfer')} not come yet</b><small>Mobile transfers: tap Came on each, or all at once.</small></span>
           <button class="btn small" onclick={() => receive(notCame.map(e => e.ticket.id), true)} disabled={busy}>All came</button>
@@ -761,6 +851,30 @@
           </div>
           <p class="tiny muted pad">The same tickets can stay on viagogo too. Once one side sells, the other must come down: the app and the PCs alarm every minute until it does.</p>
           <button class="btn" onclick={() => (panel = '')}>Cancel</button>
+        </div>
+      {:else if panel === 'share' && sh}
+        <!-- teammates who bought these with you: each one's share, the cost split by it -->
+        <div class="sellbox" use:reveal={'start'}>
+          <h3 class="section-title">Share {plural(sh.ids.length, 'ticket')}</h3>
+          <div class="box">
+            <div class="line"><span class="grow"><b>You</b><small>you bought them: the first ticket sold is yours</small></span>
+              <Stepper value={sh.qty[v.me] || 0} min={1} max={sh.ids.length} label="your share" onchange={n => (sh.qty = Object.assign({}, sh.qty, { [v.me]: n }))} /></div>
+            {#each v.team.filter(x => !x.me) as m (m.userId)}
+              <div class="line">
+                <label class="grow mate"><input type="checkbox" checked={sh.qty[m.userId] > 0} onchange={() => toggleMate(m.userId)} /> <b>{m.name}</b></label>
+                {#if sh.qty[m.userId] > 0}
+                  <Stepper value={sh.qty[m.userId]} min={1} max={sh.ids.length} label="{m.name}'s share" onchange={n => (sh.qty = Object.assign({}, sh.qty, { [m.userId]: n }))} />
+                {/if}
+              </div>
+            {:else}<p class="tiny muted pad">Nobody else is on the team yet.</p>{/each}
+          </div>
+          <p class="tiny" class:warn={shTotal !== sh.ids.length} class:muted={shTotal === sh.ids.length}>
+            {shTotal === sh.ids.length ? `${plural(sh.ids.length, 'ticket')}: the cost is split by these shares, and sold tickets go round you all in this order, you first.` : `The shares add up to ${shTotal}: make them ${sh.ids.length}.`}</p>
+          <p class="tiny muted pad">Each of you can list them on your own viagogo and StubHub. Whoever sells first, every one of you hears at once, and the alarm rings until they are off everyone's listings.</p>
+          <div class="sellbtns">
+            <button class="btn" onclick={() => { panel = ''; sh = null; }} disabled={busy}>Cancel</button>
+            <button class="btn primary grow1" onclick={saveSharing} disabled={busy || shTotal !== sh.ids.length || shPeople.length < 2}>{busy ? 'Saving…' : 'Share'}</button>
+          </div>
         </div>
       {:else if panel === 'sale'}
         <div class="sellbox" use:reveal={'start'}>
@@ -831,7 +945,7 @@
             {:else}
               <span class="grow">
                 <b>Sale {i + 1} · {plural(o.qty, 'ticket')}{o.qty < (o.sale.tickets || 0) ? ` of ${o.sale.tickets}` : ''}</b>
-                <small>{shortDate(o.sale.soldOn) || '—'} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}{o.via === 'hand' ? ' · put here by hand' : ''}</small>
+                <small>{shortDate(o.sale.soldOn) || '—'} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}{o.via === 'hand' ? ' · put here by hand' : ''}{o.sale.partner ? ` · ${o.sale.owner}'s sale` : ''}</small>
               </span>
             {/if}
             {#if isTickets || frozen}
@@ -853,7 +967,8 @@
           <div class="line" use:reveal={fresh === 'o:' + o.id}>
             <span class="grow"><b>{plural(o.qty, 'ticket')}{o.where ? ` · ${o.where}` : ''}</b>
               <small>{o.on ? shortDate(o.on) + ' · ' : ''}{Number(o.price) > 0 ? `${money(o.price, o.currency)} each` : 'no price'}{Number(o.lek) > 0 && o.currency !== 'ALL' ? ` · ${lek(o.lek)}${o.lekAuto ? ' at the day\'s rate' : ' received'}` : ''}{o.seats ? ` · seats ${o.seats}` : ''}</small></span>
-            {#if !frozen}<button class="x" onclick={() => dropSale(o)} disabled={busy} aria-label="Remove this sale"><Icon name="trash" size={16} /></button>{/if}
+            {#if o.by && o.by !== v.me}<small class="seatnote">by {nameOfUser(o.by)}</small>{/if}
+            {#if !frozen && (!partner || o.by === v.me)}<button class="x" onclick={() => dropSale(o)} disabled={busy} aria-label="Remove this sale"><Icon name="trash" size={16} /></button>{/if}
           </div>
         {/each}
       </div>
@@ -862,6 +977,9 @@
     {#snippet footer()}
       {#if frozen}
         <button class="btn danger" onclick={remove} disabled={busy} aria-label="Delete lot"><Icon name="trash" size={18} /> Delete</button>
+      {:else if partner}
+        <!-- a teammate's lot: they edit it; you record a sale of the shared tickets -->
+        <button class="btn primary block" onclick={startSell} disabled={busy || selling || (sellMax < 1 && !(openSales.length && freeRoom))}>{sellMax < 1 ? 'All sold' : 'Add sale'}</button>
       {:else}
         <button class="btn" onclick={startEdit} disabled={busy || placing || selling}><Icon name="edit" size={18} /> Edit</button>
         <button class="btn primary block" onclick={startSell} disabled={busy || selling || placing || (sellMax < 1 && !(openSales.length && freeRoom))}>{sellMax < 1 ? 'All sold' : 'Add sale'}</button>
@@ -1037,6 +1155,8 @@
   .upl small { font-size: 12.5px; color: var(--muted); }
   .inlsel { border: 0; border-bottom: 1px dashed var(--accent); background: none; padding: 0 2px; font: inherit; font-weight: 650; color: var(--accent); }
   .seatnote { flex: none; font-size: 13px; color: var(--muted); }
+  .mate { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .mate input { width: 20px; height: 20px; accent-color: var(--accent); }
   .grow1 { flex: 1; }
   .spentedit { padding: 10px 0 12px; border-top: 1px solid var(--line); }
   .tag { font-size: 11.5px; font-weight: 650; color: var(--muted); background: var(--panel); padding: 1px 7px; border-radius: 99px; }

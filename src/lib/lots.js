@@ -120,6 +120,11 @@ export function groupKeyer(events) {
  * group = { key, eventKey, vgEventId, name, num, time, past, archived, tracked,
  *           lots, listings, sales, toBuy, total }
  * tickets: your ticket rows; links: [{ listingId, ticketId }]
+ * Shared tickets come in with them: a teammate's lot whose tickets they share
+ * with you (purchase.partner: lot.mine false, out of the money totals), and
+ * their listings, links, sales and reservations of the shared tickets
+ * (listing.partner / sale.partner: where those tickets went, never on your
+ * own lists or to buy). lib/shares.js splits a shared lot's money.
  * lekOf(amount, currency, at) -> lek or null when there's no rate
  * isDeposited(sale): its payout reached the bank (lib/model.js gives sales their deposit)
  * takeOff: the double-sale alarm's items (lib/model.js vitalOf), handed back as is */
@@ -146,8 +151,10 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     return g;
   };
 
-  for (const l of listings || []) group(keyOf(l), l).listings.push(l);
-  for (const s of sales || []) group(keyOf(s), s).sales.push(s);
+  /* a teammate's listing or sale (partner: shared tickets) only says where
+   * the shared tickets went: it is not on your lists, nor to buy */
+  for (const l of listings || []) { const g = group(keyOf(l), l); if (!l.partner) g.listings.push(l); }
+  for (const s of sales || []) { const g = group(keyOf(s), s); if (!s.partner) g.sales.push(s); }
 
   /* each lot's tickets, in the order of its PDF */
   const ticketsOf = {};
@@ -176,6 +183,8 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const a = assignedOf(p);
     const lot = {
       id: p.id, p, key, qty, each, priceFrom,
+      /* yours, or a teammate's whose tickets they share with you (partner): only those are in it */
+      mine: !p.partner,
       /* spentL: the Spent kept (null: none yet, so worked out, an estimate unless in lek) */
       spentL: kept ? Number(p.spentAll) : null, spentAuto: p.spentAuto !== false,
       estimate: !kept && priceFrom === 'paid' && (p.currency || 'ALL') !== 'ALL',
@@ -542,7 +551,8 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     g.badges = S.addCounts(g.lots.map(l => l.badges));
   }
 
-  for (const g of groups.values()) g.total = totalOf(g.lots, g, listings, rateNow);
+  /* the money is your own lots' (a lot shared with you is its buyer's spend: lib/shares.js splits it) */
+  for (const g of groups.values()) g.total = totalOf(g.lots.filter(l => l.mine), g, listings, rateNow);
   const held = [...groups.values()].filter(g => g.lots.length);
   /* nearest first, the past after what is coming, no date last */
   const rank = g => (g.time === null ? 2 : g.past ? 1 : 0);

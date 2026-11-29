@@ -9,6 +9,8 @@
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { lotsOf, buyOfLots } from './lots.js';
+import { splitOf } from './shares.js';
+import { sharedOf } from './shapes.js';
 
 export const ONLINE_MS = 2 * 60000;
 const ACTIVE_LISTING = /^(active|pending|live)/i;
@@ -283,12 +285,23 @@ export function pipelineOf(sales) {
  *      with its message], tickets: how many tickets are at risk } */
 export function vitalOf(m, me, now = Date.now()) {
   const T = SK.ticketAlerts;
-  const items = T.takeOff({
-    purchases: m.purchases || {}, tickets: m.tickets || {}, links: m.ticketLinks || [], listings: m.listings || {},
-    sales: m.sales || {}, reservations: m.reservations || {}, events: m.events || {}, me, now
-  });
+  const items = T.takeOff(ticketsX(m, me, now));
   const groups = T.toFix(items).map(g => Object.assign(g, { message: T.message('takeOff', g.items) }));
   return { items, groups, tickets: new Set(items.map(a => a.ticket.id)).size };
+}
+
+/* everyone's name, by user id */
+export const namesOf = m => Object.fromEntries(Object.entries((m && m.profiles) || {}).map(([u, p]) => [u, (p && p.displayName) || 'someone']));
+
+/* Your tickets and what holds or sold them, with what teammates share with
+ * you put in (SK.ticketAlerts.withShared), as core/ticketalerts.js takes
+ * them: the very rows a PC works its alarm out from */
+export function ticketsX(m, me, now = Date.now()) {
+  return SK.ticketAlerts.withShared({
+    purchases: m.purchases || {}, tickets: m.tickets || {}, links: m.ticketLinks || [], listings: m.listings || {},
+    sales: m.sales || {}, reservations: m.reservations || {}, events: m.events || {}, shares: m.shares || {},
+    names: namesOf(m), me, now, shared: sharedOf(m)
+  });
 }
 
 /* -> everything the screens need, for the signed-in person `me` */
@@ -531,7 +544,33 @@ export function buildView(m, me, opts = {}) {
   const reservations = Object.values(m.reservations || {}).filter(r => r.userId === me);
   /* the double-sale alarm, by the very rule a PC sends it */
   const vital = vitalOf(m, me, now);
-  const inventory = lotsOf({ events, purchases, listings, sales, tickets, links: ticketLinks, reservations, lekOf, rateNow, isPaid: SK.sales.isPaid, now, takeOff: vital.items });
+
+  /* Shared tickets: a teammate's lot whose tickets they share with you, and
+   * their listings, links, sales and reservations of the shared tickets
+   * (yours of a lot of theirs are your own rows, above). They go into the
+   * inventory only, so the shared tickets' states are whole; your own
+   * listings, sales, money and bank never take them in. A teammate's sale
+   * is worth what the bank credited for it once its payout came (final),
+   * else today's rate. */
+  const evTimeOf = x => { const ev = x.eventKey ? m.events[x.eventKey] : null; return ev ? evTime(ev.key) ?? eventTime(x.when, now) : eventTime(x.when, now); };
+  const partnerLots = Object.values(m.sharedLots || {}).map(p => Object.assign({}, p, { partner: true, owner: ownerName(p.userId) }));
+  const partnerListings = Object.values(m.sharedListings || {}).map(l => Object.assign({}, l, {
+    partner: true, owner: ownerName(l.userId), statusKind: SK.viagogo.listingStatus(l.status), market: l.market || 'viagogo', url: '',
+    time: evTimeOf(l), money: moneyOf(m, l, null, now)
+  }));
+  const partnerSales = Object.values(m.sharedSales || {}).map(s => {
+    const banked = Number(s.bankedAll) > 0 ? { lek: s.bankedAll, on: s.bankedOn } : null;
+    return Object.assign({}, s, {
+      partner: true, owner: ownerName(s.userId), time: evTimeOf(s),
+      money: Object.assign(SK.sales.saleMoney(s, null, live.rates, banked), { rateDay: banked ? banked.on : live.day, depositId: banked ? 'bank' : null })
+    });
+  });
+  const inventory = lotsOf({
+    events, purchases: purchases.concat(partnerLots), listings: listings.concat(partnerListings), sales: sales.concat(partnerSales),
+    tickets: tickets.concat(Object.values(m.sharedTickets || {})), links: ticketLinks.concat(m.sharedLinks || []),
+    reservations: reservations.concat(Object.values(m.sharedReservations || {})),
+    lekOf, rateNow, isPaid: SK.sales.isPaid, now, takeOff: vital.items
+  });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
   /* Tickets that came from a lot cost what the lot paid: that price wins
@@ -576,6 +615,21 @@ export function buildView(m, me, opts = {}) {
   /* where each sale's money stands (core/stages.js) */
   for (const s of sales) s.stage = SK.stages.saleStage(s, { eventAt: s.time, deposited: !!(s.money && s.money.depositId), now });
   const pipeline = pipelineOf(sales);
+
+  /* each share you are in, worked out (lib/shares.js): whose each sold
+   * ticket is, and who owes whom; on its lot too (lot.shares), and on each
+   * sold ticket (entry.splitTo). Nearest event first. */
+  const names = namesOf(m);
+  const shares = Object.values(m.shares || {}).map(sh => {
+    const lot = inventory.lotById[sh.purchaseId];
+    if (!lot) return null;
+    const split = splitOf({ share: sh, lot, names, me });
+    for (const x of split.sold) x.entry.splitTo = x.user;
+    const g = inventory.byKey[lot.key] || null;
+    return Object.assign(split, { id: sh.id, key: lot.key, group: g, eventName: g ? g.name : '', time: g ? g.time : null, past: !!(g && g.past),
+      buyer: sh.userId, buyerName: names[sh.userId] || 'someone', mine: sh.userId === me });
+  }).filter(Boolean).sort((a, b) => (a.past - b.past) || (a.time ?? Infinity) - (b.time ?? Infinity) || String(a.id).localeCompare(String(b.id)));
+  for (const s of shares) (s.lot.shares = s.lot.shares || []).push(s);
 
   const team = [...new Set(m.members.map(x => x.userId).concat(Object.keys(m.profiles)))]
     .map(uid => ({ userId: uid, name: ownerName(uid), me: uid === me }))
@@ -625,7 +679,9 @@ export function buildView(m, me, opts = {}) {
 
   return {
     me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank, pipeline,
-    open, attention, vital,
+    open, attention, vital, shares,
+    /* lots teammates share tickets of with you (theirs: purchase.partner) */
+    sharedPurchases: partnerLots,
     pcsOnline: devices.filter(d => d.online),
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,
     displayName: ownerName(me),

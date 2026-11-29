@@ -9,6 +9,7 @@
   import Calculator from './Calculator.svelte';
   import SalesBook from '../ui/SalesBook.svelte';
   import BankBook from '../ui/BankBook.svelte';
+  import ShareCard from '../ui/ShareCard.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
@@ -140,6 +141,17 @@
       </div>
       <p class="pipenote muted small">Done is in the bank at its deposit's rate; the rest at today's rate. Paid out = viagogo says Complete; awaiting payout = the event is over.</p>
     {/if}
+    {#if v.shares && v.shares.length && !q.trim()}
+      <!-- tickets bought with teammates: your share's result, and who owes whom
+           (the totals above stay what passed through your own accounts) -->
+      <h2 class="section-title">Shared · who owes whom</h2>
+      <div class="group shares">
+        {#each v.shares as s (s.id)}
+          <ShareCard split={s} me={v.me} compact onopen={x => router.openSheet({ kind: 'purchase', id: x.lot.id })} />
+        {/each}
+      </div>
+      <p class="pipenote muted small">An estimate at today's rate until each sale's payout reaches its seller's bank; final then, at what the bank credited.</p>
+    {/if}
     <SalesBook {sales} every={v.sales}>
       {#snippet empty()}
         <div class="empty">
@@ -182,4 +194,5 @@
   .step b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .step .n { font-size: 11px; color: var(--muted); }
   .pipenote { margin: 6px 4px 0; font-size: 12px; }
+  .group.shares { padding: 0 14px; }
 </style>

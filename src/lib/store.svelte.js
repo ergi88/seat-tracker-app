@@ -95,7 +95,7 @@ class Store {
       const d = await import('./demo.js');
       this.demo = d;
       this.user = { id: d.ME, email: 'demo@example.com' };
-      this.mirror = d.demoMirror();
+      this.mirror = d.demoShared(d.demoMirror());
       this.sync.at = Date.now();
       this.ready = true;
       setInterval(() => { this.now = Date.now(); this.sync.at = Date.now(); }, 5000);

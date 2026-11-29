@@ -48,7 +48,20 @@ export const toSale = r => ({
   soldOn: r.sold_on ? String(r.sold_on).slice(0, 10) : '',
   buyPrice: numOr(r.buy_price), buyCurrency: r.buy_currency || 'ALL', seenAt: time(r.seen_at),
   /* which market it sold on: viagogo (read by a PC), or StubHub (recorded by hand, ID "sh:<order>") */
-  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo'
+  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo',
+  /* a teammate's sale of shared tickets (shared_sales): the lek the bank
+   * credited for it once its payout came (null: not yet), and how many
+   * tickets it names, theirs you do not see too */
+  ...(r.banked_all !== undefined ? { bankedAll: numOr(r.banked_all), bankedOn: r.banked_on ? String(r.banked_on).slice(0, 10) : '', named: Number(r.named) || 0 } : {})
+});
+
+/* Teammates who bought together: the buyer shares some of a lot's tickets
+ * (tickets.shareId); members, in their order (the buyer first), each with
+ * how many of them are theirs. Sold tickets go round them in that order. */
+export const toShare = r => ({
+  id: String(r.id), userId: r.user_id, purchaseId: String(r.purchase_id),
+  members: (Array.isArray(r.members) ? r.members : []).filter(x => x && x.user).map(x => ({ user: String(x.user), qty: Math.max(0, Math.round(Number(x.qty)) || 0) })),
+  createdAt: time(r.created_at)
 });
 
 export const toTeamPrice = r => ({
@@ -115,6 +128,9 @@ export const toTicket = r => ({
   eventAt: time(r.event_at), saleId: r.sale_id || null, filePath: r.file_path || '', fileGoneAt: time(r.file_gone_at),
   delivery: r.delivery === 'mobile' ? 'mobile' : 'pdf', receivedAt: time(r.received_at), reservationId: r.reservation_id || null,
   statusPin: r.status_pin || null, pinnedOver: r.pinned_over || null,
+  /* shareId: the share it is in (teammates who bought it with you); soldAt:
+   * when its sale was recorded, the order shared tickets sold in */
+  shareId: r.share_id || null, soldAt: time(r.sold_at),
   createdAt: time(r.created_at)
 });
 
@@ -145,7 +161,10 @@ function assignedFrom(a) {
       lek: numOr(x && x.lek), lekAuto: !(x && x.lekAuto === false),
       on: str(x && x.on).slice(0, 10), where: str(x && x.where), seats: str(x && x.seats),
       /* a lot of tickets: which of them it took */
-      tickets: (x && Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean)
+      tickets: (x && Array.isArray(x.tickets) ? x.tickets : []).map(String).filter(Boolean),
+      /* shared tickets: who sold them (has the money; none: the buyer) and
+       * when it was recorded (the order shared tickets sold in) */
+      ...(x && x.by ? { by: str(x.by) } : {}), ...(x && Number(x.at) > 0 ? { at: Number(x.at) } : {})
     })).filter(x => x.qty > 0)
   };
 }
@@ -225,8 +244,28 @@ export const SPECS = [
     replace: (m, rows) => { m.depositSales = (rows || []).map(toDepositSale); } },
   /* your reservations: a cancelled one is deleted (idCol); optional, like the buy tracker */
   { name: 'reservations', table: 'reservations', ts: 'updated_at', idCol: 'id', field: 'reservations', optional: true, clear: m => { m.reservations = {}; },
-    put: (m, r) => { (m.reservations = m.reservations || {})[String(r.id)] = toReservation(r); } }
+    put: (m, r) => { (m.reservations = m.reservations || {})[String(r.id)] = toReservation(r); } },
+  /* Shared tickets: the shares you are in, and the teammates' part of them
+   * (schema.sql's shared_* views: their lot, its shared tickets, their links
+   * of them, their listings holding them, their sales of them, the
+   * reservations on those listings). Small, so fetched whole when they
+   * change; kept apart from your own, which every screen of yours reads, and
+   * put together with them only where a shared lot is worked out
+   * (SK.ticketAlerts.withShared). Optional: a database without them syncs the rest. */
+  { name: 'shares', table: 'shares', optional: true, replace: (m, rows) => { m.shares = Object.fromEntries((rows || []).map(r => [String(r.id), toShare(r)])); } },
+  { name: 'sharedLots', table: 'shared_lots', optional: true, replace: (m, rows) => { m.sharedLots = Object.fromEntries((rows || []).map(r => [String(r.id), toPurchase(r)])); } },
+  { name: 'sharedTickets', table: 'shared_tickets', optional: true, replace: (m, rows) => { m.sharedTickets = Object.fromEntries((rows || []).map(r => [String(r.id), toTicket(r)])); } },
+  { name: 'sharedLinks', table: 'shared_links', select: 'listing_id,ticket_id,user_id,created_at', optional: true, replace: (m, rows) => { m.sharedLinks = (rows || []).map(toTicketLink); } },
+  { name: 'sharedListings', table: 'shared_listings', optional: true, replace: (m, rows) => { m.sharedListings = Object.fromEntries((rows || []).map(r => [String(r.listing_id), toListing(r)])); } },
+  { name: 'sharedSales', table: 'shared_sales', optional: true, replace: (m, rows) => { m.sharedSales = Object.fromEntries((rows || []).map(r => [String(r.sale_id), toSale(r)])); } },
+  { name: 'sharedReservations', table: 'shared_reservations', optional: true, replace: (m, rows) => { m.sharedReservations = Object.fromEntries((rows || []).map(r => [String(r.id), toReservation(r)])); } }
 ];
+
+/* what teammates share with you, as SK.ticketAlerts.withShared takes it (x.shared) */
+export const sharedOf = m => ({
+  lots: (m && m.sharedLots) || {}, tickets: (m && m.sharedTickets) || {}, links: (m && m.sharedLinks) || [],
+  listings: (m && m.sharedListings) || {}, sales: (m && m.sharedSales) || {}, reservations: (m && m.sharedReservations) || {}
+});
 
 export const specOf = name => SPECS.find(s => s.name === name);
 
@@ -235,6 +274,7 @@ export function emptyMirror() {
     team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
+    shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -247,9 +287,13 @@ export function prune(m) {
   for (const key of Object.keys(m.health)) if (!m.events[key]) delete m.health[key];
   for (const key of Object.keys(m.sectorPrices || {})) if (!m.events[key]) delete m.sectorPrices[key];
   for (const [id, p] of Object.entries(m.purchases || {})) if ((p.eventKey && !m.events[p.eventKey]) || !(m.accounts || {})[p.accountId]) delete m.purchases[id];
-  /* tickets go with their lot, links with their ticket */
+  /* tickets go with their lot (a teammate's shared ticket with theirs, or yours) */
   for (const [id, t] of Object.entries(m.tickets || {})) if (!(m.purchases || {})[t.purchaseId]) delete m.tickets[id];
-  if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(l => (m.tickets || {})[l.ticketId]);
+  for (const [id, t] of Object.entries(m.sharedTickets || {})) if (!(m.sharedLots || {})[t.purchaseId] && !(m.purchases || {})[t.purchaseId]) delete m.sharedTickets[id];
+  /* links with their ticket: yours, or a teammate's shared with you (your listing may hold theirs) */
+  const known = id => (m.tickets || {})[id] || (m.sharedTickets || {})[id];
+  if (m.ticketLinks) m.ticketLinks = m.ticketLinks.filter(l => known(l.ticketId));
+  if (m.sharedLinks) m.sharedLinks = m.sharedLinks.filter(k => known(k.ticketId));
   /* what a deposit paid goes with it */
   if (m.depositSales) m.depositSales = m.depositSales.filter(k => (m.deposits || {})[k.depositId]);
   /* a reservation goes with its listing */
