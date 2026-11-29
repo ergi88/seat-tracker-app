@@ -27,7 +27,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { lek, money, plural, fromToday, win } from '../lib/fmt.js';
+  import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs } from '../lib/fmt.js';
   import { sumOf, stillCounted } from '../lib/lots.js';
   import { makeAllTickets } from '../lib/actions.js';
 
@@ -139,7 +139,7 @@
         {#each toPick as k (k.sale.id)}
           <div class="uprow">
             <span class="grow"><b>{plural(k.need, 'ticket')} · sale #{String(k.sale.id).slice(-5)}</b>
-              <small>{where(k.listing)} · {shortDate(k.sale.soldOn)}{k.sale.seats ? ` · seats ${k.sale.seats}` : ''} · counted from the first on the listing until you pick</small></span>
+              <small>{[saleEvent(k.sale), where(k.listing), `sold ${soldDate(k.sale)}`, k.sale.seats ? `seats ${k.sale.seats}` : ''].filter(Boolean).join(' · ')} · counted from the first on the listing until you pick</small></span>
             <button class="btn small primary" onclick={() => router.openSheet({ kind: 'listing', id: k.listing.id, tab: 'listing' })}>Pick</button>
           </div>
         {/each}
@@ -314,7 +314,7 @@
         </button>
         {#if showToBuy}
           {#each toBuy as x (x.g.key)}
-            <p class="tbev">{x.g.name}{x.g.time !== null ? ` · ${fromToday(x.g.time)}` : ''}</p>
+            <p class="tbev">{x.g.name}{x.g.time !== null ? ` · ${eventDate('', x.g.time)} · ${fromToday(x.g.time)}` : ''}</p>
             {#each x.items as e (e.key)}
               <div class="tbrow">
                 <span class="grow">
@@ -323,7 +323,7 @@
                     <small>{[e.sold ? `${e.sold} sold` : '', e.listed ? `${e.listed} listed` : ''].filter(Boolean).join(' · ')}{e.listing.uploaded ? ' · uploaded' : ''}</small>
                   {:else}
                     <span>{where(e.sale)}</span>
-                    <small>{e.qty} sold {shortDate(e.sale.soldOn)} · no listing</small>
+                    <small>{[`${e.qty} sold ${soldDate(e.sale)}`, e.sale.seats ? `seats ${e.sale.seats}` : '', saleRefs(e.sale), 'no listing'].filter(Boolean).join(' · ')}</small>
                   {/if}
                 </span>
                 <b class="num">{e.qty}</b>

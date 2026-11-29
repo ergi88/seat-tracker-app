@@ -14,7 +14,7 @@
     reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation,
     soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
-  import { ago, lek, money, day } from '../lib/fmt.js';
+  import { ago, lek, money, day, soldDate } from '../lib/fmt.js';
 
   let { requestId = null, listingId = null, tab: firstTab = null } = $props();
   const P = SK.profit;
@@ -561,7 +561,7 @@
               {:else if x.r.confirmedAt && x.sales.length > 1}
                 <span class="tiny"><b>Which sale is it?</b> More than one sale of {plural(x.r.tickets, 'ticket')} came on this listing.</span>
                 {#each x.sales as s (s.id)}
-                  <button class="btn small" onclick={() => joinTo(x, s)} disabled={busy}>Sale #{String(s.id).slice(-5)}{s.soldOn ? ` · ${s.soldOn}` : ''}{s.seats ? ` · seats ${s.seats}` : ''}</button>
+                  <button class="btn small" onclick={() => joinTo(x, s)} disabled={busy}>Sale #{String(s.id).slice(-5)} · sold {soldDate(s)}{s.seats ? ` · seats ${s.seats}` : ''}</button>
                 {/each}
               {/if}
               <div class="row2">

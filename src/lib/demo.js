@@ -198,9 +198,11 @@ export function demoMirror(now = Date.now()) {
     20000000003: { id: '20000000003', userId: MATE, eventKey: 'ebileta:2160', sectorId: '12', section: 'E106', row: '', status: 'Active', currency: 'USD', price: 79, tickets: 4, seenAt: now - 60 * min }
   };
   /* my viagogo sales: two events, a few sections, some with a buy price, some not paid yet */
+  /* soldAt: viagogo's sale time, as it writes it (no time zone) */
   const sale = (id, sectorId, section, tickets, amount, daysAgo, extra) => ({ id, userId: ME, eventKey: 'ebileta:2160', sectorId, vgEventId: '161613530', listingId: null,
     title: 'Albania vs Serbia', when: '2026-11-14T20:45:00', venue: '', section, row: '', tickets, currency: 'USD', amount, status: 'Complete',
-    soldOn: new Date(now - daysAgo * 86400000).toISOString().slice(0, 10), buyPrice: 3000, buyCurrency: 'ALL', seenAt: now, ...extra });
+    soldOn: new Date(now - daysAgo * 86400000).toISOString().slice(0, 10), soldAt: new Date(now - daysAgo * 86400000).toISOString().slice(0, 16) + ':00',
+    buyPrice: 3000, buyCurrency: 'ALL', seenAt: now, ...extra });
   m.sales = {
     s1: sale('1460021001', '12', 'E106', 2, 151.2, 9),
     s2: sale('1460021002', '11', 'E105', 4, 260, 8, { buyPrice: 3500 }),

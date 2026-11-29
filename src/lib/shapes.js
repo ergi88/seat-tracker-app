@@ -46,6 +46,9 @@ export const toSale = r => ({
   venue: r.venue || '', section: r.section || '', row: r.row_label || '', seats: r.seats || '', tickets: numOr(r.tickets),
   currency: r.currency || 'USD', amount: numOr(r.amount), status: r.status || '',
   soldOn: r.sold_on ? String(r.sold_on).slice(0, 10) : '',
+  /* viagogo's SaleDate with its time ("2026-10-04T08:17:16"), as viagogo
+   * wrote it; '' for StubHub orders and sales read before it was kept */
+  soldAt: r.sold_at ? String(r.sold_at) : '',
   buyPrice: numOr(r.buy_price), buyCurrency: r.buy_currency || 'ALL', seenAt: time(r.seen_at),
   /* which market it sold on: viagogo (read by a PC), or StubHub (recorded by hand, ID "sh:<order>") */
   market: r.market === 'stubhub' ? 'stubhub' : 'viagogo',

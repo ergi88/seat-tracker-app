@@ -53,7 +53,7 @@
   import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
   import { assignedOf, placedOf } from '../lib/lots.js';
-  import { money, lek, plural, fromToday } from '../lib/fmt.js';
+  import { money, lek, plural, fromToday, eventDate, soldDate, saleRefs } from '../lib/fmt.js';
   import { href } from '../lib/router.svelte.js';
 
   let { id = null, eventKey = null, vgEventId = null, requestId = null, listingId = null, saleId = null, ticketId = null } = $props();
@@ -577,7 +577,8 @@
         {#each looseShown as x (x.s.id)}
           <div class="line on">
             <span class="grow"><b>{x.s.section || '?'}{x.s.row ? ` row ${x.s.row}` : ''} · sale</b>
-              <small>{x.s.tickets || 0} sold {shortDate(x.s.soldOn)} · no listing{x.open && x.open < (x.s.tickets || 0) ? ` · ${x.open} with no lot` : ''}</small></span>
+              <small>{x.s.tickets || 0} sold {soldDate(x.s)}{x.s.seats ? ` · seats ${x.s.seats}` : ''} · no listing{x.open && x.open < (x.s.tickets || 0) ? ` · ${x.open} with no lot` : ''}</small>
+              <small>{saleRefs(x.s)}</small></span>
             <Stepper value={f.assigned.sales[x.s.id] || 0} min={0} max={Math.min(x.s.tickets || 0, (f.assigned.sales[x.s.id] || 0) + Math.max(0, room))} label="tickets of this sale"
               onchange={n => setOn('sales', x.s.id, n)} />
           </div>
@@ -613,8 +614,8 @@
   <Sheet title="Lot">
     <div class="hero">
       {#if ev}
-        <button class="evlink" onclick={goEvent}>{ev.num ? `#${ev.num} ` : ''}{evName}{g && g.time !== null ? ` · ${fromToday(g.time)}` : ''}<Icon name="chev" size={16} /></button>
-      {:else}<p class="evlink plain">{evName || 'viagogo event'}{g && g.time !== null ? ` · ${fromToday(g.time)}` : ''} · viagogo</p>{/if}
+        <button class="evlink" onclick={goEvent}>{ev.num ? `#${ev.num} ` : ''}{evName}{g && g.time !== null ? ` · ${eventDate('', g.time)} · ${fromToday(g.time)}` : ''}<Icon name="chev" size={16} /></button>
+      {:else}<p class="evlink plain">{evName || 'viagogo event'}{g && g.time !== null ? ` · ${eventDate('', g.time)} · ${fromToday(g.time)}` : ''} · viagogo</p>{/if}
       <h2 class="big">{sectorName || 'No section'} · {plural(x.qty, 'ticket')}</h2>
       {#if x.seats}<p class="seats">Seats {x.seats}</p>{/if}
       {#if partner}<p class="seats">Shared with you by {p.owner}, who bought them</p>{/if}
@@ -652,7 +653,7 @@
             {#each openSales.slice(0, 4) as o (o.e.key)}
               <div class="line">
                 <span class="grow"><b>{o.e.sale.section || '?'}{o.e.sale.row ? ` row ${o.e.sale.row}` : ''} · {plural(o.e.qty, 'ticket')}</b>
-                  <small>sold {shortDate(o.e.sale.soldOn)} · #{String(o.e.sale.id).slice(-5)}</small></span>
+                  <small>sold {soldDate(o.e.sale)}{o.e.sale.seats ? ` · seats ${o.e.sale.seats}` : ''} · {saleRefs(o.e.sale)}</small></span>
                 <button class="btn small" onclick={() => takeSale(o.e)} disabled={busy}>{isTickets ? 'These' : 'Put'} {Math.min(o.e.qty, freeRoom)}{isTickets ? '' : ' here'}</button>
               </div>
             {/each}
@@ -882,8 +883,9 @@
           <div class="box">
             {#each salesHere as y (y.s.id)}
               <div class="line">
-                <span class="grow"><b>#{String(y.s.id).slice(-5)} · {plural(y.s.tickets || 0, 'ticket')}{y.s.section ? ` · ${y.s.section}` : ''}</b>
-                  <small>sold {shortDate(y.s.soldOn) || '—'}{y.s.seats ? ` · seats ${y.s.seats}` : ''}{y.picked ? ` · ${y.picked} picked` : ''}</small></span>
+                <span class="grow"><b>#{String(y.s.id).slice(-5)} · {plural(y.s.tickets || 0, 'ticket')}{y.s.section ? ` · ${y.s.section}` : ''}{y.s.row ? ` row ${y.s.row}` : ''}</b>
+                  <small>sold {soldDate(y.s)}{y.s.seats ? ` · seats ${y.s.seats}` : ''}{y.picked ? ` · ${y.picked} picked` : ''}</small>
+                  <small>{saleRefs(y.s)}</small></span>
                 <button class="btn small" onclick={() => markSold(y)} disabled={busy || y.picked + sellable.length > (y.s.tickets || Infinity)}>These {sellable.length}</button>
               </div>
             {:else}<p class="tiny muted pad">No viagogo sale for this event yet. Sold outside viagogo? Add sale, below.</p>{/each}
@@ -939,13 +941,15 @@
           <div class="line sale" use:reveal={fresh === 's:' + o.sale.id}>
             {#if lst}
               <button class="grow plainbtn" onclick={() => openListing(lst.id)}>
-                <b>Sale {i + 1} · {plural(o.qty, 'ticket')}{o.qty < (o.sale.tickets || 0) ? ` of ${o.sale.tickets}` : ''}</b>
-                <small>{shortDate(o.sale.soldOn) || '—'} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'} · #{String(lst.id).slice(-5)} ›</small>
+                <b>Sale {i + 1} · {plural(o.qty, 'ticket')}{o.qty < (o.sale.tickets || 0) ? ` of ${o.sale.tickets}` : ''}{o.sale.section ? ` · ${o.sale.section}` : ''}{o.sale.row ? ` row ${o.sale.row}` : ''}</b>
+                <small>sold {soldDate(o.sale)} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}</small>
+                <small>{saleRefs(o.sale)} ›</small>
               </button>
             {:else}
               <span class="grow">
-                <b>Sale {i + 1} · {plural(o.qty, 'ticket')}{o.qty < (o.sale.tickets || 0) ? ` of ${o.sale.tickets}` : ''}</b>
-                <small>{shortDate(o.sale.soldOn) || '—'} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}{o.via === 'hand' ? ' · put here by hand' : ''}{o.sale.partner ? ` · ${o.sale.owner}'s sale` : ''}</small>
+                <b>Sale {i + 1} · {plural(o.qty, 'ticket')}{o.qty < (o.sale.tickets || 0) ? ` of ${o.sale.tickets}` : ''}{o.sale.section ? ` · ${o.sale.section}` : ''}{o.sale.row ? ` row ${o.sale.row}` : ''}</b>
+                <small>sold {soldDate(o.sale)} · {o.sale.money && Number.isFinite(o.sale.money.payoutL) ? lek(o.sale.money.payoutL) : money(o.sale.amount, o.sale.currency)} · {isPaid(o.sale) ? 'paid' : 'not paid'}{o.via === 'hand' ? ' · put here by hand' : ''}{o.sale.partner ? ` · ${o.sale.owner}'s sale` : ''}</small>
+                <small>{saleRefs(o.sale)}</small>
               </span>
             {/if}
             {#if isTickets || frozen}

@@ -15,7 +15,8 @@
   import { router } from '../lib/router.svelte.js';
   import { saveDeposit, deleteDepositWithUndo } from '../lib/actions.js';
   import { lekOn } from '../lib/model.js';
-  import { lek, money, plural } from '../lib/fmt.js';
+  import { lek, money, plural, eventDate, eventDay, soldDate, saleSeats, saleRefs } from '../lib/fmt.js';
+  import EventName from '../ui/EventName.svelte';
 
   let { id = null, currency = null, saleIds = null } = $props();
   const P = SK.profit;
@@ -58,7 +59,6 @@
 
   function pickCurrency(c) { f.currency = c; f.picked = new Set(); }
   function toggle(sid) { const n = new Set(f.picked); if (n.has(sid)) n.delete(sid); else n.add(sid); f.picked = n; }
-  const shortDate = x => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(x || '')); return m ? `${m[3]}.${m[2]}` : ''; };
 
   let busy = $state(false);
   async function save() {
@@ -96,8 +96,9 @@
       {#each shown as s (s.id)}
         <label class="line pick">
           <input type="checkbox" checked={f.picked.has(s.id)} onchange={() => toggle(s.id)} />
-          <span class="grow"><b>{s.eventTitle || s.title || 'viagogo sale'} · {s.section || '?'}</b>
-            <small>#{String(s.id).slice(-5)} · {plural(s.tickets || 0, 'ticket')} · sold {shortDate(s.soldOn) || '—'}{isPaid(s) ? '' : ' · not paid by viagogo yet'}</small></span>
+          <span class="grow"><b><EventName name={s.eventTitle || s.title || 'viagogo sale'} date={eventDay(s.when, s.time)} title={eventDate(s.when, s.time)} /></b>
+            <small>{[s.section || '?', saleSeats(s), plural(s.tickets || 0, 'ticket'), `sold ${soldDate(s)}`].filter(Boolean).join(' · ')}{isPaid(s) ? '' : ' · not paid by viagogo yet'}</small>
+            <small>{saleRefs(s)}</small></span>
           <span class="num amt">{money(s.amount, s.currency)}</span>
         </label>
       {:else}

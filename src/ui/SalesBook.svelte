@@ -1,8 +1,9 @@
 <script>
   /* Money → Sales: your viagogo sales as the extension's My Sales drawer
    * shows them — totals (profit, sold, spent, you get), then each event with
-   * its sections or all its sales, every sale with its date, tickets, row,
-   * sale number, buy price, what it sold for, profit and spent + profit.
+   * its date beside its name and its sections or all its sales, every sale
+   * with when it sold (to the minute), tickets, row, seats, sale, listing and
+   * request numbers, buy price, what it sold for, profit and spent + profit.
    * A sale in the bank counts its share of the deposit ("in bank"); one not
    * yet, today's rate. What it cost is its lots' Spent, when lots cover it.
    *
@@ -10,10 +11,11 @@
    * when new sales come in. "Select" lets you tick any sales — say 1, 6 and 8
    * of one event — and the bar at the bottom adds them up. */
   import { SK } from '../lib/sk.js';
-  import { lek, money, win, fromToday } from '../lib/fmt.js';
+  import { lek, money, win, fromToday, eventDate, soldDate, saleRefs } from '../lib/fmt.js';
   import { byNearest } from '../lib/model.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
+  import EventName from './EventName.svelte';
 
   /* sales: the ones shown (the search may hide some); every: all of yours,
    * for the numbers and the ticked ones, so a search never changes them */
@@ -34,9 +36,11 @@
     const out = S.groupSales(sales);
     for (const e of out.events) {
       const first = e.sections[0] && e.sections[0].sales[0];
-      e.time = first ? first.time : null;
-      e.num = first ? first.eventNum : null;
       e.all = e.sections.flatMap(x => x.sales).sort(byDate);
+      e.time = (e.all.find(s => Number.isFinite(s.time)) || {}).time ?? null;
+      e.num = first ? first.eventNum : null;
+      /* beside its name: viagogo's date, else its tracked event's (lib/model.js sale.time) */
+      e.date = eventDate(e.when, e.time);
     }
     out.events.sort((a, b) => byNearest()(a, b) || String(b.lastSold).localeCompare(String(a.lastSold)));
     return out;
@@ -134,14 +138,15 @@
     <span class="no num" title="Sale {numbers[s.id]} of this event, oldest first">{numbers[s.id]}</span>
     <span class="body">
       <span class="l1">
-        <span class="sd num">{shortDate(s.soldOn)}</span>
-        <span class="sq">{[withSection ? s.section : '', `${s.tickets || '?'} tkt`, s.row ? 'row ' + s.row : ''].filter(Boolean).join(' · ')}</span>
+        <span class="sd num" title={s.soldAt ? `Sold ${fmtDate(s.soldAt, true)}` : 'The day it sold'}>{soldDate(s)}</span>
+        <span class="sq">{[withSection ? s.section : '', `${s.tickets || '?'} tkt`, s.row ? 'row ' + s.row : '', s.seats ? 'seats ' + s.seats : ''].filter(Boolean).join(' · ')}</span>
         <span class="sp num">{money(s.amount, s.currency)}</span>
       </span>
       <span class="l2">
-        <span class="sn num">{s.market === 'stubhub' ? `StubHub order ${String(s.id).slice(3)}` : '#' + s.id} · {s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each${s.buy.currency !== 'ALL' && Number(s.buy.lek) > 0 ? ` (${lek(s.buy.lek)})` : ''}` : 'no buy price'}</span>
+        <span class="sn num">{saleRefs(s)}</span>
         <b class="num {m.missing === null ? tone(m.profitL) : 'muted'}">{m.missing === null ? lek(m.profitL, true) : '—'}{#if m.missing === null && m.winRate}{' '}<small>{win(m.winRate)}</small>{/if}</b>
       </span>
+      <span class="sb num">{s.buy ? `bought ${money(s.buy.amount, s.buy.currency)} each${s.buy.currency !== 'ALL' && Number(s.buy.lek) > 0 ? ` (${lek(s.buy.lek)})` : ''}` : 'no buy price'}</span>
       {#if m.missing === null}
         <span class="sg num">spent {bare(m.costL)} + profit {bare(m.profitL, true)} = <b class="nw">you get {lek(m.costL + m.profitL)}</b></span>
       {/if}
@@ -150,9 +155,8 @@
       {#if toPick.has(s.id)}<span class="pill low">which tickets? pick them</span>{/if}
       {#if !selecting && openSale === s.id}
         <span class="more">
-          {#if s.soldAt}<span>Sold {fmtDate(s.soldAt, true)}</span>{/if}
-          <span>{s.market === 'stubhub' ? `StubHub order ${String(s.id).slice(3)}, typed by hand (Paid on its listing)` : `Sale ${s.id}`}{s.listingId ? ` · listing ${s.listingId}` : ''}{s.requestNum ? ` · request #${s.requestNum}` : ''}</span>
-          {#if s.seats}<span>Seats {s.seats}{s.row ? `, row ${s.row}` : ''}</span>{/if}
+          <span>Sold {s.soldAt ? fmtDate(s.soldAt, true) : s.soldOn ? `${fmtDate(s.soldOn)}${s.market === 'stubhub' ? '' : ' (no time yet: Rescan all on a PC\'s My Sales)'}` : '—'}</span>
+          {#if s.market === 'stubhub'}<span>StubHub order {String(s.id).slice(3)}, typed by hand (Paid on its listing)</span>{/if}
           <span>{s.status || 'status unknown'}{s.when ? ` · event ${fmtDate(s.when, true)}` : ''}</span>
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>
           {#if m.missing === null}<span>Sold {lek(m.payoutL)} − spent {lek(m.costL)} = {lek(m.profitL, true)} · {win(m.winRate)}</span>
@@ -200,8 +204,8 @@
       <button class="evtop" onclick={() => (openEv = flip(openEv, e.key))} aria-expanded={open}>
         <span class="caret" aria-hidden="true">▸</span>
         <span class="grow">
-          <span class="title">{titleOf(e)}</span>
-          <span class="sub">{e.when ? fmtDate(e.when, true) : ''}{e.time !== null && e.time !== undefined ? ` (${fromToday(e.time)})` : ''}{e.when ? ' · ' : ''}last sale {shortDate(e.lastSold)}</span>
+          <span class="title"><EventName name={titleOf(e)} date={e.date} title={/^\d{4}-\d{2}-\d{2}/.test(String(e.when || '')) ? `When the event takes place: ${fmtDate(e.when, true)}` : 'When the event takes place'} /></span>
+          <span class="sub">{e.time !== null ? `${fromToday(e.time)} · ` : ''}last sale {shortDate(e.lastSold)}</span>
         </span>
         {#if e.total.unpaid}<span class="pill low">{e.total.unpaid} unpaid</span>{/if}
       </button>
@@ -281,7 +285,8 @@
   .evtop, .sectop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
   .evtop { padding: 12px 14px 4px; }
   .evtop .grow { flex: 1; min-width: 0; display: grid; }
-  .evtop .title { font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* the name and its date (ui/EventName.svelte): the name is cut first */
+  .evtop .title { min-width: 0; font-weight: 650; overflow: hidden; }
   .evtop .sub { font-size: 12.5px; color: var(--muted); }
   .caret { flex: none; width: 14px; color: var(--muted); transition: transform .2s; display: inline-block; font-size: 15px; line-height: 1; text-align: center; }
   .open > .evhead .caret, .sec.open .caret { transform: rotate(90deg); }
@@ -314,11 +319,14 @@
   .body { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; justify-items: start; }
   .l1, .l2 { display: flex; gap: 8px; width: 100%; align-items: baseline; }
   .sd { font-weight: 650; flex: none; }
-  .sq { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* section, tickets, row and seats: a long one wraps rather than hiding the seats */
+  .sq { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .sp { font-weight: 650; flex: none; }
-  .sn { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* sale, listing and request numbers: wrapped, never cut */
+  .sn { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
   .l2 b { flex: none; font-size: 14px; }
   .l2 b small { font-weight: 500; font-size: 12.5px; opacity: .8; }
+  .sb { font-size: 12.5px; color: var(--muted); }
   .sg { font-size: 12.5px; color: var(--muted); }
   .sg b { color: var(--ink); font-weight: 650; }
   .more { display: grid; gap: 2px; margin-top: 4px; padding: 8px 10px; border-radius: 10px; background: var(--panel); font-size: 12.5px; color: var(--muted); width: 100%; box-sizing: border-box; }

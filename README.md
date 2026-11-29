@@ -34,7 +34,8 @@ event** chip (the event's page on viagogo) and a **Sell on viagogo** chip (viago
 for the event), both once a listing, sale or saved scan tells the app the viagogo event, when it was last scanned and by whom, and its
 auto-check.
 
-- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena). Every section is coloured
+- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center;
+  the last traced from posttick's own seat chart, its blocks A–F and VIP A–C). Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
@@ -397,7 +398,7 @@ Everything that counts the lot's money uses its Spent: the lot's tiles, the Stoc
 totals, and the cost of every listing and sale its tickets went to.
 
 Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
-`purchases.spent_all`, `listings.market`, `sales.seats`, the `deposits` tables, the private `tickets`
+`purchases.spent_all`, `listings.market`, `sales.seats`, `sales.sold_at`, the `deposits` tables, the private `tickets`
 bucket, `tickets.status_pin`, `tickets.delivery` and `received_at`, the `reservations` table, the
 cleanup that keeps an alert about your tickets sent for 60 days) **before this version of the app is
 published**; until then a new lot of tickets says so, and a typed Spent, a deposit, a status set by
@@ -411,9 +412,14 @@ again after 2 days).
   deactivated and sold**. A listing with no buy price says **+ buy price**: tap it to type one (any
   listing, also of an event nobody tracks), and its profit and multiplier show from then on.
 - **Sales**: the same as the extension's sales sidebar. Four tiles (profit with the win rate, sold,
-  spent, you get), then each event with **By section** or **All sales**. Every sale shows its date,
-  section, tickets, sale number, buy price, what it sold for, and its profit with its own win rate
-  (`+4,504 L (x1.6)`), then `spent + profit = you get`; tap it for the details. Sales are numbered per
+  spent, you get), then each event with its date right after its name (`Albania vs Finland · Tue 06
+  Oct 20:45`, the year only when it is not this one; a long name is cut first, the date always shows),
+  how far off it is and its last sale, with **By section** or **All sales**. Every sale shows when it
+  sold, to the minute (`04 Oct 08:17`), its section, tickets, row and seats, its sale number with the
+  listing it sold from and its request (`#656096343 · listing 14123898111 · request #42`), the buy
+  price, what it sold for, and its profit with its own win rate (`+4,504 L (x1.6)`), then `spent +
+  profit = you get`; tap it for the details. A sale read before the extension kept the time shows its
+  day alone until a PC runs **Rescan all** on My Sales. Sales are numbered per
   event, oldest = 1, so the numbers stay put when new ones arrive. **Select** ticks sales (or a whole
   event or section) and a bar adds them up. A sale whose tickets came off a lot costs what the lot
   paid (see [Buy price from your lots](#buy-price-from-your-lots)). Buy prices for other sales without
@@ -427,7 +433,12 @@ again after 2 days).
   **fee**) and the lek the bank credited (it starts at the day's rate). Its rate is then the bank's own,
   and each sale in it counts its share of the lek, fee and all. One currency per deposit, a sale in one
   deposit at most; an optional **Bank** name (the last one is offered). Tap a deposit to change it;
-  delete has 5 seconds to undo.
+  delete has 5 seconds to undo. Each sale to tick shows its event with the day beside it (`Albania vs
+  Serbia · Sat 14 Nov`), section, row, seats, tickets, when it sold and its sale and listing numbers.
+- **Everywhere else a sale is listed** (a lot's sales and the sale to put its tickets in, Inventory's
+  **Which tickets sold?** and **To buy**, a listing's reservations) shows the same: when it sold to the
+  minute, its seats, and its sale, listing and request numbers; where it names its event, the date
+  sits right after the name.
 
 ### Money in lek: three moments
 

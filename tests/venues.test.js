@@ -101,3 +101,37 @@ test('the bar-table grid numbers 1..125 like viagogo: 1 to 25 along the stage, 1
   assert.equal(g.table(4, 0), 1);
   assert.equal(g.table(4, 24), 25);
 });
+
+/* Max Amini in Istanbul on Posttick (15 December 2026): the 9 sections as
+ * stored, code = short name ("Block A" -> "A", "VIP A" stays) */
+const ICC = VENUES.find(v => v.id === 'istanbul-congress-center');
+const ISTANBUL = ['VIP C', 'VIP B', 'C', 'B', 'D', 'F', 'E', 'VIP A', 'A'];
+
+test('Istanbul Congress Center: every Max Amini section drawn exactly once', () => {
+  assert.deepEqual(ICC.sections.map(s => s.code).sort(), [...ISTANBUL].sort());
+  assert.equal(venueFor(Object.assign(event(ISTANBUL), { site: 'posttick' })), ICC);
+});
+
+test('Istanbul and Tirana share "B" and "C" but are never taken for each other', () => {
+  assert.equal(venueFor(Object.assign(event(MAX), { site: 'posttick' })), KONG);
+  assert.equal(venueFor(Object.assign(event(ISTANBUL), { site: 'posttick' })), ICC);
+  assert.equal(venueFor(Object.assign(event(['A', 'B', 'C']), { site: 'posttick' })), null, 'three letters are not a hall');
+  assert.equal(venueFor(Object.assign(event(ISTANBUL), { site: 'ebileta' })), null, 'only on Posttick');
+});
+
+test('Istanbul: every section and its label sit inside the drawing, the stage at the top', () => {
+  const [x, y, w, h] = ICC.viewBox;
+  const inside = (px, py) => px >= x && px <= x + w && py >= y && py <= y + h;
+  for (const s of ICC.sections) {
+    assert.ok(s.points.every(([px, py]) => inside(px, py)), `${s.code} outline`);
+    assert.ok(inside(s.label.x, s.label.y), `${s.code} label`);
+    /* the label is inside its own section (ray casting) */
+    let odd = false;
+    for (let i = 0, j = s.points.length - 1; i < s.points.length; j = i++) {
+      const [xi, yi] = s.points[i], [xj, yj] = s.points[j];
+      if ((yi > s.label.y) !== (yj > s.label.y) && s.label.x < (xj - xi) * (s.label.y - yi) / (yj - yi) + xi) odd = !odd;
+    }
+    assert.ok(odd, `${s.code} label inside its section`);
+  }
+  assert.ok(ICC.stage.y + ICC.stage.h <= Math.min(...ICC.sections.flatMap(s => s.points.map(p => p[1])) ), 'the stage is above every seat');
+});

@@ -317,3 +317,20 @@ test('a Posttick event prices in its own currency: € in Tirana, $ in Istanbul,
   assert.equal(at(undefined).ev.priceCurrency, 'EUR');
   assert.equal(eventCurrencyOf({ site: 'efinity', extra: { currency: '$' } }), 'RSD', 'only Posttick events carry their own');
 });
+
+test('Posttick Istanbul: "12/15/2026" in the title is 15 December, at the start the page states', () => {
+  const KEY = 'posttick:max-amini-tirana';
+  const shown = (date, extra) => {
+    const m = demoMirror(NOW);
+    m.events[KEY] = Object.assign({}, m.events[KEY], { title: 'Max Amini - 12/15/2026 - Istanbul - Turkey', date, extra });
+    return buildView(m, ME, { now: NOW }).events.find(e => e.key === KEY);
+  };
+  /* as a PC saves it once it has read the page: its date, and the split of the title with it */
+  const ev = shown('2026-12-15 19:30', { currency: '$' });
+  assert.deepEqual(ev.info, { name: 'Max Amini', date: '2026-12-15', time: '19:30', venue: 'Istanbul, Turkey' });
+  assert.equal(ev.time, new Date(2026, 11, 15, 19, 30).getTime());
+  /* tracked before a PC read the page: the day alone, never 12 May or no date at all */
+  const bare = shown('', { currency: '$' });
+  assert.equal(bare.info.date, '2026-12-15');
+  assert.equal(bare.time, new Date(2026, 11, 15).getTime());
+});

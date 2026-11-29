@@ -44,6 +44,62 @@ export function fromToday(t, now = Date.now()) {
   return n > 0 ? `in ${n} days` : `${-n} days ago`;
 }
 
+/* ---------------- a sale in a list ---------------------------------
+ * Written out by hand, the way the extension's sales drawer writes them
+ * (content/sites/viagogo.js): browsers disagree on "Sep" and "Sept". */
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/;
+const pad2 = n => String(n).padStart(2, '0');
+const yearIfOther = (y, now) => (+y === new Date(now).getFullYear() ? '' : ` ${y}`);
+
+/* An event's date beside its name: "Tue 06 Oct 20:45", the year only when
+ * it is not this one. From viagogo's own date ("2026-10-06T20:45:00"), else
+ * from the event's time (ms: the tracked event's, when it has one), else
+ * viagogo's words as they are; '' when nothing says when. */
+export const eventDate = (text, t, now = Date.now()) => eventWhen(text, t, now, true);
+/* the same without the time of day ("Tue 06 Oct"), for a tight row */
+export const eventDay = (text, t, now = Date.now()) => eventWhen(text, t, now, false);
+
+function eventWhen(text, t, now, withTime) {
+  const m = ISO_DAY.exec(String(text || ''));
+  if (m) {
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    const hm = withTime && m[4] ? `${m[4]}:${m[5]}` : '';
+    return `${WEEKDAYS[d.getUTCDay()]} ${m[3]} ${MONTHS[+m[2] - 1]}${yearIfOther(m[1], now)}${hm && hm !== '00:00' ? ` ${hm}` : ''}`;
+  }
+  if (Number.isFinite(t)) {
+    const d = new Date(t);
+    const hm = withTime ? `${pad2(d.getHours())}:${pad2(d.getMinutes())}` : '';
+    return `${WEEKDAYS[d.getDay()]} ${pad2(d.getDate())} ${MONTHS[d.getMonth()]}${yearIfOther(d.getFullYear(), now)}${hm && hm !== '00:00' ? ` ${hm}` : ''}`;
+  }
+  return String(text || '').trim();
+}
+
+/* When a sale sold: "04 Oct 08:17" from viagogo's sale time, else its day
+ * ("04 Oct"); the year only when it is not this one; '—' when unknown */
+export function soldDate(s, now = Date.now()) {
+  const m = ISO_DAY.exec(String((s && (s.soldAt || s.soldOn)) || ''));
+  if (!m) return '—';
+  return `${m[3]} ${MONTHS[+m[2] - 1]}${yearIfOther(m[1], now)}${m[4] ? ` ${m[4]}:${m[5]}` : ''}`;
+}
+
+/* a sale's event with its date beside its name: "Albania vs Finland · Tue 06 Oct 20:45" */
+export const saleEvent = (s, now = Date.now()) =>
+  [(s && (s.eventTitle || s.title)) || '', s ? eventDate(s.when, s.time, now) : ''].filter(Boolean).join(' · ');
+
+/* where its tickets sat: "row 5 · seats 11-12" */
+export const saleSeats = s => [s && s.row ? `row ${s.row}` : '', s && s.seats ? `seats ${s.seats}` : ''].filter(Boolean).join(' · ');
+
+/* a sale's numbers: "#656096343 · listing 14123898111 · request #42"; a
+ * StubHub order by its own number */
+export const saleRefs = s => !s ? '' : [
+  s.market === 'stubhub' ? `StubHub order ${String(s.id).replace(/^sh:/, '')}` : `#${s.id}`,
+  s.listingId ? `listing ${String(s.listingId).replace(/^sh:/, '')}` : '',
+  s.requestNum ? `request #${s.requestNum}` : ''
+].filter(Boolean).join(' · ');
+
 /* "updated just now" under a page title */
 export function freshness(store) {
   if (!store.online) return `Offline · data from ${ago(store.view ? store.view.pulledAt : 0)}`;
