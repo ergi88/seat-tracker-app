@@ -1,7 +1,7 @@
 {
-  "extensionVersion": "3.4.0",
+  "extensionVersion": "3.4.1",
   "files": {
-    "core/config.js": "06225eb1af6fbc8fe837a705bd630261d824b97bd962c14a8666312e985706ca",
+    "core/config.js": "33a31894a9b57df4fddf3ef0afd233c7da032d2ef86a6e4fe9bfc02067cf6e0f",
     "core/util.js": "9e061ac65f992b1f376c59b540d31a0247f51f278b8da2e56cf5f79ffa3aeba7",
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "2090e3186cd1e01d23c69b2c6d7d4c91be51968ca25a67f94a34984585d58fe4",
@@ -10,7 +10,7 @@
     "core/viagogo.js": "dc98b91143f08cd19861fdd120d50eb21c9836dff46131812d6b4f23968bb687",
     "core/team.js": "cbd66f06310ebca395986f1af87f8b02b9e33119c8a4de3e0c975e9cabe94a21",
     "core/sales.js": "d46ae89ec5d68cd8afeecb9cb579a79e14f1ad66548fd1f7cc13622a202e932e",
-    "core/lastsales.js": "880659322fc3db6b77b9113b62fbdaa1857f6c51377bdb8dab1e6309c7bc52df",
+    "core/lastsales.js": "92bc5c530377fabcc2ff89a7d1a9409635e288095205627fbbe9a146ea14b08c",
     "core/market.js": "f064b7860f045e130f9c32464ad5b6d606c849da99ca78ccf685464be21306e6",
     "core/stages.js": "e17f8d30cbb7a8afa691b0821bef5144707d3dbc53906d85db52ea80e24c71b7",
     "core/ticketalerts.js": "c8e0468176502fa97014c3ab8be1adeff56894b63366709eddb7eef4e4482a0d",
