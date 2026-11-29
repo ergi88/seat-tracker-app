@@ -187,6 +187,46 @@ Seat Tracker has:
 - **It stops** when you take the tickets down on that market and tap **Done** (in the app or the popup:
   the tickets come off that listing in Seat Tracker), when a PC reads the viagogo listing as ended, or
   when you end or lower the StubHub listing here.
+- **Shared tickets** ring for **every partner**: your own listing says *Take it off*, a partner's says
+  *Call Aldo: … must come off Aldo's viagogo listing* (no link: it opens only on their account). Any
+  partner can tap **Done** once it is down, and it stops for everyone.
+
+### Shared tickets: bought with a teammate
+
+Two (or more) of you buy together: one pays for, say, 4 tickets; 2 are theirs and 2 are yours. You
+split the cost, the risk and the winnings.
+
+- **Share them** (the buyer): on the lot, tick tickets and tap **Share…**, or **Share the whole lot**.
+  Tick the teammates in on it and how many are each one's (equal to start; on an odd number the buyer
+  takes the extra). The cost is split by those numbers. Until one of them sells you can **Change
+  share** or **Stop sharing**; from the first sale on it stays as it is.
+- **Everyone sees them.** The lot shows in each partner's Inventory (*shared · Ergi's lot*), with its
+  tickets, their PDFs (view, save, share: you need them to deliver when it sells on your account),
+  everyone's listings of them and the sales that took them. Only the buyer edits the lot and its
+  tickets; a partner's lot never counts in your own Inventory or Money totals.
+- **Each of you lists them** on your own viagogo and StubHub at once (a ticket may be on your viagogo
+  and a partner's viagogo, never on two active listings of your own on one market). Put them on your
+  listing from the lot as usual; record your StubHub sale (**Sold on StubHub**) or a cash sale
+  (**Add sale** on the lot) as usual.
+- **Sold: everyone hears at once.** Whoever sells, every partner gets a 🚨 **SOLD · 2 shared tickets ·
+  by Aldo on viagogo** push at ntfy's top priority, through mute and quiet hours, one per sale (also
+  *maybe sold*, when a sale has not said which tickets yet). It lists where they are still listed. A
+  sale typed on the phone pushes at once; a viagogo sale as soon as a PC reads it. Then the
+  double-sale alarm rings every minute until they are off everyone's listings.
+- **Taking them down is anyone's.** The alarm names whose listing it is (*Call Alex: it must come off
+  Alex's viagogo listing*); a partner's listing has no viagogo link, since it opens only for them. Once
+  it is down, anyone in the share may press **Done** (or **Taken off** on the push) for anyone's
+  listing, and it stops for everyone. Any partner's PC that is on sends every partner their alarm and
+  the sale push, so nobody waits for their own PC; on a PC the sale is a pop-up that stays, with the
+  alarm sound. In the extension's popup a listing holding shared tickets has a **Shared** pill.
+- **Who gets which sold ticket:** in the order they sold, round the partners, the buyer first: the first
+  sold is the buyer's, the second the next one's, and so on (skipping one whose share is full). What
+  never sells is each one's loss, by share.
+- **Who owes whom:** the lot's **share** card, and **Money → Sales → Shared**, show each one's cost,
+  what their sold tickets earned and their result, and who pays whom (the buyer paid for all; the
+  seller has the money). It is an **estimate** at today's rate until each sale's payout reaches its
+  seller's bank; then **final**, at what the bank credited (the seller's deposit: you see only that
+  sale's lek, never their bank or other sales).
 
 ### Ticket statuses
 
@@ -464,8 +504,10 @@ deposits and the sales they paid, the price list, buy limits (team settings), an
 saved viagogo scans and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
 rates or members: those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
-`tests/boundary.test.js` holds the code to this (tickets, their links, listings, sales, deposits and
-Storage only in `lib/actions.js`).
+Shared tickets go only through the database's own functions (`save_share`, `share_sell`,
+`share_unlink`…); the one write to `handled_commands` is claiming a shared sale's alert, as a PC
+claims it, so it goes out once. `tests/boundary.test.js` holds the code to this (tickets, their links,
+listings, sales, deposits and Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.
