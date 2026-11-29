@@ -2,8 +2,9 @@
  * Ticket PDFs: one page is one ticket.
  *
  * pageTexts() reads the text of every page (pdf.js), splitPages() cuts the
- * PDF into one file per page (pdf-lib), and parseTicketPage() reads one
- * page's text as eBileta's tickets (t-ticket) print it:
+ * PDF into one file per page (pdf-lib), readPdfs() does both for several
+ * PDFs as one list of pages, and parseTicketPage() reads one page's text as
+ * eBileta's tickets (t-ticket) print it:
  *
  *   UEFA NATIONS LEAGUE                     competition
  *   Air Albania Stadium                     venue
@@ -59,7 +60,29 @@ export async function splitPages(data, kit = loadKit) {
   return out;
 }
 
-const MONTHS = { janar: 1, shkurt: 2, mars: 3, prill: 4, maj: 5, qershor: 6, korrik: 7, gusht: 8, shtator: 9, tetor: 10, nentor: 11, dhjetor: 12 };
+/* Several PDFs as one lot (a site that sends one PDF per ticket): every
+ * page of every file, the files in name order (ticket-2 before ticket-10),
+ * numbered on from one file to the next, after `from` pages already in.
+ * A file that cannot be read is left out and named; the rest still are.
+ * list: [{ name, data, … }] -> { pages: [{ bytes, text, page, file, filePage }],
+ * read: the list's files that were read, failed: [{ name, why }] } */
+export async function readPdfs(list, { from = 0 } = {}, kit = loadKit) {
+  const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { numeric: true, sensitivity: 'base' });
+  const pages = [], read = [], failed = [];
+  for (const f of [...(list || [])].sort(byName)) {
+    try {
+      const [texts, files] = await Promise.all([pageTexts(f.data, kit), splitPages(f.data, kit)]);
+      if (!files.length) throw new Error('it has no pages');
+      files.forEach((bytes, i) => pages.push({ bytes, text: texts[i] || '', page: from + pages.length + 1, file: f.name, filePage: i + 1 }));
+      read.push(f);
+    } catch (e) {
+      failed.push({ name: f.name, why: (e && e.message) || String(e) });
+    }
+  }
+  return { pages, read, failed };
+}
+
+const MONTHS ={ janar: 1, shkurt: 2, mars: 3, prill: 4, maj: 5, qershor: 6, korrik: 7, gusht: 8, shtator: 9, tetor: 10, nentor: 11, dhjetor: 12 };
 const CURRENCY = { LEK: 'ALL', ALL: 'ALL', EUR: 'EUR', '€': 'EUR' };
 const fold = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 const words = s => fold(s).replace(/[^a-z0-9]+/g, ' ').trim();

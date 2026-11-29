@@ -1,7 +1,7 @@
 /* The screens' numbers, from a made-up team (src/lib/demo.js). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildView, evalOf, eventTime, byNearest, lekOn, autoSpentOf } from '../src/lib/model.js';
+import { buildView, evalOf, eventTime, byNearest, lekOn, autoSpentOf, eventCurrencyOf } from '../src/lib/model.js';
 import { demoMirror, demoScans, ME } from '../src/lib/demo.js';
 
 const NOW = Date.parse('2026-10-09T12:00:00Z');
@@ -293,4 +293,27 @@ test('price list: a typed price beats the site\'s, which beats what you paid; a 
   const r1 = v.requests.find(r => r.id === 'r1');
   assert.equal(r1.buy.amount, 3800);
   assert.equal(r1.buy.source, 'price list');
+});
+
+test('a Posttick event prices in its own currency: € in Tirana, $ in Istanbul, € when the page never said', () => {
+  const KEY = 'posttick:max-amini-tirana';
+  const at = currency => {
+    const m = demoMirror(NOW);
+    m.events[KEY] = Object.assign({}, m.events[KEY], { extra: Object.assign({}, m.events[KEY].extra, { currency }) });
+    const v = buildView(m, ME, { now: NOW });
+    const ev = v.events.find(e => e.key === KEY);
+    return { ev, r4: v.requests.find(r => r.id === 'r4') };
+  };
+  const tirana = at('€');
+  assert.equal(tirana.ev.priceCurrency, 'EUR');
+  assert.equal(tirana.r4.buy.currency, 'EUR');
+
+  const istanbul = at('$');
+  assert.equal(istanbul.ev.priceCurrency, 'USD');             // the default for its lots, purchases and price list
+  assert.equal(istanbul.r4.buy.currency, 'USD');
+  assert.equal(istanbul.r4.buy.amount, 245);
+  assert.ok(istanbul.ev.sectors.filter(s => s.price && s.price.source === 'site').every(s => s.price.currency === 'USD'));
+
+  assert.equal(at(undefined).ev.priceCurrency, 'EUR');
+  assert.equal(eventCurrencyOf({ site: 'efinity', extra: { currency: '$' } }), 'RSD', 'only Posttick events carry their own');
 });

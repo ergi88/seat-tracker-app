@@ -2,8 +2,11 @@
   /* New Lot: the ticket PDF the site sent, read on the phone, becomes a lot
    * of tickets, one per page, each with its own PDF (private, yours alone).
    *
-   *   1. pick the PDF, or "Skip, no PDF yet" (the lot's form: its tickets
-   *      are made with it, each waiting for its PDF or transfer)
+   *   1. pick the PDF, or several at once (a site that sends one PDF per
+   *      ticket: their pages are one list, numbered on, lib/ticketpdf.js
+   *      readPdfs; "Add PDFs" puts more in later), or "Skip, no PDF yet"
+   *      (the lot's form: its tickets are made with it, each waiting for
+   *      its PDF or transfer)
    *   2. its pages are read: event, sector, row, seat, ticket number, price
    *   3. everything comes filled in and stays editable; a page that is no
    *      ticket (a receipt) is left out, and can be put back
@@ -32,7 +35,7 @@
   import { router } from '../lib/router.svelte.js';
   import { createTicketLot, uploadIntoLot, fillFromPdf, saveAccount } from '../lib/actions.js';
   import { buysOf, autoSpentOf } from '../lib/model.js';
-  import { pageTexts, splitPages, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
+  import { readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
   import { preTicksOf, matchPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
   import { money, plural, fromToday } from '../lib/fmt.js';
@@ -48,8 +51,11 @@
 
   let step = $state('pick');                 // pick | reading | form
   let problem = $state('');
-  let fileName = $state('');
-  /* one per page: { bytes, page, keep, ok, sectorText, row, seat, serial, price, eventAt, tick, to, how }
+  let readingWhat = $state('');              // "tickets.pdf" or "4 files", while they are read
+  let files = $state([]);                    // the PDFs in, in name order: [{ name, size }]
+  let leftOut = $state([]);                  // the last pick's files left out, in words
+  let addingPdfs = $state(false);            // Add PDFs: reading them
+  /* one per page, numbered on over the files: { bytes, page, file, filePage, keep, ok, sectorText, row, seat, serial, price, eventAt, tick, to, how }
    * tick: where a counted lot's ticket went; to/how: the ticket it fills (fill), '' = a ticket more */
   let pages = $state([]);
   let f = $state(null);
@@ -77,6 +83,8 @@
   const requests = $derived(v && ev ? v.requests.filter(r => r.eventKey === ev.key && !r.done) : []);
 
   const kept = $derived(pages.filter(x => x.keep));
+  /* how many pages each PDF has, to say "page 2" only of a file with more than one */
+  const perFile = $derived(pages.reduce((n, x) => { n[x.file] = (n[x.file] || 0) + 1; return n; }, {}));
   const mismatch = $derived(!!f && !fill && kept.length !== want);
   /* Spent while auto: the kept pages' prices at the rate of the day it was bought */
   const keptPrices = $derived(f ? kept.map(x => ({ price: x.price, currency: f.currency })) : []);
@@ -91,33 +99,89 @@
   /* "TRIBUNA E206" -> "E206", as viagogo names a section */
   const sectionGuess = s => { const last = String(s || '').trim().split(/\s+/).pop() || ''; return /^[A-Z]{0,3}\d{1,4}$/i.test(last) ? last.toUpperCase() : String(s || '').trim(); };
 
+  const isPdf = file => /pdf$/i.test(file.type) || /\.pdf$/i.test(file.name);
+  const keyOf = file => `${file.name}\n${file.size}`;
+  /* the files an input holds, the input emptied (so picking the same one again still counts) */
+  const takeFiles = input => { const out = Array.from(input.files || []); input.value = ''; return out; };
+
+  /* files picked -> the pages of the PDFs among them, numbered on after the
+   * pages in already, and the files left out, in words (not a PDF, in
+   * already, could not be read) */
+  async function readFiles(picked) {
+    const seen = new Set(files.map(keyOf));
+    const notes = [], take = [];
+    for (const file of picked) {
+      if (!isPdf(file)) notes.push(`${file.name} is not a PDF`);
+      else if (seen.has(keyOf(file))) notes.push(`${file.name} is in already`);
+      else { seen.add(keyOf(file)); take.push(file); }
+    }
+    const list = await Promise.all(take.map(async file => ({ name: file.name, size: file.size, data: await bytesOf(file) })));
+    const r = await readPdfs(list, { from: pages.length });
+    return { pages: r.pages, files: r.read.map(x => ({ name: x.name, size: x.size })), notes: notes.concat(r.failed.map(x => `${x.name} could not be read (${x.why})`)) };
+  }
+
+  /* pages read -> the sheet's pages: one that is no ticket (a receipt) is
+   * left out, unless no page in reads as one */
+  function toPages(read, anyIn) {
+    const parsed = read.map(x => parseTicketPage(x.text));
+    const any = anyIn || parsed.some(x => x.ok);
+    return {
+      parsed,
+      made: read.map((x, i) => {
+        const y = parsed[i];
+        return { bytes: x.bytes, page: x.page, file: x.file, filePage: x.filePage, keep: y.ok || !any, ok: y.ok, sectorText: y.sectorText, row: y.row, seat: y.seat,
+          serial: y.serial, price: y.price ?? '', eventAt: y.eventAt, tick: 'free', to: '', how: '' };
+      })
+    };
+  }
+
+  /* the first PDFs: read, and the form filled in from them */
   async function pick(e) {
-    const input = e.currentTarget;
-    const file = input.files && input.files[0];
-    input.value = '';
-    if (!file) return;
-    if (!/pdf$/i.test(file.type) && !/\.pdf$/i.test(file.name)) { problem = 'That is not a PDF.'; return; }
+    const picked = takeFiles(e.currentTarget);
+    if (!picked.length) return;
     problem = '';
-    fileName = file.name;
+    readingWhat = picked.length === 1 ? picked[0].name : plural(picked.length, 'file');
     step = 'reading';
+    const again = `Try ${picked.length > 1 ? 'others' : 'another'}${into ? '' : ', or skip'}.`;
     try {
-      const data = await bytesOf(file);
-      const [texts, files] = await Promise.all([pageTexts(data), splitPages(data)]);
-      const parsed = texts.map(parseTicketPage);
-      const any = parsed.some(x => x.ok);
-      pages = files.map((bytes, i) => {
-        const x = parsed[i] || parseTicketPage('');
-        return { bytes, page: i + 1, keep: x.ok || !any, ok: x.ok, sectorText: x.sectorText, row: x.row, seat: x.seat, serial: x.serial,
-          price: x.price ?? '', eventAt: x.eventAt, tick: 'free', to: '', how: '' };
-      });
-      if (!pages.length) throw new Error('it has no pages');
-      setUp(parsed.find(x => x.ok) || parsed[0] || parseTicketPage(''));
+      const r = await readFiles(picked);
+      if (!r.pages.length) { problem = `${r.notes.join('; ') || 'No pages in it'}. ${again}`; step = 'pick'; return; }
+      const { parsed, made } = toPages(r.pages, false);
+      pages = made;
+      files = r.files;
+      leftOut = r.notes;
+      setUp(parsed.find(x => x.ok) || parsed[0]);
       step = 'form';
     } catch (err) {
-      problem = `That PDF could not be read (${err.message}). Try another${into ? '' : ', or skip'}.`;
+      problem = `That could not be read (${err.message}). ${again}`;
       step = 'pick';
     }
   }
+
+  /* Add PDFs: their pages go after the ones in; the form stays as it is */
+  async function addPdfs(e) {
+    const picked = takeFiles(e.currentTarget);
+    if (!picked.length) return;
+    addingPdfs = true;
+    try {
+      const before = kept.length;
+      const r = await readFiles(picked);
+      const { made } = toPages(r.pages, pages.some(x => x.ok));
+      pages = [...pages, ...made];
+      files = [...files, ...r.files];
+      leftOut = r.notes;
+      if (into) { if (fill) rematch(); else retick(); }
+      else if (want === before) want = kept.length;
+      if (made.length) store.toast(`${plural(made.length, 'page')} added${r.notes.length ? `, ${plural(r.notes.length, 'file')} left out` : ''}`);
+      else store.toast(`Nothing added: ${r.notes.join('; ')}`, { tone: 'bad' });
+    } catch (err) {
+      store.toast(`That could not be read (${err.message})`, { tone: 'bad' });
+    } finally {
+      addingPdfs = false;
+    }
+  }
+  /* back to the start: other PDFs */
+  function startOver() { step = 'pick'; pages = []; files = []; leftOut = []; f = null; }
 
   function setUp(x) {
     if (into) {
@@ -131,7 +195,7 @@
     const sec = hit ? matchSector(x.sectorText, hit.sectors) : null;
     f = {
       gkey: hit ? hit.key : '', sectorId: sec ? sec.id : '', section: hit ? '' : sectionGuess(x.sectorText), requestId: '',
-      accountId: '', boughtOn: x.boughtOn || today(), orderRef: orderRefFromName(fileName), notes: '',
+      accountId: '', boughtOn: x.boughtOn || today(), orderRef: files.map(y => orderRefFromName(y.name)).find(Boolean) || '', notes: '',
       currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec,
       spentAll: null, spentAuto: true
     };
@@ -264,12 +328,12 @@
 {#if v}
   <Sheet title={into ? 'Upload PDF' : 'New Lot'}>
     {#if step === 'pick'}
-      <p class="muted small center">{into && lot0 ? `${evName} · ${lot0.code || 'no section'} · ${plural(lot0.qty, 'ticket')}` : 'The PDF the ticket site sent you: one page is one ticket.'}</p>
+      <p class="muted small center">{into && lot0 ? `${evName} · ${lot0.code || 'no section'} · ${plural(lot0.qty, 'ticket')}` : 'The PDFs the ticket site sent you: one page is one ticket.'}</p>
       <label class="drop">
         <Icon name="file" size={30} />
-        <b>Choose the ticket PDF</b>
-        <small>Read here on the phone. Each page is kept as its own PDF, for you alone, until 7 days after the event.</small>
-        <input type="file" accept="application/pdf,.pdf" onchange={pick} />
+        <b>Choose the ticket PDFs</b>
+        <small>One PDF with every ticket, or one PDF per ticket: pick them all at once. Read here on the phone. Each page is kept as its own PDF, for you alone, until 7 days after the event.</small>
+        <input type="file" accept="application/pdf,.pdf" multiple onchange={pick} />
       </label>
       {#if problem}<p class="warn">{problem}</p>{/if}
       {#if !into}
@@ -277,9 +341,10 @@
         <p class="tiny muted pad">The lot gets its tickets at once, each waiting for its PDF (or its mobile transfer). Upload the PDF into the lot when it comes.</p>
       {/if}
     {:else if step === 'reading'}
-      <p class="reading muted">Reading {fileName}…</p>
+      <p class="reading muted">Reading {readingWhat}…</p>
     {:else if f}
-      <p class="muted small center">{fileName} · {plural(pages.length, 'page')}</p>
+      <p class="muted small center">{files.length === 1 ? files[0].name : plural(files.length, 'PDF')} · {plural(pages.length, 'page')}</p>
+      {#if leftOut.length}<p class="note">Left out: {leftOut.join('; ')}.</p>{/if}
 
       {#if !into}
         <label class="field"><span>Event{f.matched ? ' · from the PDF' : ''}</span>
@@ -345,7 +410,7 @@
       {/if}
       {#if mismatch}
         <div class="warn">
-          The PDF has {plural(kept.length, 'ticket')}{into ? ', the lot' : ', you bought'} {want}. A lot of tickets holds one per page.
+          {files.length > 1 ? 'The PDFs have' : 'The PDF has'} {plural(kept.length, 'ticket')}{into ? ', the lot' : ', you bought'} {want}. A lot of tickets holds one per page.
           {#if kept.length}<button class="btn small" onclick={() => (want = kept.length)}>{into ? 'Make the lot' : 'Make it'} {kept.length}</button>{/if}
         </div>
       {/if}
@@ -358,7 +423,9 @@
       {#each pages as pg (pg.page)}
         <div class="page" class:off={!pg.keep}>
           <div class="phead">
-            <label class="keep"><input type="checkbox" checked={pg.keep} onchange={() => toggle(pg)} /> Page {pg.page}{pg.ok ? '' : ' · not read as a ticket'}</label>
+            <label class="keep"><input type="checkbox" checked={pg.keep} onchange={() => toggle(pg)} />
+              <span class="pname">Page {pg.page}{pg.ok ? '' : ' · not read as a ticket'}
+                {#if files.length > 1}<small>{pg.file}{perFile[pg.file] > 1 ? ` · page ${pg.filePage}` : ''}</small>{/if}</span></label>
             <button class="btn small" onclick={() => viewBytes(pg.bytes)} aria-label="View page {pg.page}"><Icon name="eye" size={16} /> View</button>
           </div>
           {#if pg.keep}
@@ -379,6 +446,11 @@
           {/if}
         </div>
       {/each}
+      <label class="btn block addpdf" class:off={addingPdfs || busy}>
+        <Icon name="plus" size={18} /> {addingPdfs ? 'Reading…' : 'Add PDFs'}
+        <input type="file" accept="application/pdf,.pdf" multiple onchange={addPdfs} disabled={addingPdfs || busy} />
+      </label>
+      <p class="tiny muted pad">A ticket that came in a PDF of its own: add it here, its pages go after these.</p>
       {#if tickProblem}<p class="warn">{tickProblem}</p>{/if}
       {#if fill}<p class="tiny muted pad">Each page fills the ticket it is on, with what the page says (an empty box leaves the ticket's own). Tickets no page is on keep waiting for theirs.</p>
       {:else if into}<p class="tiny muted pad">Ticked from what the lot said, in page order: change any that is not right. The lot's counts then go; its tickets say it all.</p>{/if}
@@ -386,7 +458,7 @@
 
     {#snippet footer()}
       {#if step === 'form' && f}
-        <button class="btn" onclick={() => { step = 'pick'; pages = []; f = null; }} disabled={busy}>Other PDF</button>
+        <button class="btn" onclick={startOver} disabled={busy || addingPdfs}>Other PDFs</button>
         <button class="btn primary block" onclick={save} disabled={!ready}>{busy ? 'Saving…' : `Save ${plural(kept.length, 'ticket')}`}</button>
       {:else}
         <button class="btn close" onclick={() => router.closeSheet()} aria-label="Close"><Icon name="down" size={18} /></button>
@@ -427,7 +499,13 @@
   .page.off { opacity: .6; }
   .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .keep { display: flex; align-items: center; gap: 8px; font-weight: 650; }
-  .keep input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
+  .keep { min-width: 0; }
+  .keep input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; flex: none; }
+  .pname { display: grid; min-width: 0; }
+  .pname small { color: var(--muted); font-size: 12.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .addpdf { position: relative; overflow: hidden; margin-top: 2px; }
+  .addpdf.off { opacity: .5; }
+  .addpdf input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
   .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .grid .wide { grid-column: span 2; }
   .close { flex: none; margin-left: auto; }

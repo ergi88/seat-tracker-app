@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { pageTexts, splitPages, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../src/lib/ticketpdf.js';
+import { pageTexts, splitPages, readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../src/lib/ticketpdf.js';
 
 const kit = async () => ({ pdfjs, PDFDocument });
 const HOLDER = 'Testa Personi';
@@ -90,4 +90,35 @@ test('a PDF of three tickets: three files, each read back as its own ticket', as
   assert.equal(second.length, 1);
   assert.equal(parseTicketPage(second[0]).seat, '2');
   assert.ok(bytes.length > 0, 'the bytes handed in are still there after reading');
+});
+
+test('one PDF per ticket: the files read as one list of pages, numbered on, in name order', async () => {
+  const one = async (...ns) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (const n of ns) {
+      const pg = doc.addPage([300, 460]);
+      page(n).split('\n').forEach((line, i) => pg.drawText(line, { x: 16, y: 440 - i * 16, size: 8, font }));
+    }
+    return doc.save();
+  };
+  const list = [
+    { name: 'ticket-10.pdf', data: await one(4) },
+    { name: 'ticket-2.pdf', data: await one(2, 3) },
+    { name: 'broken.pdf', data: new Uint8Array([1, 2, 3]) },
+    { name: 'Ticket-1.pdf', data: await one(1) }
+  ];
+  const r = await readPdfs(list, {}, kit);
+  assert.deepEqual(r.pages.map(x => [x.page, x.file, x.filePage]), [
+    [1, 'Ticket-1.pdf', 1], [2, 'ticket-2.pdf', 1], [3, 'ticket-2.pdf', 2], [4, 'ticket-10.pdf', 1]
+  ], 'ticket-2 before ticket-10, whatever the case');
+  assert.deepEqual(r.pages.map(x => parseTicketPage(x.text).serial), ['ALB 100001', 'ALB 100002', 'ALB 100003', 'ALB 100004']);
+  assert.equal(parseTicketPage((await pageTexts(r.pages[2].bytes, kit))[0]).seat, '3', 'each page is its own file');
+  assert.deepEqual(r.read.map(x => x.name), ['Ticket-1.pdf', 'ticket-2.pdf', 'ticket-10.pdf']);
+  assert.deepEqual(r.failed.map(x => x.name), ['broken.pdf'], 'a file that cannot be read is named, and the rest still are');
+  assert.ok(r.failed[0].why);
+
+  const more = await readPdfs([{ name: 'ticket-11.pdf', data: await one(5) }], { from: 4 }, kit);
+  assert.deepEqual(more.pages.map(x => x.page), [5], 'PDFs added later go on after the pages in');
+  assert.deepEqual(await readPdfs([], {}, kit), { pages: [], read: [], failed: [] });
 });

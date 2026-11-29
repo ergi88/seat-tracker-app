@@ -1,23 +1,23 @@
-# Graph Report - seat-tracker-app  (2026-11-27)
+# Graph Report - seat-tracker-app  (2026-11-29)
 
 ## Corpus Check
-- 98 files · ~134,571 words
+- 109 files · ~170,171 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 2 file(s) not represented in the graph (top: (none) 1, .css 1)
 
 ## Summary
-- 1627 nodes · 3105 edges · 94 communities (82 shown, 12 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 235 edges (avg confidence: 0.85)
+- 1862 nodes · 3765 edges · 96 communities (85 shown, 11 thin omitted)
+- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 273 edges (avg confidence: 0.85)
 - Token cost: 219,241 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `88594353`
+- Built from commit: `dffaff52`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - model.js
-- Store Actions & Mutations
+- sync.js
 - Sold Tickets & Pricing
 - Deal Sheet UI
 - Sector Sheet & Seats
@@ -28,22 +28,22 @@
 - Market Scan Comparison
 - Last Sales Parser
 - Package Dependencies
-- MessageSheet.svelte
-- fmt.js
+- shares.test.js
+- Event.svelte
 - Core Utilities
 - eBileta Site Adapter
 - assignedOf
 - Stadium Map Rendering
 - Notifications & Sync
 - Venue Layouts
-- Event Page
+- Icon.svelte
 - PostTick Site Adapter
 - VgScans.svelte
 - Alert Rules Engine
 - Profit Calculation
 - Extension Manifest
 - Efinity Site Adapter
-- store.svelte.js
+- actions.js
 - store
 - Core Settings
 - Settings.svelte
@@ -57,8 +57,8 @@
 - Request Toggles
 - Listing Link & Delete
 - Team Presence
-- PcStatus.svelte
-- ref_node_assert
+- ShareCard.svelte
+- Events.svelte
 - Icon 192
 - Icon 512
 - Maskable Icon
@@ -74,52 +74,54 @@
 - ticketpdf.js
 - Calculator.svelte
 - plural
-- Sheet.svelte
+- Page.svelte
 - sold.test.js
 - SpentField.svelte
-- lots.js
+- BankBook.svelte
 - lots.test.js
 - core-registry.js
 - RequestCard.svelte
-- router
+- addPdfs
 - money
 - tickets.js
 - icons.mjs
 - ticketfile.js
 - setUp
 - venues.test.js
-- Events.svelte
-- DeleteListingSheet.svelte
-- AlertItem.svelte
-- BankBook.svelte
-- model.test.js
-- StockCard.svelte
-- AccountSheet.svelte
-- MuteSheet.svelte
-- SignIn.svelte
+- VitalBanner.svelte
+- App.svelte
+- evenOut
+- Tickets.svelte
+- core-stages.js
+- core-ticketalerts.js
+- devDependencies
 - CLAUDE.md
 - fillPrice
 - same
-- DateTile.svelte
+- sk.js
 - savePick
-- Stepper.svelte
 - .go
 - unlink
 - keyOf
 - startSell
 - useCats
 - differ
+- scripts
+- VitalList.svelte
+- saveAccount
+- isReceived
+- saveResPick
 
 ## God Nodes (most connected - your core abstractions)
-1. `Store` - 55 edges
-2. `must()` - 42 edges
-3. `Router` - 40 edges
-4. `store` - 37 edges
-5. `plural()` - 32 edges
-6. `router` - 32 edges
-7. `buildView()` - 31 edges
-8. `SK` - 31 edges
-9. `me()` - 28 edges
+1. `must()` - 67 edges
+2. `Store` - 58 edges
+3. `me()` - 50 edges
+4. `Router` - 42 edges
+5. `plural()` - 41 edges
+6. `store` - 40 edges
+7. `SK` - 40 edges
+8. `buildView()` - 35 edges
+9. `router` - 34 edges
 10. `money()` - 24 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -131,8 +133,8 @@
   README.md → .github/workflows/deploy.yml
 - `build job (checkout, npm ci, npm test, npm run build, upload dist)` --references--> `Shared code src/shared/sk (copies of extension core/sites modules)`  [EXTRACTED]
   .github/workflows/deploy.yml → README.md
-- `run()` --calls--> `lotsOf()`  [EXTRACTED]
-  tests/lots.test.js → src/lib/lots.js
+- `view()` --calls--> `buildView()`  [EXTRACTED]
+  tests/model.test.js → src/lib/model.js
 
 ## Import Cycles
 - None detected.
@@ -142,15 +144,15 @@
 - **Test-build-publish pipeline to GitHub Pages** — _github_workflows_deploy_build, _github_workflows_deploy_deploy, readme_github_pages_hosting, readme_shared_core [INFERRED 0.85]
 - **Lot-based cost and profit accounting** — readme_lot, readme_buy_price_from_lots, readme_stock_card, readme_to_buy, readme_sold_outside_viagogo [INFERRED 0.85]
 
-## Communities (94 total, 12 thin omitted)
+## Communities (96 total, 11 thin omitted)
 
 ### Community 0 - "model.js"
-Cohesion: 0.15
-Nodes (25): autoMinutesOf(), buildView(), buyLimitOf(), buyOf(), buysOf(), codeOf(), currencyOf(), eventTime() (+17 more)
+Cohesion: 0.12
+Nodes (34): autoMinutesOf(), autoSpentOf(), buildView(), buyLimitOf(), buyOf(), buysOf(), byNearest(), codeOf() (+26 more)
 
-### Community 1 - "Store Actions & Mutations"
-Cohesion: 0.06
-Nodes (102): addRequest(), addTickets(), afterPurchase(), afterSync(), autoSell(), bumpQty(), checkSerials(), cleanAssigned() (+94 more)
+### Community 1 - "sync.js"
+Cohesion: 0.14
+Nodes (11): emptyMirror(), prune(), SPECS, toAlert(), toDevice(), NotMemberError, pull(), splitFp() (+3 more)
 
 ### Community 2 - "Sold Tickets & Pricing"
 Cohesion: 0.07
@@ -158,7 +160,7 @@ Nodes (25): cats, ev, hasOff, hasStanding, { key, view: startView = '' }, listin
 
 ### Community 3 - "Deal Sheet UI"
 Cohesion: 0.03
-Nodes (55): ask, askShown, bought, breakEven, busy, buy, buyCurrency, buys (+47 more)
+Nodes (65): ask, askShown, bought, breakEven, busy, buy, buyCurrency, buys (+57 more)
 
 ### Community 4 - "Sector Sheet & Seats"
 Cohesion: 0.05
@@ -178,7 +180,7 @@ Nodes (31): deploy.yml (Deploy to GitHub Pages workflow), BASE_PATH env (/<repo 
 
 ### Community 8 - "Icon Generator & Inventory"
 Cohesion: 0.06
-Nodes (22): counts, dismiss(), dismissed, FILTERS, inv, keep(), only, open (+14 more)
+Nodes (29): makeAllTickets(), stillCounted(), counted, counts, dismiss(), dismissed, FILTERS, inv (+21 more)
 
 ### Community 9 - "Market Scan Comparison"
 Cohesion: 0.10
@@ -189,16 +191,16 @@ Cohesion: 0.09
 Nodes (11): blocksOf(), isPastWhen(), nextTarget(), parseToast(), priceSplit(), priceText(), readToast(), scanPlan() (+3 more)
 
 ### Community 11 - "Package Dependencies"
-Cohesion: 0.08
-Nodes (30): dependencies, idb-keyval@^6.3.0, pdf-lib@^1.17.1, pdfjs-dist@^6.5.438, @supabase/supabase-js@^2.117.3, description, devDependencies, @sveltejs/vite-plugin-svelte@^7.3.1 (+22 more)
+Cohesion: 0.17
+Nodes (14): dependencies, idb-keyval@^6.3.0, pdf-lib@^1.17.1, pdfjs-dist@^6.5.438, @supabase/supabase-js@^2.117.3, description, name, private (+6 more)
 
-### Community 12 - "MessageSheet.svelte"
-Cohesion: 0.29
-Nodes (6): busy, ev, { eventKey = null, section = '', to: only = null }, others, text, to
+### Community 12 - "shares.test.js"
+Cohesion: 0.19
+Nodes (13): demoShared(), MATE, dayOf(), fin(), membersOf(), pad(), roundRobin(), soldOrder() (+5 more)
 
-### Community 13 - "fmt.js"
-Cohesion: 0.11
-Nodes (22): ago(), clock(), day(), freshness(), fromToday(), longDay(), when(), sub() (+14 more)
+### Community 13 - "Event.svelte"
+Cohesion: 0.05
+Nodes (50): ago(), clock(), day(), freshness(), fromToday(), longDay(), when(), href (+42 more)
 
 ### Community 14 - "Core Utilities"
 Cohesion: 0.10
@@ -209,68 +211,72 @@ Cohesion: 0.13
 Nodes (20): aliasSector(), eventUrl(), idSMOf(), listEvents(), loadEvent(), parseEventList(), parsePrices(), parseSeats() (+12 more)
 
 ### Community 16 - "assignedOf"
-Cohesion: 0.27
-Nodes (12): assignedOf(), dropSale(), flashRow(), fromP(), persist(), saveNote(), savePlace(), saveSell() (+4 more)
+Cohesion: 0.24
+Nodes (13): assignedOf(), base(), dropSale(), flashRow(), fromP(), persist(), saveNote(), savePlace() (+5 more)
 
 ### Community 17 - "Stadium Map Rendering"
 Cohesion: 0.13
 Nodes (25): animateTo(), byPrice(), clampVb(), down(), focus(), geometry(), info, lastTap (+17 more)
 
+### Community 18 - "Notifications & Sync"
+Cohesion: 0.15
+Nodes (3): showNotification(), Store, supaDb()
+
 ### Community 19 - "Venue Layouts"
 Cohesion: 0.23
 Nodes (12): AIR_ALBANIA_SECTIONS, flipX(), KONGRESEVE_SECTIONS, matchVenue(), mirror(), poly(), rect(), remember() (+4 more)
 
-### Community 20 - "Event Page"
-Cohesion: 0.07
-Nodes (25): anchor, archive(), done, ev, { key }, mine, myListings, offMap (+17 more)
+### Community 20 - "Icon.svelte"
+Cohesion: 0.13
+Nodes (10): busy, email, error, password, { name, size = 24, filled = false }, P, { ev }, showLots (+2 more)
 
 ### Community 21 - "PostTick Site Adapter"
-Cohesion: 0.17
-Nodes (16): aliasSector(), buildCategories(), buildLayout(), catSlug(), decodeSeatsio(), eventUrl(), fetchSeatsio(), formatOf() (+8 more)
+Cohesion: 0.15
+Nodes (19): aliasSector(), buildCategories(), buildLayout(), catSlug(), decodeSeatsio(), eventUrl(), fetchSeatsio(), formatOf() (+11 more)
 
 ### Community 22 - "VgScans.svelte"
 Cohesion: 0.06
-Nodes (42): changesOf(), currencyOf(), DIFF_KINDS, inStands(), kindTest(), listingsOf(), M(), ordinal() (+34 more)
+Nodes (41): changesOf(), currencyOf(), DIFF_KINDS, inStands(), kindTest(), listingsOf(), M(), ordinal() (+33 more)
 
 ### Community 23 - "Alert Rules Engine"
 Cohesion: 0.16
 Nodes (17): badgeOf(), blocksFor(), cmpRow(), detail(), evaluate(), median(), nagAfter(), optionsFor() (+9 more)
 
 ### Community 24 - "Profit Calculation"
-Cohesion: 0.15
-Nodes (12): breakEvenAsk(), currencyOf(), formatLek(), formatMoney(), lekAt(), parseMoney(), parseNumber(), pickRates() (+4 more)
+Cohesion: 0.16
+Nodes (13): breakEvenAsk(), buyPriceOf(), currencyOf(), formatLek(), formatMoney(), lekAt(), parseMoney(), parseNumber() (+5 more)
 
 ### Community 25 - "Extension Manifest"
-Cohesion: 0.12
-Nodes (16): extensionVersion, files, core/config.js, core/lastsales.js, core/market.js, core/profit.js, core/registry.js, core/rules.js (+8 more)
+Cohesion: 0.11
+Nodes (18): extensionVersion, files, core/config.js, core/lastsales.js, core/market.js, core/profit.js, core/registry.js, core/rules.js (+10 more)
 
 ### Community 26 - "Efinity Site Adapter"
 Cohesion: 0.21
 Nodes (12): attr(), barSeats(), barTables(), eventFromUrl(), extraFromUrl(), humanize(), loadEvent(), num() (+4 more)
 
-### Community 27 - "store.svelte.js"
-Cohesion: 0.31
-Nodes (4): showNotification(), SK, supa, unreachable()
+### Community 27 - "actions.js"
+Cohesion: 0.05
+Nodes (137): addRequest(), addStubhubListing(), addTickets(), afterPurchase(), afterSync(), autoJoin(), autoReserve(), autoSell() (+129 more)
 
 ### Community 28 - "store"
-Cohesion: 0.08
-Nodes (18): store, q, rows, v, alerts, clearAll(), EMOJI, seenBefore (+10 more)
+Cohesion: 0.16
+Nodes (10): deleteAlertsWithUndo(), alerts, clearAll(), EMOJI, seenBefore, v, { a, emoji = '🔔', fresh = false }, dragging (+2 more)
 
 ### Community 29 - "Core Settings"
-Cohesion: 0.21
-Nodes (13): badgesOn(), buyLimitsOf(), fxOverrideOf(), helperPages(), hm(), lastSaleEventsOf(), normalize(), num() (+5 more)
+Cohesion: 0.22
+Nodes (15): badgesOn(), buyLimitsOf(), fxOverrideOf(), helperPages(), hm(), lastSaleEventsOf(), normalize(), notifyType() (+7 more)
 
 ### Community 30 - "Settings.svelte"
 Cohesion: 0.08
-Nodes (31): route, sheet, setDisplayName(), askPermission(), canBadge(), installed(), permission(), setBadge() (+23 more)
+Nodes (29): setDisplayName(), askPermission(), canBadge(), installed(), permission(), setBadge(), active, appNotify (+21 more)
 
 ### Community 31 - "Money.svelte"
-Cohesion: 0.16
-Nodes (14): win(), all, hiddenByStatus, lastRead, listingGroups, listingHit(), listings, listingTotals (+6 more)
+Cohesion: 0.15
+Nodes (15): win(), all, hiddenByStatus, lastRead, listingGroups, listingHit(), listings, listingTotals (+7 more)
 
 ### Community 32 - "Router Navigation"
-Cohesion: 0.15
-Nodes (11): DEPTH, keep(), parse(), readSaved(), Router, sameSheet(), TABS, writeSaved() (+3 more)
+Cohesion: 0.10
+Nodes (16): DEPTH, keep(), parse(), readSaved(), Router, sameSheet(), TABS, writeSaved() (+8 more)
 
 ### Community 33 - "Prices Sheet"
 Cohesion: 0.17
@@ -285,16 +291,16 @@ Cohesion: 0.14
 Nodes (8): b, editing, { ev }, eventLimit, openId, siteLimit, unused, used
 
 ### Community 36 - "Core Sync Script"
-Cohesion: 0.22
-Nodes (8): check(), copy(), FILES, flat(), MANIFEST, ROOT, SOURCE, TARGET
+Cohesion: 0.23
+Nodes (9): check(), copy(), FILES, flat(), MANIFEST, ROOT, SOURCE, TARGET (+1 more)
 
 ### Community 37 - "PWA Install Prompt"
 Cohesion: 0.18
 Nodes (5): inApp, Install, install, busy, { tabbar = true }
 
 ### Community 38 - "Request Toggles"
-Cohesion: 0.19
-Nodes (15): fromRequest(), setBought(), setDone(), updateRequest(), act(), field(), linkListing(), saveChosen() (+7 more)
+Cohesion: 0.11
+Nodes (24): fromRequest(), setBought(), setDone(), updateRequest(), act(), cancelRes(), confirmRes(), dropShSale() (+16 more)
 
 ### Community 39 - "Listing Link & Delete"
 Cohesion: 0.50
@@ -304,13 +310,13 @@ Nodes (4): del(), delListing(), tell(), then()
 Cohesion: 0.53
 Nodes (3): conflicts(), score(), whoIsHere()
 
-### Community 41 - "PcStatus.svelte"
+### Community 41 - "ShareCard.svelte"
 Cohesion: 0.15
-Nodes (11): { compact = false }, headline, muted, offline, online, open, root, syncing (+3 more)
+Nodes (8): lek(), owesText(), save(), bare(), mine, others, owes, { split, me, compact = false, onopen = null }
 
-### Community 42 - "ref_node_assert"
-Cohesion: 0.18
-Nodes (3): ACTIONS, files, NEVER
+### Community 42 - "Events.svelte"
+Cohesion: 0.19
+Nodes (11): archived, live, match(), q, sections, showArchived, startOfToday(), v (+3 more)
 
 ### Community 43 - "Icon 192"
 Cohesion: 1.00
@@ -330,11 +336,11 @@ Nodes (3): kindOf(), resetDraft(), saveListing()
 
 ### Community 49 - "PurchaseSheet.svelte"
 Cohesion: 0.02
-Nodes (64): acct, adding, after, allSales, autoPrice, busy, choices, chosen (+56 more)
+Nodes (73): acct, adding, after, allSales, autoPrice, busy, choices, chosen (+65 more)
 
 ### Community 51 - "NewLotSheet.svelte"
-Cohesion: 0.06
-Nodes (34): adding, autoL, busy, choices, ev, evName, f, fileName (+26 more)
+Cohesion: 0.05
+Nodes (41): adding, addingPdfs, autoL, busy, choices, ev, evName, f (+33 more)
 
 ### Community 52 - "deploy.yml"
 Cohesion: 0.06
@@ -350,23 +356,23 @@ Nodes (21): all, amount, amountAll, autoL, busy, currencies, d, f (+13 more)
 
 ### Community 55 - "demo.js"
 Cohesion: 0.13
-Nodes (22): airAlbaniaSectors(), barScan(), demoMirror(), demoScans(), demoVgScans(), FIXED, freeSeats(), MATE (+14 more)
+Nodes (21): airAlbaniaSectors(), barScan(), demoMirror(), demoScans(), demoVgScans(), FIXED, freeSeats(), MAX_BLOCKS (+13 more)
 
 ### Community 56 - "ticketpdf.js"
-Cohesion: 0.21
-Nodes (14): amountOf(), close(), CURRENCY, dayOf(), fold(), matchEvent(), MONTHS, orderRefFromName() (+6 more)
+Cohesion: 0.19
+Nodes (15): amountOf(), close(), CURRENCY, dayOf(), fold(), loadKit(), matchEvent(), MONTHS (+7 more)
 
 ### Community 57 - "Calculator.svelte"
-Cohesion: 0.11
-Nodes (15): breakEven, buy, buyCurrency, keep, keepPct, keepShown, learned, perTicket (+7 more)
+Cohesion: 0.10
+Nodes (16): breakEven, buy, buyCurrency, keep, keepPct, keepShown, learned, perTicket (+8 more)
 
 ### Community 58 - "plural"
-Cohesion: 0.16
-Nodes (16): plural(), bytesOf(), tickOptions, base(), dropTicket(), markSold(), notSold(), putOnListing() (+8 more)
+Cohesion: 0.11
+Nodes (24): plural(), bytesOf(), tickOptions, deliverBy(), dropTicket(), make(), markSold(), nameOfUser() (+16 more)
 
-### Community 59 - "Sheet.svelte"
-Cohesion: 0.14
-Nodes (8): svelte@^5.57.2, svelte, dragging, dy, openedAt, panel, shown, { title = '', label = '', fixed = false, head, children, footer }
+### Community 59 - "Page.svelte"
+Cohesion: 0.09
+Nodes (16): folded, pull, scroller, spinning, { title, subtitle = '', back = null, actions, aside, children, refresh = true }, { compact = false }, headline, muted (+8 more)
 
 ### Community 60 - "sold.test.js"
 Cohesion: 0.23
@@ -376,13 +382,13 @@ Nodes (12): bySection(), inPeriod(), normCode(), offMap(), PERIODS, saleCode(), 
 Cohesion: 0.13
 Nodes (9): dd, n, note, per, pTxt, rate, shown, { total = $bindable(null), auto = $bindable(true), autoL = null, qty = 1, foreign = null, currency = 'ALL', day = '' } (+1 more)
 
-### Community 62 - "lots.js"
-Cohesion: 0.27
-Nodes (13): ACTIVE, buyOfLots(), byAge(), byPage(), digits(), fin(), finish(), groupKeyer() (+5 more)
+### Community 62 - "BankBook.svelte"
+Cohesion: 0.25
+Nodes (3): bank, v, waitingL
 
 ### Community 63 - "lots.test.js"
-Cohesion: 0.16
-Nodes (6): ev, isPaid(), lekOf(), NOW, run(), SOON
+Cohesion: 0.12
+Nodes (18): ACTIVE, buyOfLots(), byAge(), digits(), fin(), finish(), groupKeyer(), lotsOf() (+10 more)
 
 ### Community 64 - "core-registry.js"
 Cohesion: 0.22
@@ -392,20 +398,20 @@ Nodes (7): send(), add(), then(), eventForUrl(), eventKey(), resolveSector(), si
 Cohesion: 0.18
 Nodes (7): bought, dragging, dx, freeText, profit, { r, showEvent = false }, statusText
 
-### Community 66 - "router"
-Cohesion: 0.20
-Nodes (6): router, update, active, attention, tabs, unread
+### Community 66 - "addPdfs"
+Cohesion: 0.38
+Nodes (7): addPdfs(), isPdf(), keyOf(), pick(), readFiles(), takeFiles(), toPages()
 
 ### Community 67 - "money"
-Cohesion: 0.20
-Nodes (10): lek(), money(), diffs, remove(), save(), eachText(), siteText(), price() (+2 more)
+Cohesion: 0.29
+Nodes (7): money(), diffs, remove(), eachText(), siteText(), price(), soldText()
 
 ### Community 68 - "tickets.js"
-Cohesion: 0.40
-Nodes (7): autoSellPlan(), expiredFiles(), KEEP_PDF_DAYS, orphanFiles(), parseSeats(), preTicksOf(), seatKey()
+Cohesion: 0.32
+Nodes (9): blankTickets(), expiredFiles(), KEEP_PDF_DAYS, matchPages(), orphanFiles(), parseSeats(), preTicksOf(), reservationSales() (+1 more)
 
 ### Community 69 - "icons.mjs"
-Cohesion: 0.25
+Cohesion: 0.22
 Nodes (5): dir, OUT, render(), ROOT, svg()
 
 ### Community 70 - "ticketfile.js"
@@ -413,48 +419,36 @@ Cohesion: 0.33
 Nodes (8): ticketFileUrl(), downloadTicket(), ready, save(), shareTicket(), viewBytes(), viewTicket(), share()
 
 ### Community 71 - "setUp"
-Cohesion: 0.28
-Nodes (9): matchSector(), pickAccount(), pickEvent(), retick(), sectionGuess(), setUp(), today(), toggle() (+1 more)
+Cohesion: 0.27
+Nodes (10): matchSector(), pickAccount(), pickEvent(), rematch(), retick(), sectionGuess(), setUp(), today() (+2 more)
 
 ### Community 72 - "venues.test.js"
 Cohesion: 0.22
 Nodes (7): VENUES, AIR, KONG, MAX, REAL, SEN, SENIDAH
 
-### Community 73 - "Events.svelte"
-Cohesion: 0.31
-Nodes (8): archived, live, match(), q, sections, showArchived, startOfToday(), v
+### Community 73 - "VitalBanner.svelte"
+Cohesion: 0.17
+Nodes (14): ring(), soundReady(), unlock(), groups, h, { height = $bindable(0) }, keys, letSound() (+6 more)
 
-### Community 74 - "DeleteListingSheet.svelte"
-Cohesion: 0.25
-Nodes (7): comesBack, confirm(), { id }, l, linked, r, unlink
+### Community 74 - "App.svelte"
+Cohesion: 0.05
+Nodes (42): svelte@^5.57.2, svelte, route, sheet, top, vitalH, setSnooze(), router (+34 more)
 
-### Community 75 - "AlertItem.svelte"
-Cohesion: 0.25
-Nodes (4): { a, emoji = '🔔', fresh = false }, dragging, dx, up()
+### Community 76 - "Tickets.svelte"
+Cohesion: 0.16
+Nodes (11): ticketRows(), all, byEvent, countOf(), FILTERS, g0, hits(), inv (+3 more)
 
-### Community 76 - "BankBook.svelte"
-Cohesion: 0.25
-Nodes (3): bank, v, waitingL
+### Community 77 - "core-stages.js"
+Cohesion: 0.26
+Nodes (9): autoSellPlan(), eventTime(), eventTimes(), infoTime(), parseSeats(), readDate(), saleStage(), ticketStatus() (+1 more)
 
-### Community 77 - "model.test.js"
-Cohesion: 0.33
-Nodes (6): autoSpentOf(), byNearest(), evalOf(), lekOn(), listingSyncPlan(), NOW
+### Community 78 - "core-ticketalerts.js"
+Cohesion: 0.23
+Nodes (12): leftText(), lotsOf(), message(), namedBy(), noTickets(), openSales(), salePicks(), sharedSold() (+4 more)
 
-### Community 78 - "StockCard.svelte"
-Cohesion: 0.29
-Nodes (5): href, { ev }, showLots, st, t
-
-### Community 79 - "AccountSheet.svelte"
-Cohesion: 0.29
-Nodes (6): a, bought, busy, f, { id = null }, remove()
-
-### Community 80 - "MuteSheet.svelte"
-Cohesion: 0.40
-Nodes (5): setSnooze(), choices, muted, pick(), until
-
-### Community 81 - "SignIn.svelte"
-Cohesion: 0.33
-Nodes (4): busy, email, error, password
+### Community 81 - "devDependencies"
+Cohesion: 0.24
+Nodes (8): devDependencies, @sveltejs/vite-plugin-svelte@^7.3.1, vite@^8.3.4, vite-plugin-pwa@^1.3.0, @sveltejs/vite-plugin-svelte, vite, vite-plugin-pwa, pkg
 
 ### Community 83 - "fillPrice"
 Cohesion: 0.50
@@ -464,33 +458,53 @@ Nodes (4): fillPrice(), pickRequest(), pickSector(), priceOfSector()
 Cohesion: 0.50
 Nodes (4): loose, lst, openSales, same()
 
-### Community 85 - "DateTile.svelte"
-Cohesion: 0.50
-Nodes (3): d, past, { time = null, size = 'md' }
+### Community 85 - "sk.js"
+Cohesion: 0.23
+Nodes (6): SK, supa, unreachable(), { counts = {}, badges = {}, to = null }, shown, { status, badges = [] }
 
 ### Community 86 - "savePick"
 Cohesion: 0.67
 Nodes (3): pickOf(), savePick(), togglePick()
 
+### Community 94 - "scripts"
+Cohesion: 0.29
+Nodes (7): scripts, build, dev, icons, preview, sync-core, test
+
+### Community 95 - "VitalList.svelte"
+Cohesion: 0.39
+Nodes (6): busy, done(), { groups = [], onleave = null }, nameOf(), plural(), what()
+
+### Community 97 - "saveAccount"
+Cohesion: 0.50
+Nodes (4): saveAccount(), save(), addEmail(), addEmail()
+
+### Community 98 - "isReceived"
+Cohesion: 0.67
+Nodes (3): isReceived(), notCame, spareN
+
+### Community 99 - "saveResPick"
+Cohesion: 0.67
+Nodes (3): resPickOf(), saveResPick(), toggleRes()
+
 ## Knowledge Gaps
 - **10 isolated node(s):** `Blue Ticket Motif with Green Status Dot`, `Apple Touch Icon (home-screen app icon)`, `BASE_PATH env (/<repo name>/)`, `Demo mode (?demo, dev only)`, `Inbox tab (alerts and team messages)` (+5 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 832 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **12 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 911 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **11 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Store` connect `Notifications & Sync` to `Store Actions & Mutations`, `Sold Tickets & Pricing`, `Deal Sheet UI`, `Sector Sheet & Seats`, `Add Request Flow`, `Icon Generator & Inventory`, `MessageSheet.svelte`, `fmt.js`, `Event Page`, `VgScans.svelte`, `store.svelte.js`, `store`, `Settings.svelte`, `Money.svelte`, `Router Navigation`, `Prices Sheet`, `Buys Card`, `PcStatus.svelte`, `PurchaseSheet.svelte`, `NewLotSheet.svelte`, `SalesBook.svelte`, `DepositSheet.svelte`, `Calculator.svelte`, `Sheet.svelte`, `RequestCard.svelte`, `router`, `Events.svelte`, `DeleteListingSheet.svelte`, `BankBook.svelte`, `AccountSheet.svelte`, `MuteSheet.svelte`, `SignIn.svelte`?**
-  _High betweenness centrality (0.055) - this node is a cross-community bridge._
+- **Why does `SK` connect `sk.js` to `model.js`, `Sold Tickets & Pricing`, `Deal Sheet UI`, `Sector Sheet & Seats`, `Add Request Flow`, `Icon Generator & Inventory`, `Event.svelte`, `Stadium Map Rendering`, `Venue Layouts`, `VgScans.svelte`, `actions.js`, `Settings.svelte`, `Money.svelte`, `Prices Sheet`, `ShareCard.svelte`, `PurchaseSheet.svelte`, `NewLotSheet.svelte`, `SalesBook.svelte`, `DepositSheet.svelte`, `demo.js`, `Calculator.svelte`, `SpentField.svelte`, `BankBook.svelte`, `lots.test.js`, `RequestCard.svelte`, `tickets.js`, `VitalBanner.svelte`, `App.svelte`, `Tickets.svelte`, `VitalList.svelte`?**
+  _High betweenness centrality (0.049) - this node is a cross-community bridge._
 - **What connects `Blue Ticket Motif with Green Status Dot`, `Apple Touch Icon (home-screen app icon)`, `BASE_PATH env (/<repo name>/)` to the rest of the system?**
   _10 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `Store Actions & Mutations` be split into smaller, more focused modules?**
-  _Cohesion score 0.05520941502249913 - nodes in this community are weakly interconnected._
-- **Why does `SK` connect `store.svelte.js` to `model.js`, `Store Actions & Mutations`, `Sold Tickets & Pricing`, `Deal Sheet UI`, `Sector Sheet & Seats`, `Add Request Flow`, `fmt.js`, `Stadium Map Rendering`, `Venue Layouts`, `Event Page`, `VgScans.svelte`, `Settings.svelte`, `Money.svelte`, `Prices Sheet`, `PurchaseSheet.svelte`, `NewLotSheet.svelte`, `SalesBook.svelte`, `DepositSheet.svelte`, `demo.js`, `Calculator.svelte`, `SpentField.svelte`, `lots.js`, `RequestCard.svelte`, `DeleteListingSheet.svelte`, `BankBook.svelte`?**
-  _High betweenness centrality (0.051) - this node is a cross-community bridge._
+- **Should `model.js` be split into smaller, more focused modules?**
+  _Cohesion score 0.12063492063492064 - nodes in this community are weakly interconnected._
+- **Why does `Store` connect `Notifications & Sync` to `Sold Tickets & Pricing`, `Deal Sheet UI`, `Sector Sheet & Seats`, `Add Request Flow`, `Icon Generator & Inventory`, `Event.svelte`, `Icon.svelte`, `VgScans.svelte`, `actions.js`, `store`, `Settings.svelte`, `Money.svelte`, `Router Navigation`, `Prices Sheet`, `Buys Card`, `Events.svelte`, `PurchaseSheet.svelte`, `NewLotSheet.svelte`, `SalesBook.svelte`, `DepositSheet.svelte`, `Calculator.svelte`, `Page.svelte`, `BankBook.svelte`, `RequestCard.svelte`, `VitalBanner.svelte`, `App.svelte`, `Tickets.svelte`, `sk.js`, `VitalList.svelte`?**
+  _High betweenness centrality (0.033) - this node is a cross-community bridge._
+- **Should `sync.js` be split into smaller, more focused modules?**
+  _Cohesion score 0.14210526315789473 - nodes in this community are weakly interconnected._
+- **Why does `Router` connect `Router Navigation` to `Sold Tickets & Pricing`, `Deal Sheet UI`, `Sector Sheet & Seats`, `Add Request Flow`, `Icon Generator & Inventory`, `Event.svelte`, `Icon.svelte`, `VgScans.svelte`, `store`, `Settings.svelte`, `Money.svelte`, `Prices Sheet`, `Buys Card`, `Events.svelte`, `PurchaseSheet.svelte`, `NewLotSheet.svelte`, `SalesBook.svelte`, `DepositSheet.svelte`, `BankBook.svelte`, `RequestCard.svelte`, `App.svelte`, `Tickets.svelte`, `.go`, `VitalList.svelte`?**
+  _High betweenness centrality (0.029) - this node is a cross-community bridge._
 - **Should `Sold Tickets & Pricing` be split into smaller, more focused modules?**
   _Cohesion score 0.06666666666666667 - nodes in this community are weakly interconnected._
-- **Why does `svelte` connect `Sheet.svelte` to `Router Navigation`, `router`, `Deal Sheet UI`, `Sold Tickets & Pricing`, `Sector Sheet & Seats`, `PcStatus.svelte`, `Package Dependencies`, `Stadium Map Rendering`, `store.svelte.js`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
-- **Should `Deal Sheet UI` be split into smaller, more focused modules?**
-  _Cohesion score 0.03225806451612903 - nodes in this community are weakly interconnected._

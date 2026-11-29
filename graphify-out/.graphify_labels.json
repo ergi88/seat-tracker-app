@@ -1,5 +1,4 @@
 {
-  "1": "Store Actions & Mutations",
   "2": "Sold Tickets & Pricing",
   "3": "Deal Sheet UI",
   "4": "Sector Sheet & Seats",
@@ -15,7 +14,6 @@
   "17": "Stadium Map Rendering",
   "18": "Notifications & Sync",
   "19": "Venue Layouts",
-  "20": "Event Page",
   "21": "PostTick Site Adapter",
   "23": "Alert Rules Engine",
   "24": "Profit Calculation",

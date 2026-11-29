@@ -223,6 +223,14 @@ function buyOf(m, r, ev, sectorId, listing) {
 const SITE_CURRENCY = { ebileta: 'ALL', 'ebileta-ks': 'EUR', efinity: 'RSD', posttick: 'EUR' };
 export const siteCurrencyOf = site => SITE_CURRENCY[site] || 'ALL';
 
+/* the currency one event sells in: Posttick's each say their own (the sign the
+ * extension read off the event page: € in Tirana, $ in Istanbul), the other
+ * sites one for all their events */
+export function eventCurrencyOf(ev) {
+  if (ev && ev.site === 'posttick') return SK.profit.currencyOf(ev.extra && ev.extra.currency) || SITE_CURRENCY.posttick;
+  return siteCurrencyOf(ev && ev.site);
+}
+
 /* A sector's ticket price, for the price list and a new purchase: the one the
  * team typed, else the site's (Posttick's categories, eFinity's sector price,
  * the range an eBileta scan read), else what you last paid there.
@@ -420,7 +428,7 @@ export function buildView(m, me, opts = {}) {
       siteBuyLimit: (settings.buyLimits || {})[ev.site] || null,
       buys: buysOf(accounts, purchases, ev.key, buyLimitOf(ev, settings)),
       vgSectors: (ev.viagogo && ev.viagogo.sectors) || null,
-      priceCurrency: siteCurrencyOf(ev.site)
+      priceCurrency: eventCurrencyOf(ev)
     };
   }).sort((a, b) => byNearest(now)(a, b) || a.num - b.num);
   for (const ev of events) ev.tone = tone(ev.worst);

@@ -6,16 +6,16 @@
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "2090e3186cd1e01d23c69b2c6d7d4c91be51968ca25a67f94a34984585d58fe4",
     "core/settings.js": "14c6e6c13747ee6c80ebeb95d84b3d5de562911a630d5628a5c3aad037353c00",
-    "core/profit.js": "8758d3b6092946215ba09a3f302ce1873dd191656c906c7effd4df3c17b492a7",
+    "core/profit.js": "2526a0f523ade84930efeb572d5784fa6a1c1d104399e80424cf952a92d55b41",
     "core/viagogo.js": "dc98b91143f08cd19861fdd120d50eb21c9836dff46131812d6b4f23968bb687",
     "core/team.js": "cbd66f06310ebca395986f1af87f8b02b9e33119c8a4de3e0c975e9cabe94a21",
     "core/sales.js": "d46ae89ec5d68cd8afeecb9cb579a79e14f1ad66548fd1f7cc13622a202e932e",
-    "core/lastsales.js": "848d6ed8a878c09b2a2db970eae191d07a26b84bff6093a125fd5520f3510acb",
+    "core/lastsales.js": "880659322fc3db6b77b9113b62fbdaa1857f6c51377bdb8dab1e6309c7bc52df",
     "core/market.js": "f064b7860f045e130f9c32464ad5b6d606c849da99ca78ccf685464be21306e6",
     "core/stages.js": "e17f8d30cbb7a8afa691b0821bef5144707d3dbc53906d85db52ea80e24c71b7",
     "core/ticketalerts.js": "c8e0468176502fa97014c3ab8be1adeff56894b63366709eddb7eef4e4482a0d",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
-    "sites/posttick.js": "4cdd008a424b556cae97d54e291c80a0a64e6ffe230a133f2693bbff7f2da60c"
+    "sites/posttick.js": "60e9806332c6cf58cc7e4b1dba07f3b9588f5c3a6af49dafad56349daa22a422"
   }
 }

@@ -91,14 +91,19 @@ A lot is one of two kinds:
   the price with the bank fee (`LEK 2 500,00 + bank fee LEK 75,00` = **2 575 L**) and the day it was
   bought; the order number comes from the file's name (`tickets-xy12ab34cd.pdf` → `XY12AB34CD`).
   The holder's name printed on each ticket is never read into anything.
+- **One PDF per ticket** (a site that sends each ticket as its own file): pick them all at once, no
+  need to merge them first. Their pages are one list for the lot, the files in name order
+  (`ticket-2.pdf` before `ticket-10.pdf`), each page saying which file it came from. **Add PDFs**
+  under the pages adds more later (one that came in another email), the form as you left it. A file
+  that is no PDF or cannot be read is left out, and the form says which.
 - The form comes filled in and **everything stays editable**: the event and sector (picked for you
   when the name and the day match one, else you pick), request, account, bought on, order number,
   notes, and one row per page (sector, row, seat, ticket number, price). A page that is no ticket (a
   receipt) is left out; tick it to keep it. **View** opens a page.
 - **Tickets bought** must match the pages kept: one ticket a page. When they differ, the form says so
   and offers to fix the number.
-- A ticket number is saved **once per person**: the same PDF twice, or a ticket already in another
-  lot of yours, is refused.
+- A ticket number is saved **once per person**: the same ticket on two pages (the same PDF picked
+  twice), or a ticket already in another lot of yours, is refused.
 - **Skip, no PDF yet** opens the lot's form. **They come** says how its tickets come: **as a PDF**
   (the default) or **by mobile transfer**. Saving makes the lot with its tickets at once, one per ticket,
   each **Awaiting tickets**; the row and seats come from **Seats** when it names exactly that many
@@ -133,10 +138,10 @@ A lot is one of two kinds:
   **no PDF yet** (or **Came** for a mobile transfer) on their row. In the ticket's details, **Comes**
   switches between a PDF and a mobile transfer.
   - **A PDF:** the ticket comes with its page. **Upload PDF** on the lot (shown while tickets wait for
-    theirs) reads the PDF and puts each page on its ticket: by its ticket number, else its row and seat,
-    else in order, each shown to confirm or change. Part of the PDF is fine: the tickets no page is on
-    keep waiting. A page with no ticket left is a ticket more for the lot. **Add PDF** in a ticket's
-    details does one ticket.
+    theirs) reads the PDF (or several, one per ticket, as in New Lot) and puts each page on its
+    ticket: by its ticket number, else its row and seat, else in order, each shown to confirm or
+    change. Part of the PDF is fine: the tickets no page is on keep waiting. A page with no ticket left
+    is a ticket more for the lot. **Add PDF** in a ticket's details does one ticket.
   - **A mobile transfer:** tap **Came** on the row (or **All came** on the lot); **Not yet, after all**
     takes it back.
 - **Edit** can change how many tickets a lot of tickets has: more adds tickets waiting for theirs;
@@ -325,9 +330,9 @@ viagogo puts the tickets back on the same listing). Nothing reads those emails: 
   listed) and with its seats when its Seats note names them, each waiting for its PDF or its mobile
   transfer. On top of Inventory, **Make their tickets** does every such lot whose event is not over, in
   one go.
-- **Upload PDF** (on a counted lot) reads its PDF the same way, with each page ticked with where the
-  lot said its tickets went, in page order (sold first, then sold outside viagogo, then listed):
-  check them and save. The lot becomes a lot of tickets and its counts go. A PDF with more or fewer
+- **Upload PDF** (on a counted lot) reads its PDF (or PDFs) the same way, with each page ticked with
+  where the lot said its tickets went, in page order (sold first, then sold outside viagogo, then
+  listed): check them and save. The lot becomes a lot of tickets and its counts go. More or fewer
   pages than the lot has tickets asks to fix the lot's number.
 - **Frozen lots:** the lots there were when tickets came are frozen: they stay counted, read only,
   and can only be deleted, except for their **Spent**, which you can still correct.

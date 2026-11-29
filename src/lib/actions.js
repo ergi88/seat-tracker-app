@@ -1079,7 +1079,7 @@ async function fileIn(id, body) {
 function checkSerials(list, userId, except) {
   const serials = list.map(x => cleanSerial(x.serial)).filter(Boolean);
   const dup = serials.find((s, i) => serials.indexOf(s) !== i);
-  if (dup) throw new Error(`Ticket ${dup} is in the PDF twice.`);
+  if (dup) throw new Error(`Ticket ${dup} is on two of the pages.`);
   const mine = Object.values(store.mirror.tickets || {}).filter(t => t.userId === userId && !(except && except.has(t.id)));
   const taken = serials.find(s => mine.some(t => t.serial === s));
   if (taken) throw new Error(`Ticket ${taken} is already saved, in another lot of yours.`);
