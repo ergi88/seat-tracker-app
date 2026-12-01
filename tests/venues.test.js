@@ -119,19 +119,70 @@ test('Istanbul and Tirana share "B" and "C" but are never taken for each other',
   assert.equal(venueFor(Object.assign(event(ISTANBUL), { site: 'ebileta' })), null, 'only on Posttick');
 });
 
-test('Istanbul: every section and its label sit inside the drawing, the stage at the top', () => {
-  const [x, y, w, h] = ICC.viewBox;
+/* a point inside a polygon (ray casting) */
+function within(points, px, py) {
+  let odd = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [xi, yi] = points[i], [xj, yj] = points[j];
+    if ((yi > py) !== (yj > py) && px < (xj - xi) * (py - yi) / (yj - yi) + xi) odd = !odd;
+  }
+  return odd;
+}
+
+function sectionsInside(venue) {
+  const [x, y, w, h] = venue.viewBox;
   const inside = (px, py) => px >= x && px <= x + w && py >= y && py <= y + h;
-  for (const s of ICC.sections) {
+  for (const s of venue.sections) {
     assert.ok(s.points.every(([px, py]) => inside(px, py)), `${s.code} outline`);
     assert.ok(inside(s.label.x, s.label.y), `${s.code} label`);
-    /* the label is inside its own section (ray casting) */
-    let odd = false;
-    for (let i = 0, j = s.points.length - 1; i < s.points.length; j = i++) {
-      const [xi, yi] = s.points[i], [xj, yj] = s.points[j];
-      if ((yi > s.label.y) !== (yj > s.label.y) && s.label.x < (xj - xi) * (s.label.y - yi) / (yj - yi) + xi) odd = !odd;
-    }
-    assert.ok(odd, `${s.code} label inside its section`);
+    assert.ok(within(s.points, s.label.x, s.label.y), `${s.code} label inside its section`);
   }
+}
+
+test('Istanbul: every section and its label sit inside the drawing, the stage at the top', () => {
+  sectionsInside(ICC);
   assert.ok(ICC.stage.y + ICC.stage.h <= Math.min(...ICC.sections.flatMap(s => s.points.map(p => p[1])) ), 'the stage is above every seat');
+});
+
+/* Max Amini in Düsseldorf on Posttick (4 January 2027): the 31 sections as
+ * stored, code = short name ("Block 12" -> "12"); each side bench is one
+ * sector though the chart draws it in two pieces */
+const DUS = VENUES.find(v => v.id === 'mitsubishi-electric-halle');
+const DUESSELDORF = ['J', '31', '32', '33', '34', '35', '36', 'Sperrsitz rechts', '11', '12', '13', '14', '15', '16', 'Sperrsitz links',
+  '5', '4', '3', '25', '24', '23', '22', '2', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+
+test('Düsseldorf: every Max Amini section drawn exactly once', () => {
+  assert.equal(DUESSELDORF.length, 31);
+  assert.deepEqual(DUS.sections.map(s => s.code).sort(), [...DUESSELDORF].sort());
+  assert.equal(venueFor(Object.assign(event(DUESSELDORF), { site: 'posttick' })), DUS);
+  assert.equal(venueFor(Object.assign(event(DUESSELDORF), { site: 'ebileta' })), null, 'only on Posttick');
+});
+
+test('Düsseldorf has Istanbul\'s A-F, and Tirana\'s B and C, but the three halls are never taken for each other', () => {
+  for (const [codes, hall] of [[DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG]]) {
+    assert.equal(venueFor(Object.assign(event(codes), { site: 'posttick' })), hall, hall.name);
+  }
+});
+
+test('Düsseldorf: every section and its label sit inside the drawing, the stage at the top touching none', () => {
+  sectionsInside(DUS);
+  const st = DUS.stage;
+  const box = s => {
+    const xs = s.points.map(p => p[0]), ys = s.points.map(p => p[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  for (const s of DUS.sections) {
+    const b = box(s);
+    const apart = b.x1 <= st.x || b.x0 >= st.x + st.w || b.y1 <= st.y || b.y0 >= st.y + st.h;
+    assert.ok(apart, `${s.code} clear of the stage`);
+  }
+  /* the stands along the walls run up beside the stage; every block on the floor is below it */
+  for (const code of ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'J', '2', '22']) {
+    assert.ok(box(DUS.sections.find(s => s.code === code)).y0 >= st.y + st.h, `${code} below the stage`);
+  }
+  /* the outline holds every corner of every section */
+  const outline = DUS.outline.match(/-?\d+(\.\d+)?/g).map(Number);
+  const ring = [];
+  for (let i = 0; i < outline.length; i += 2) ring.push([outline[i], outline[i + 1]]);
+  for (const s of DUS.sections) assert.ok(s.points.every(([px, py]) => within(ring, px, py)), `${s.code} inside the hall`);
 });

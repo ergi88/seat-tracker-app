@@ -1,7 +1,7 @@
 {
-  "extensionVersion": "3.5.0",
+  "extensionVersion": "3.5.1",
   "files": {
-    "core/config.js": "0ef0c3eb961987a79d4fa0616201abd5aa814def8600bd864d3f12dd45bb9cc7",
+    "core/config.js": "628e699bdb6de60da9b11412bd2aa9b49c3074220193ae3c4e0d1467d3965eeb",
     "core/util.js": "325485844f253532bdc501cce3d3a69cef83ab8b28af80fd592470ec6f9978d2",
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "2090e3186cd1e01d23c69b2c6d7d4c91be51968ca25a67f94a34984585d58fe4",
@@ -16,6 +16,6 @@
     "core/ticketalerts.js": "c8e0468176502fa97014c3ab8be1adeff56894b63366709eddb7eef4e4482a0d",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
-    "sites/posttick.js": "fcc7a9fc90e9f7734beef18028504cc0e729549cb47b32917cad66a4b1e1dffb"
+    "sites/posttick.js": "60958fe43574a967dcf280e6849629e771e84833a11ec34611bfdd0f650a9ea0"
   }
 }

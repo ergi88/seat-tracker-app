@@ -156,6 +156,57 @@ const ICC_SECTIONS = [
   poly('D', [[1616, 1374], [1616, 1978], [1511, 2070], [1246, 2095], [1190, 1922], [1193, 1846], [1161, 1751], [1174, 1712], [1142, 1610], [1152, 1571], [1106, 1433], [1193, 1426], [1335, 1412], [1497, 1392]], { x: 1371, y: 1743, size: 44 })
 ];
 
+/* ---------------- Mitsubishi Electric Halle, Düsseldorf (Max Amini, Posttick)
+ * Drawn like Istanbul: every outline is the one posttick's own seats.io chart
+ * gives the section (drawing version 663 of the 4 January 2027 show), stage
+ * at the top as on posttick, each label in the middle of its section's seats.
+ * The chart's units are scaled by 0.6, so the hall (2574 x 2960 on the chart)
+ * draws about as large as Istanbul and the badges read the same. Posttick
+ * names the sections "Block A".."Block J", "Block 2".."Block 36" and the two
+ * side benches "Sperrsitz links" / "Sperrsitz rechts"; the sector code drops
+ * "Block " (sites/posttick.js shortSec). The chart draws each bench in two
+ * pieces under one name; the extension scans them as one sector, so each is
+ * one outline here. A bench is too narrow for a count: the sheet has it.
+ * The floor shares A-F with Istanbul's blocks; the many other codes keep
+ * the two halls apart (see matchVenue). */
+const DUESSELDORF_SECTIONS = [
+  /* the floor, stage end first */
+  poly('A', [[439, 374], [744, 374], [744, 573], [439, 573]], { x: 591, y: 475, size: 44 }),
+  poly('B', [[806, 374], [1111, 374], [1111, 573], [806, 573]], { x: 958, y: 475, size: 44 }),
+  poly('C', [[439, 618], [744, 618], [744, 832], [439, 832]], { x: 592, y: 725, size: 44 }),
+  poly('D', [[1111, 618], [806, 618], [806, 832], [1111, 832]], { x: 958, y: 725, size: 44 }),
+  poly('E', [[439, 893], [744, 893], [744, 1170], [439, 1170]], { x: 592, y: 1031, size: 44 }),
+  poly('F', [[1111, 893], [806, 893], [806, 1170], [1111, 1170]], { x: 958, y: 1031, size: 44 }),
+  poly('G', [[439, 1226], [744, 1226], [744, 1363], [439, 1363]], { x: 556, y: 1293, size: 40 }),
+  poly('H', [[1109, 1226], [804, 1226], [804, 1363], [1109, 1363]], { x: 992, y: 1293, size: 40 }),
+  poly('J', [[1044, 1745], [498, 1744], [498, 1422], [1044, 1422]], { x: 770, y: 1589, size: 44 }),
+  /* the inner side blocks, left then right */
+  poly('2', [[237, 325], [395, 325], [396, 584], [238, 585]], { x: 319, y: 452, size: 40 }),
+  poly('3', [[394, 840], [237, 840], [238, 634], [394, 634]], { x: 313, y: 738, size: 40 }),
+  poly('4', [[395, 1162], [237, 1162], [237, 908], [394, 908]], { x: 313, y: 1034, size: 40 }),
+  poly('5', [[395, 1512], [238, 1512], [238, 1258], [395, 1257]], { x: 314, y: 1387, size: 40 }),
+  poly('22', [[1154, 325], [1312, 325], [1313, 585], [1156, 584]], { x: 1236, y: 452, size: 40 }),
+  poly('23', [[1156, 634], [1313, 634], [1313, 840], [1156, 840]], { x: 1237, y: 737, size: 40 }),
+  poly('24', [[1156, 908], [1313, 908], [1313, 1162], [1156, 1162]], { x: 1237, y: 1033, size: 40 }),
+  poly('25', [[1155, 1511], [1312, 1511], [1313, 1257], [1156, 1257]], { x: 1235, y: 1387, size: 40 }),
+  /* the outer stands along the walls, left then right */
+  poly('11', [[1, 1], [175, 1], [175, 191], [62, 191], [62, 248], [1, 248]], { x: 73, y: 108, size: 40 }),
+  poly('12', [[1, 248], [62, 248], [62, 308], [175, 308], [175, 566], [22, 566], [1, 566]], { x: 74, y: 424, size: 40 }),
+  poly('13', [[1, 566], [175, 566], [176, 822], [61, 822], [61, 896], [1, 896]], { x: 79, y: 709, size: 40 }),
+  poly('14', [[1, 896], [61, 896], [61, 925], [176, 925], [176, 1222], [22, 1222], [1, 1222], [1, 1139]], { x: 79, y: 1073, size: 40 }),
+  poly('15', [[1, 1222], [22, 1222], [176, 1222], [176, 1440], [62, 1440], [62, 1604], [40, 1604], [40, 1617], [1, 1618], [1, 1440]], { x: 68, y: 1381, size: 40 }),
+  poly('16', [[173, 1559], [62, 1559], [62, 1583], [62, 1604], [40, 1604], [40, 1617], [1, 1618], [1, 1684], [82, 1775], [212, 1766], [234, 1630]], { x: 122, y: 1671, size: 40 }),
+  poly('31', [[1544, 1], [1370, 1], [1370, 191], [1482, 191], [1483, 248], [1544, 248]], { x: 1471, y: 107, size: 40 }),
+  poly('32', [[1544, 248], [1483, 248], [1483, 307], [1369, 307], [1369, 566], [1522, 566], [1543, 566]], { x: 1470, y: 423, size: 40 }),
+  poly('33', [[1543, 566], [1369, 566], [1369, 821], [1484, 821], [1484, 895], [1544, 895]], { x: 1466, y: 707, size: 40 }),
+  poly('34', [[1544, 895], [1484, 895], [1484, 925], [1369, 925], [1368, 1221], [1522, 1221], [1544, 1221], [1544, 1138]], { x: 1466, y: 1073, size: 40 }),
+  poly('35', [[1544, 1221], [1522, 1221], [1368, 1221], [1368, 1439], [1483, 1439], [1483, 1603], [1504, 1603], [1505, 1616], [1544, 1616], [1544, 1439]], { x: 1476, y: 1379, size: 40 }),
+  poly('36', [[1371, 1558], [1482, 1558], [1483, 1582], [1483, 1603], [1504, 1603], [1505, 1616], [1544, 1616], [1544, 1682], [1463, 1775], [1332, 1765], [1310, 1630]], { x: 1421, y: 1670, size: 40 }),
+  /* the side benches, one seat wide, each of the chart's two pieces joined */
+  poly('Sperrsitz links', [[185, 2], [200, 2], [202, 362], [203, 1558], [185, 1558], [185, 362]], { x: 193, y: 784, size: 15, rotate: -90 }),
+  poly('Sperrsitz rechts', [[1343, 1], [1359, 1], [1359, 362], [1361, 1557], [1343, 1557], [1342, 362]], { x: 1351, y: 785, size: 15, rotate: 90 })
+];
+
 export const VENUES = [{
   id: 'air-albania',
   name: 'Air Albania Stadium',
@@ -189,6 +240,17 @@ export const VENUES = [{
   sections: ICC_SECTIONS,
   offMap: []
 }, {
+  id: 'mitsubishi-electric-halle',
+  name: 'Mitsubishi Electric Halle',
+  names: ['Mitsubishi Electric Halle'],
+  sites: ['posttick'],
+  viewBox: [-40, -30, 1625, 1850],
+  /* the sections' own outer edges, about 15 units out; the back corners cut off */
+  outline: 'M -15 -15 L 1559 -15 L 1559 1690 L 1470 1792 L 1325 1782 L 1060 1762 L 485 1762 L 220 1782 L 75 1792 L -15 1690 Z',
+  stage: { x: 225, y: 62, w: 1097, h: 212, label: 'STAGE' },
+  sections: DUESSELDORF_SECTIONS,
+  offMap: []
+}, {
   id: 'senidah-arena',
   name: 'Senidah arena',
   names: ['Stark Arena', 'Štark Arena'],
@@ -202,7 +264,9 @@ export const VENUES = [{
 }];
 
 /* The venue an event is played in, known from its sectors. Any of these says so:
- *  - most of a drawing's section codes are among the event's sector codes;
+ *  - most of a drawing's section codes are among the event's sector codes,
+ *    and they are not a small part of the event's own (Düsseldorf has
+ *    Istanbul's A-F, but 25 more of its own: it is not Istanbul);
  *  - nearly all of the event's sectors are this drawing's (and a fair number
  *    of them): eBileta drops sectors a few days after they sell out, so a
  *    stadium half sold out no longer lists most of its drawing;
@@ -234,9 +298,9 @@ function matchVenue(event, venues) {
   for (const v of venues) {
     const drawn = new Set(v.sections.map(s => N(s.code)));
     const hit = [...codes].filter(c => drawn.has(c)).length;
-    if (hit >= v.sections.length * 0.6) return v;
     const aside = new Set((v.offMap || []).map(N));
     const own = new Set(event.sectors.filter(s => !aside.has(N(s.code)) && !(v.covered && v.covered.test(String(s.code)))).map(s => N(s.code))).size;
+    if (hit >= v.sections.length * 0.6 && hit >= own * 0.5) return v;
     if (hit >= Math.max(4, v.sections.length * 0.2) && hit >= own * 0.9) return v;
     if (hit && (v.names || []).some(n => where.includes(N(n)))) return v;
   }

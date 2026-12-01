@@ -34,8 +34,11 @@ event** chip (the event's page on viagogo) and a **Sell on viagogo** chip (viago
 for the event), both once a listing, sale or stored scan tells the app the viagogo event, when it was last scanned and by whom, and its
 auto-check.
 
-- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center;
-  the last traced from posttick's own seat chart, its blocks A–F and VIP A–C). Every section is coloured
+- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center
+  and the Mitsubishi Electric Halle in Düsseldorf; the last two traced from posttick's own seat chart:
+  Istanbul's blocks A–F and VIP A–C, Düsseldorf's floor A–J, blocks 2–5, 11–16, 22–25, 31–36 and the two
+  side benches, Sperrsitz links and rechts, each one section though posttick draws it in two pieces).
+  Düsseldorf shares A–F with Istanbul; its other sections keep the two apart. Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
