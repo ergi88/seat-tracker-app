@@ -26,6 +26,11 @@ How it behaves:
 - The home-screen icon shows how many requests need you.
 - Every top bar has an **Online | N** pill: tap it for which PCs are online and when the others were
   last seen.
+- **Settings → PCs** shows each PC's Seat Tracker version. Every update shared in a PC's **Updates**
+  section is required 10 minutes later: a PC on an older version gets a red dot and **needs update**,
+  and does nothing for the team (no scans, no alerts) until it is updated. Such a PC can't check in
+  either, so it counts as offline. The app itself is never stopped. (See the extension's README,
+  *Updating to a new version*.)
 
 ## Events
 
@@ -53,7 +58,8 @@ auto-check.
 - **Sectors**: every sector with its free seats.
 - **Sold**: what viagogo's "just sold" toast showed for this event (saved by the extension, for the
   whole team), grouped by day, with All / Today / 7 days and a small map that opens the map's Sales
-  mode.
+  mode. Every sale is in dollars and shows once, however many PCs or sell pages read it (see the
+  extension's README, *viagogo last sales*).
 
 **A request and its listing are one sheet.** Tapping either opens the deal: the head shows who, where
 to go (viagogo, the section on the ticket site, Tell team) and Seats / Listed / Profit, with four tabs:

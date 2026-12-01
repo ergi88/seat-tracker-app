@@ -28,7 +28,7 @@ const MANIFEST = join(TARGET, 'manifest.json');
 export const FILES = [
   'core/config.js', 'core/util.js', 'core/rules.js', 'core/registry.js', 'core/settings.js',
   'core/profit.js', 'core/viagogo.js', 'core/team.js', 'core/sales.js', 'core/lastsales.js', 'core/market.js', 'core/stages.js',
-  'core/ticketalerts.js',
+  'core/ticketalerts.js', 'core/update.js',
   'sites/ebileta.js', 'sites/efinity.js', 'sites/posttick.js'
 ];
 

@@ -14,6 +14,7 @@ import '../shared/sk/core-lastsales.js';
 import '../shared/sk/core-market.js';
 import '../shared/sk/core-stages.js';
 import '../shared/sk/core-ticketalerts.js';
+import '../shared/sk/core-update.js';
 import '../shared/sk/sites-ebileta.js';
 import '../shared/sk/sites-efinity.js';
 import '../shared/sk/sites-posttick.js';

@@ -334,3 +334,26 @@ test('Posttick Istanbul: "12/15/2026" in the title is 15 December, at the start 
   assert.equal(bare.info.date, '2026-12-15');
   assert.equal(bare.time, new Date(2026, 11, 15).getTime());
 });
+
+test('a required update: the PCs on an older version are marked, the others not (2026-12-02)', () => {
+  const m = demoMirror(NOW);
+  m.devices = [
+    { id: 'pc1', userId: ME, name: 'Office', lastSeen: NOW - 60000, version: '7.13.2' },
+    { id: 'pc2', userId: ME, name: 'Laptop', lastSeen: NOW - 60000, version: '7.13.3' },
+    { id: 'pc3', userId: ME, name: 'Old box', lastSeen: NOW - 60000, version: '' }
+  ];
+  const at = minsAgo => ({ version: '7.13.3', url: 'https://x.test/st.zip', note: '', at: NOW - minsAgo * 60000, by: 'Ergi' });
+  const marks = v => Object.fromEntries(v.devices.map(d => [d.name, d.blocked]));
+  m.team = Object.assign({}, m.team, { update: at(5) });
+  let v = buildView(m, ME, { now: NOW });
+  assert.deepEqual(marks(v), { Office: false, Laptop: false, 'Old box': false }, 'shared 5 minutes ago: nobody stopped yet');
+  m.team = Object.assign({}, m.team, { update: at(11) });
+  v = buildView(m, ME, { now: NOW });
+  assert.deepEqual(marks(v), { Office: true, Laptop: false, 'Old box': true }, 'required: the older PCs are stopped, the one that said nothing too');
+  assert.equal(v.devices.find(d => d.name === 'Office').version, '7.13.2');
+  assert.deepEqual(v.requiredUpdate, { version: '7.13.3', url: 'https://x.test/st.zip', from: NOW - 60000 });
+  delete m.team.update;
+  v = buildView(m, ME, { now: NOW });
+  assert.equal(v.requiredUpdate, null);
+  assert.ok(v.devices.every(d => !d.blocked), 'nothing shared: nobody stopped');
+});

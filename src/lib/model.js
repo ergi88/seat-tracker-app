@@ -382,9 +382,15 @@ export function buildView(m, me, opts = {}) {
     });
   }).sort((a, b) => byNearest(now)(a, b) || a.eventNum - b.eventNum || requestOrder(settings.listSort)(a, b));
 
+  /* every update shared in a PC's Updates section is required 10 minutes later:
+   * a PC on an older version is refused by the database and does nothing
+   * (core/update.js). Its version is the one it last said it runs. */
+  const shared = (m.team || {}).update || null;
+  const required = SK.update.requiredFrom(shared) ? { version: shared.version, url: shared.url, from: SK.update.requiredFrom(shared) } : null;
   const devices = m.devices.map(d => ({
     id: d.id, name: d.name || 'unnamed PC', owner: ownerName(d.userId), lastSeen: d.lastSeen,
-    online: now - d.lastSeen < ONLINE_MS
+    online: now - d.lastSeen < ONLINE_MS, version: d.version || '',
+    blocked: SK.update.blocks(shared, d.version || '', now)
   })).sort((a, b) => b.lastSeen - a.lastSeen);
   const deviceName = id => ((devices.find(d => d.id === id) || {}).name) || 'another PC';
 
@@ -698,6 +704,8 @@ export function buildView(m, me, opts = {}) {
     /* lots teammates share tickets of with you (theirs: purchase.partner) */
     sharedPurchases: partnerLots,
     pcsOnline: devices.filter(d => d.online),
+    /* the Seat Tracker version every PC must run (shared in a PC's Updates section) */
+    requiredUpdate: required,
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,
     displayName: ownerName(me),
     alerts: m.alerts || [],

@@ -258,13 +258,17 @@
       <div class="group">
         {#each v.devices as d (d.id)}
           <div class="row static">
-            <span class="dot {d.online ? 'ok' : ''}"></span>
-            <span class="grow"><span class="title">{d.name}</span><span class="sub">{d.owner} · {d.online ? 'online' : 'seen ' + ago(d.lastSeen)}</span></span>
+            <span class="dot {d.blocked ? 'bad' : d.online ? 'ok' : ''}"></span>
+            <span class="grow"><span class="title">{d.name}</span><span class="sub">{d.owner} · {d.version ? 'Seat Tracker ' + d.version + ' · ' : ''}{d.online ? 'online' : 'seen ' + ago(d.lastSeen)}</span></span>
+            {#if d.blocked}<span class="pill bad" title="The team requires {v.requiredUpdate ? v.requiredUpdate.version : 'a newer version'}: this PC does nothing until it is updated">needs update</span>{/if}
           </div>
         {:else}
           <div class="row static muted">No PC has signed in yet.</div>
         {/each}
       </div>
+      {#if v.requiredUpdate}
+        <p class="muted small">Every PC must run Seat Tracker {v.requiredUpdate.version} (shared in a PC's Updates). One on an older version does nothing for the team until it is updated.</p>
+      {/if}
     </section>
 
     <section class="sec app" id="s-app">
