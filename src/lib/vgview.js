@@ -2,8 +2,8 @@
  * A saved viagogo event scan, filtered the way the extension's event
  * drawer filters the live one: By section or By price, search, only my
  * listings, only instant download, sort, stands, tickets and sector price;
- * and what changed between the two saved scans. The figures are the
- * drawer's own (core/market.js).
+ * what changed between two saved scans; and three or more side by side.
+ * The figures are the drawer's own (core/market.js).
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 
@@ -116,6 +116,19 @@ export function changesOf(older, newer, opts, ctx = {}) {
   const changesIn = key => d.changes.filter(c => c.k === key && test(c))
     .sort((x, y) => order[x.kind] - order[y.kind] || (x.b || x.a).price - (y.b || y.a).price);
   return Object.assign({}, d, { shown: sections, standsOn, stands: standsOn ? standChoices(d.sections) : [], counts, changesIn });
+}
+
+/* Three or more saved scans side by side, oldest first (core/market.js
+ * compareScans): each section's cheapest and listings in every scan, and
+ * each listing followed from scan to scan.
+ * opts = { onlyChanged, stands } -> compareScans' answer plus { shown, standsOn, stands, tracksIn } */
+export function timelineOf(scans, opts, ctx = {}) {
+  const T = M().compareScans(scans);
+  const standsOn = standsHere(T.sections, ctx.ev);
+  let shown = standsOn ? T.sections.filter(s => inStands(opts.stands, s.label)) : T.sections;
+  if (opts.onlyChanged !== false) shown = shown.filter(s => s.changed);
+  const tracksIn = key => T.tracks.filter(t => t.key === key);
+  return Object.assign({}, T, { shown, standsOn, stands: standsOn ? standChoices(T.sections) : [], tracksIn });
 }
 
 /* "1–4" or "6"; "?" when it was not read */

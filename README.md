@@ -471,25 +471,38 @@ what matches.
 
 ## viagogo scans
 
-Scans of a viagogo event page are made **on a PC**, in the drawer at the bottom of the event page:
-press **Scan**, then **Save scan**. viagogo cannot be read from a phone. The app shows them:
+Scans of a viagogo event page are made **on a PC**, in the drawer at the bottom of the event page.
+With the PC's **Scan and save viagogo event pages by themselves** on (the extension's popup → Settings
+→ On-site panels, on by default), the drawer scans the event by itself once viagogo's filters are off,
+and saves every complete scan by itself; switched off, press **Scan**, then **Save scan**. viagogo
+cannot be read from a phone. The app shows them:
 
 - **Events → viagogo scans** lists every event you saved a scan of; an event's page links its own as
   **viagogo listings**.
-- **Only the newest 2 are kept per event.** A third save deletes the oldest, in the app and on every
-  PC. Pick the newer or the older one at the top.
-- **Listings** shows the scan with the drawer's filters: By section or By price, search, **My listings
-  only**, **Instant download**, the sort, stand chips (N, E, S, V, W, Corners), and in By price the
-  ticket chips (Any, Single, 1 to 10, 10+) and the sector price. Tap a section for every listing in it;
-  on a tracked event it also shows eBileta's free seats there.
-- **Changes** compares the older scan with the newer one: new and removed listings, prices that went
-  down or up, ticket counts that changed, per section and in total, with chips per kind and **Only
-  sections that changed**. It warns when one scan was signed in and the other signed out (their prices
-  are not comparable) or when one was only partly read.
-- **Reset saved scans** (at the bottom) deletes the event's saved scans, here and on every PC.
+- **Every save is kept**, until further notice (since 2026-12-01; before, only the newest 2 were).
+  An event's page lists them all, newest first (the newest 8, or **Show all**). Only the scans shown
+  or ticked are downloaded with their listings, once each.
+- **Listings** shows the scan you tap in the list, with the drawer's filters: By section or By price,
+  search, **My listings only**, **Instant download**, the sort, stand chips (N, E, S, V, W, Corners),
+  and in By price the ticket chips (Any, Single, 1 to 10, 10+) and the sector price. Tap a section for
+  every listing in it; on a tracked event it also shows eBileta's free seats there.
+- **Changes**: tick two or more scans in the list (by default the newest two; **Newest two** goes back).
+  Two are compared older → newer: new and removed listings, prices that went down or up, ticket
+  counts that changed, per section and in total, with chips per kind and **Only sections that
+  changed**. Three or more become a timeline, oldest on the left: per section, the cheapest price and
+  how many listings in each scan (scroll sideways for more), a whole-event row and what changed since
+  the scan before; tap a section for each listing's price in every scan. It warns when signed-in and
+  signed-out scans are mixed (their prices are not comparable) or when one was only partly read.
+- **Reset saved scans** (at the bottom) deletes every saved scan of the event, here and on every PC.
 
 Saved scans are yours alone: a signed-in scan marks your listings and shows prices as viagogo shows
 them to you. The drawer's Face value tab and its "No price" panel are PC-only.
+
+**Stored for analysis.** Apart from Save scan, a PC also stores every *complete* drawer scan by itself
+(at most one per event every 15 minutes for the whole team, none while viagogo's filters are on), in
+`vg_market_scans` and `vg_market_listings`, for the team's later charts: prices over time, discounts,
+section depth, how tickets are split, the team against the market. The whole team can read them, and
+only a PC writes them. The app doesn't show them yet.
 
 ## Buying
 
@@ -518,7 +531,8 @@ the listings they are on and their PDFs (Storage: the private `tickets` bucket, 
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits (team settings), and it can delete your
 saved viagogo scans and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
-rates or members: those belong to the PCs that scan. The only write to `request_state` is the
+rates, members or the viagogo market scans stored for analysis (`vg_market_scans`,
+`vg_market_listings`, written only by a PC through `save_market_scan`): those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
 Shared tickets go only through the database's own functions (`save_share`, `share_sell`,
 `share_unlink`…); the one write to `handled_commands` is claiming a shared sale's alert, as a PC

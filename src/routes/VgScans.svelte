@@ -1,15 +1,17 @@
 <script>
   /* Your saved viagogo event scans. With no id: every event you saved one
-   * of. With an id: that event's newest two, as the PC drawer shows them —
-   * Listings with the drawer's filters, and Changes from the older to the
-   * newer. Scanning and saving happen on a PC (viagogo's page can only be
-   * read there); a third save deletes the oldest. */
+   * of. With an id: every saved scan of that event, as the PC drawer shows
+   * them — Listings (one scan, picked in the list) with the drawer's filters,
+   * and Changes between the scans ticked: two listing by listing, three or
+   * more side by side. Scanning and saving happen on a PC (viagogo's page can
+   * only be read there); every save is kept (2026-12-01), and only the scans
+   * shown or ticked are fetched with their listings. */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { money, plural, when, day, fromToday } from '../lib/fmt.js';
-  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf } from '../lib/vgview.js';
+  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf } from '../lib/vgview.js';
 
   let { id = '' } = $props();
 
@@ -23,31 +25,53 @@
   }
   let q = $state('');
   let tab = $state('listings');
-  let which = $state(0);                 // 0 the newer scan, 1 the older
+  let shownId = $state('');              // the scan Listings shows (database id); '' = the newest
+  let picked = $state(null);             // the scans Changes compares (database ids); null = the newest two
+  let showAll = $state(false);           // the list shows every saved scan, not only the newest
   let open = $state(new Set());          // sections opened
   const toggle = key => { const n = new Set(open); n.has(key) ? n.delete(key) : n.add(key); open = n; };
+  const SHOWN = 8;
 
   const v = $derived(store.view);
   const group = $derived(v && id ? v.vgEvents.find(g => g.vgEventId === id) || null : null);
   const ev = $derived(v && group && group.eventKey ? v.events.find(e => e.key === group.eventKey) || null : null);
-  const full = $derived(store.vgFull[id] || null);
   const bought = $derived(new Set(v ? v.listings.filter(l => l.state === 'bought' || l.reqStatus === 'BOUGHT').map(l => String(l.id)) : []));
 
-  /* the rows come on their own: again whenever a newer save arrives */
+  /* every saved scan, newest first, synced without its listings */
+  const scans = $derived(group ? group.scans : []);
+  const key = x => String(x.dbId);
+  const shownMeta = $derived(scans.find(x => key(x) === shownId) || scans[0] || null);
+  const pickedIds = $derived(picked ? picked.filter(k => scans.some(x => key(x) === k)) : scans.slice(0, 2).map(key));
+  const togglePick = k => { picked = pickedIds.includes(k) ? pickedIds.filter(x => x !== k) : pickedIds.concat(k); };
+
+  /* the listings of the scans shown or ticked, fetched once each */
+  const rowsById = $derived(store.vgFull[id] || {});
+  const need = $derived(tab === 'changes' ? (pickedIds.length > 1 ? pickedIds : []) : shownMeta ? [key(shownMeta)] : []);
+  const missing = $derived(need.filter(k => !rowsById[k]));
   let loading = $state(false);
   let failed = $state('');
-  const stale = $derived(!!group && (!full || full.length !== group.scans.length || (full[0] && full[0].at) !== group.latest.at));
   $effect(() => {
-    if (!stale || loading || failed) return;
+    if (!missing.length || loading || failed) return;
     loading = true;
     failed = '';
-    store.fetchVgScans(id).catch(e => { failed = e.message; }).finally(() => { loading = false; });
+    const ask = missing.slice();
+    store.fetchVgScans(id, ask)
+      .then(got => { if (ask.some(k => !got[k])) failed = 'A scan is no longer saved (deleted on a PC?).'; })
+      .catch(e => { failed = e.message; })
+      .finally(() => { loading = false; });
   });
 
-  const scan = $derived(full && full[Math.min(which, full.length - 1)] || null);
-  const cur = $derived(currencyOf(scan));
+  /* another scan shown or ticked: a failed fetch is tried again */
+  $effect(() => { need.join(); failed = ''; });
+
+  const scan = $derived(shownMeta ? rowsById[key(shownMeta)] || null : null);
+  const compared = $derived(pickedIds.map(k => rowsById[k]).filter(Boolean).sort((a, b) => a.at - b.at));
+  const ready = $derived(pickedIds.length > 1 && compared.length === pickedIds.length);
+  const cur = $derived(currencyOf(scan || compared[compared.length - 1]));
   const L = $derived(scan ? listingsOf(scan, Object.assign({}, opts, { q }), { ev, bought }) : null);
-  const D = $derived(full && full.length > 1 ? changesOf(full[1], full[0], opts, { ev }) : null);
+  const D = $derived(ready && compared.length === 2 ? changesOf(compared[0], compared[1], opts, { ev }) : null);
+  const TL = $derived(ready && compared.length > 2 ? timelineOf(compared, opts, { ev }) : null);
+  const short = ts => new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
   const scanLine = x => `${plural(x.listings || (x.rows || []).filter(r => !r.sold && r.price > 0).length, 'listing')} · ${x.signedIn ? 'signed in' : 'signed out'}${x.complete ? '' : ' · partly read'}`;
   const apart = (a, b) => {
@@ -61,14 +85,15 @@
   /* "12 → 10", or "12" when it did not move */
   const mv = (a, b, f = String) => { const t = x => (x === null || x === undefined ? '—' : f(x)); return a === b ? t(b) : `${t(a)} → ${t(b)}`; };
   const free = s => { const sec = ev && sectorOf(ev, s.label); return sec && sec.summary ? sec.summary.available : null; };
-  /* both saved scans gone, in the app and on the PCs */
+  /* every saved scan of the event gone, in the app and on the PCs */
   let resetting = $state(false);
   async function reset() {
     if (!group || !confirm(`Delete the ${plural(group.scans.length, 'saved scan')} of ${group.name || 'this event'}? The PC drawers drop them too.`)) return;
     resetting = true;
     try {
       await store.resetVgScans(id);
-      which = 0;
+      shownId = '';
+      picked = null;
       store.toast('Saved scans deleted');
     } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { resetting = false; }
   }
@@ -79,12 +104,19 @@
   };
 </script>
 
+<!-- a section in one scan of the timeline: its cheapest · how many listings, coloured where the cheapest moved -->
+{#snippet cell(c, before)}
+  <td class="num" class:c-down={!!before && before.cheapest !== null && !!c.listings && c.cheapest < before.cheapest}
+    class:c-up={!!before && before.cheapest !== null && !!c.listings && c.cheapest > before.cheapest}
+    title={c.listings ? `${plural(c.listings, 'listing')} · ${plural(c.tickets, 'ticket')}` : ''}>{c.listings ? `${price(c.cheapest)} · ${c.listings}` : '—'}</td>
+{/snippet}
+
 {#if !id}
   <Page title="viagogo scans" subtitle={v ? plural(v.vgEvents.length, 'event') : ''} back={() => router.back('#/events')}>
     {#if !v}
       <div class="skeleton"></div>
     {:else if !v.vgEvents.length}
-      <div class="empty"><div class="big">🎟️</div><p>No saved scan yet. On a PC, open the event on viagogo, press Scan in the Seat Tracker drawer, then Save scan. The newest two of each event show here.</p></div>
+      <div class="empty"><div class="big">🎟️</div><p>No saved scan yet. On a PC, open the event on viagogo with its filters off: the Seat Tracker drawer scans it and saves the scan by itself (or press Scan, then Save scan, where that PC has it switched off). Every saved scan of each event shows here.</p></div>
     {:else}
       <div class="group list">
         {#each v.vgEvents as g (g.vgEventId)}
@@ -97,7 +129,7 @@
           </a>
         {/each}
       </div>
-      <p class="muted small note">Scan and save on a PC, in the drawer at the bottom of the viagogo event page. Only the newest 2 of each event are kept: a third save deletes the oldest.</p>
+      <p class="muted small note">Scan and save on a PC, in the drawer at the bottom of the viagogo event page. Every save is kept: open an event to compare any two or more of its scans.</p>
     {/if}
   </Page>
 {:else}
@@ -112,26 +144,36 @@
     {:else if !group}
       <div class="empty"><div class="big">🎟️</div><p>No saved scan of this event. Save one from the drawer on a PC.</p></div>
     {:else}
-      <!-- the two saved scans: which one Listings shows -->
+      <div class="tabs" role="tablist">
+        <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => (tab = 'listings')}>Listings{#if L}<span class="num">{L.totals.listings}</span>{/if}</button>
+        <button role="tab" class:on={tab === 'changes'} aria-selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes{#if D}<span class="num">{D.counts.all}</span>{:else if TL}<span class="num">{TL.scans.length} scans</span>{/if}</button>
+      </div>
+
+      <!-- every saved scan: Listings shows the one picked, Changes compares the ones ticked -->
       <div class="group scans">
-        {#each group.scans as x, i (x.id)}
-          <button class="row pick" class:on={which === i} onclick={() => (which = i)} aria-pressed={which === i}>
+        {#each showAll ? scans : scans.slice(0, SHOWN) as x, i (x.id)}
+          {@const on = tab === 'changes' ? pickedIds.includes(key(x)) : shownMeta === x}
+          <button class="row pick" class:on class:tick={tab === 'changes'} onclick={() => (tab === 'changes' ? togglePick(key(x)) : (shownId = key(x)))} aria-pressed={on}>
             <span class="dot" aria-hidden="true"></span>
             <span class="grow">
-              <span class="title">{group.scans.length === 1 ? 'Saved' : i === 0 ? 'Newer' : 'Older'} · {when(x.at)}</span>
+              <span class="title">{i === 0 ? 'Newest · ' : ''}{when(x.at)}</span>
               <span class="sub">{scanLine(x)}{x.by ? ` · ${x.by}` : ''}</span>
             </span>
           </button>
         {/each}
+        {#if scans.length > SHOWN}
+          <button class="row more" onclick={() => (showAll = !showAll)}>{showAll ? 'Show the newest only' : `Show all ${scans.length}`}</button>
+        {/if}
       </div>
-      <p class="muted small note">{group.scans.length > 1 ? `${apart(group.scans[1].at, group.scans[0].at)} apart. ` : ''}Saved from the PC drawer; a new save deletes the oldest.</p>
+      <p class="muted small note">
+        {plural(scans.length, 'saved scan')}, saved from the PC drawer; every save is kept.
+        {tab === 'changes' ? `${pickedIds.length} ticked: tick two or more to compare.` : 'Tap one to see its listings.'}
+        {#if tab === 'changes' && picked}<button class="link" onclick={() => (picked = null)}>Newest two</button>{/if}
+      </p>
 
-      <div class="tabs" role="tablist">
-        <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => (tab = 'listings')}>Listings{#if scan}<span class="num">{L.totals.listings}</span>{/if}</button>
-        <button role="tab" class:on={tab === 'changes'} aria-selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes{#if D}<span class="num">{D.counts.all}</span>{/if}</button>
-      </div>
-
-      {#if !full}
+      {#if tab === 'changes' && pickedIds.length < 2}
+        <p class="empty-line muted">{scans.length === 1 ? 'One scan saved. Scan again later on a PC and save it: this shows what changed — new and removed listings, prices that moved, tickets.' : 'Tick two or more scans above to compare them.'}</p>
+      {:else if (tab === 'listings' && !scan) || (tab === 'changes' && !ready)}
         {#if failed}<div class="banner bad"><span>{failed}</span></div>{:else}<div class="skeleton"></div><div class="skeleton"></div>{/if}
       {:else if tab === 'listings' && scan}
         <div class="tiles">
@@ -237,11 +279,9 @@
           {/if}
         {/if}
 
-      {:else if tab === 'changes'}
-        {#if !D}
-          <p class="empty-line muted">One scan saved. Scan again later on a PC and save it: this shows what changed between the two — new and removed listings, prices that moved, tickets.</p>
-        {:else}
+      {:else if tab === 'changes' && D}
           {@const T = D.totals}
+          <p class="small muted line">{when(compared[0].at)} → {when(compared[1].at)} · {apart(compared[0].at, compared[1].at)} apart</p>
           {#if D.warnings.includes('signed')}<div class="banner bad"><span>One scan was signed in and the other signed out. viagogo shows every viewer its own prices, so prices can't be compared, and signed out no listing has an ID.</span></div>{/if}
           {#if D.warnings.includes('fromPartial') || D.warnings.includes('toPartial')}<p class="small muted line">A scan stopped before the end of the list: some "new" or "removed" may only be ones it did not reach.</p>{/if}
           <div class="tiles">
@@ -312,13 +352,59 @@
           {:else}
             <p class="empty-line muted">{D.changes.length ? 'No section has a change of this kind.' : 'Nothing changed between the two scans.'}</p>
           {/if}
+      {:else if tab === 'changes' && TL}
+        <!-- three or more: one column per scan, oldest on the left -->
+        {#if TL.warnings.includes('signed')}<div class="banner bad"><span>Some of these scans were signed in and some signed out. viagogo shows every viewer its own prices, so prices can't be compared across them, and signed out no listing has an ID.</span></div>{/if}
+        {#if TL.warnings.includes('partial')}<p class="small muted line">A scan stopped before the end of the list: a listing missing from it may only be one it did not reach.</p>{/if}
+        <p class="small muted line">{plural(TL.scans.length, 'scan')} over {apart(TL.scans[0].at, TL.scans[TL.scans.length - 1].at)}, oldest on the left. Each cell: the cheapest · how many listings.</p>
+        <label class="check"><input type="checkbox" checked={opts.onlyChanged !== false} onchange={e => set({ onlyChanged: e.currentTarget.checked })} /> Only sections that changed</label>
+        {#if TL.standsOn}
+          <div class="filters">
+            <span class="lab">Stand</span>
+            <button class:on={!(opts.stands || []).length} onclick={() => set({ stands: [] })}>All</button>
+            {#each TL.stands as st (st.key)}
+              <button class:on={(opts.stands || []).includes(st.key)} class:dim={!st.sections.length} onclick={() => pickStand(st.key)}>{st.label}</button>
+            {/each}
+          </div>
         {/if}
+        <div class="tl-wrap group">
+          <table class="tl">
+            <thead>
+              <tr><th>Section</th>{#each TL.scans as s (s.at)}<th class="num">{short(s.at)}{#if !s.signedIn}<small>signed out</small>{/if}{#if !s.complete}<small>partly</small>{/if}</th>{/each}</tr>
+            </thead>
+            <tbody>
+              <tr class="total"><td>Whole event</td>{#each TL.cols as c, i (i)}{@render cell(c, i ? TL.cols[i - 1] : null)}{/each}</tr>
+              <tr class="steps"><td>Since the scan before</td>{#each TL.scans as s, i (s.at)}<td class="num">{#if i}{@const st = TL.steps[i - 1]}+{st.added} −{st.removed} ↓{st.down} ↑{st.up}{:else}—{/if}</td>{/each}</tr>
+              {#each TL.shown as s (s.key)}
+                <tr class="sec-row" class:open={open.has('t:' + s.key)} role="button" tabindex="0" aria-expanded={open.has('t:' + s.key)}
+                  onclick={() => toggle('t:' + s.key)} onkeydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle('t:' + s.key); } }}>
+                  <td><span class="caret">›</span> <b>{s.label || s.key}</b>{#if s.status === 'new'} <span class="pill c-new">new</span>{:else if s.status === 'gone'} <span class="pill c-gone">gone</span>{/if}</td>
+                  {#each s.cols as c, i (i)}{@render cell(c, i ? s.cols[i - 1] : null)}{/each}
+                </tr>
+                {#if open.has('t:' + s.key)}
+                  {#each TL.tracksIn(s.key) as k, j (j)}
+                    {@const seen = k.cells.filter(Boolean)}
+                    {@const r = seen[seen.length - 1]}
+                    <tr class="track" class:same={!k.changed} class:mine={r.mine}>
+                      <td>{[r.mine ? 'yours' : '', r.row ? `Row ${r.row}` : '', `${qtyText(r)} ${r.qtyMax === 1 ? 'ticket' : 'tickets'}`].filter(Boolean).join(' · ')}{k.how === 'look' ? ' · by look' : ''}</td>
+                      {#each k.cells as c, i (i)}
+                        {@const before = k.cells.slice(0, i).reverse().find(Boolean)}
+                        <td class="num" class:c-down={!!c && !!before && c.price < before.price} class:c-up={!!c && !!before && c.price > before.price}>{c ? price(c.price) : before ? 'gone' : '—'}</td>
+                      {/each}
+                    </tr>
+                  {/each}
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if !TL.shown.length}<p class="empty-line muted">{TL.sections.some(s => s.changed) ? 'No section here changed.' : 'Nothing changed across these scans.'}</p>{/if}
       {/if}
 
       <button class="btn danger block reset" onclick={reset} disabled={resetting || (!store.demo && !store.online)}>
         <Icon name="trash" size={18} /> {resetting ? 'Resetting…' : `Reset saved scans (${group.scans.length})`}
       </button>
-      <p class="muted small note">Deletes {group.scans.length > 1 ? 'both saved scans' : 'the saved scan'} of this event, here and on every PC, so the next Save starts fresh.</p>
+      <p class="muted small note">Deletes {group.scans.length > 1 ? `all ${group.scans.length} saved scans` : 'the saved scan'} of this event, here and on every PC.</p>
     {/if}
   </Page>
 {/if}
@@ -330,6 +416,27 @@
   .scans .pick { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .scans .dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong, var(--muted)); flex: none; }
   .scans .pick.on .dot { box-shadow: inset 0 0 0 5px var(--accent); }
+  /* in Changes the list is ticked, several at once: square boxes */
+  .scans .pick.tick .dot { border-radius: 4px; }
+  .scans .more { width: 100%; border: 0; background: none; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; justify-content: center; }
+  .link { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); font-weight: 600; cursor: pointer; }
+
+  /* three or more scans: the timeline, one column per scan */
+  .tl-wrap { overflow-x: auto; margin-bottom: 10px; }
+  .tl { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .tl th, .tl td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  .tl th { font-size: 11.5px; font-weight: 650; color: var(--muted); vertical-align: bottom; }
+  .tl th small { display: block; font-weight: 500; }
+  .tl .num { text-align: right; }
+  .tl tr.total td { font-weight: 700; }
+  .tl tr.steps td { font-size: 11.5px; color: var(--muted); }
+  .tl tr.sec-row { cursor: pointer; }
+  .tl tr.sec-row.open .caret { transform: rotate(90deg); }
+  .tl tr.track td { background: var(--soft); font-size: 12.5px; }
+  .tl tr.track td:first-child { white-space: normal; color: var(--muted); padding-left: 26px; }
+  .tl tr.track.same td { opacity: .6; }
+  .tl tr.track.mine td { background: var(--accent-soft); }
+  .tl .caret { display: inline-block; }
 
   .tabs { display: flex; gap: 6px; margin: 0 0 12px; }
   .tabs button {

@@ -323,9 +323,9 @@ export const demoScans = (now = Date.now()) => ({
   }
 });
 
-/* Two saved scans of the Albania vs Serbia viagogo page, the newer 40 min
- * ago and the older 3 hours before it, and one of Kosovo vs Sweden: some
- * listings gone, some new, some cheaper, some with fewer tickets. */
+/* Three saved scans of the Albania vs Serbia viagogo page, the newest 40 min
+ * ago, one 3 hours before it and one a day before that, and one of Kosovo vs
+ * Sweden: some listings gone, some new, some cheaper, some with fewer tickets. */
 let lastVg = null;
 export function demoVgScans(now) {
   /* the same scans the mirror listed, when asked again without a time */
@@ -374,10 +374,13 @@ export function demoVgScans(now) {
     shown: list.length, total: list.length + 3, listings: list.length, by: 'Office PC', rows: list
   });
   const t1 = now - 40 * 60000, t0 = t1 - 3 * 3600000;
+  /* a day before the older one: a little dearer, and a few listings not up yet */
+  const oldest = older.filter((r, i) => r.mine || i % 9 !== 5).map(r => (r.mine ? r : Object.assign({}, r, { price: r.price + 4 })));
   const ks = rows.filter((r, i) => i % 4 === 0).map(r => Object.assign({}, r, { k: 'T' + (r.price % 3), label: ['Tribuna Lindore', 'Tribuna Perëndimore', 'VIP'][r.price % 3] }));
   return (lastVg = [
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t1, newer, 'vg2'),
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0, older, 'vg1'),
+    scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0 - 24 * 3600000, oldest, 'vg0'),
     scan('161600003', null, 'Kosovo vs Sweden', 'Tue 17 Nov 2026 20:45', now - 26 * 3600000, ks, 'vg3')
   ]);
 }

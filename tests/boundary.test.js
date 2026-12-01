@@ -6,7 +6,11 @@
  * place (lib/actions.js), and the PDFs only ever go to the "tickets" bucket.
  * So are deposits and the sales they paid, and reservations. The one write
  * to handled_commands is claiming a shared sale's alert, as a PC claims it;
- * shares and what teammates share go only through the database's functions. */
+ * shares and what teammates share go only through the database's functions.
+ * viagogo market scans (vg_market_scans, vg_market_listings) are a PC's
+ * complete drawer scans, stored for the team's analysis through
+ * save_market_scan alone: the app never writes them, nor calls that function
+ * (the database refuses a straight write from anyone anyway). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -25,7 +29,8 @@ const files = [];
 /* shares and the shared_* views: only through the database's save_share,
  * drop_share and share_* functions */
 const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'events', 'members',
-  'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations'];
+  'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
+  'vg_market_scans', 'vg_market_listings'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -43,6 +48,11 @@ function writesTo(table) {
 for (const t of NEVER) {
   test(`the app never writes ${t}`, () => assert.deepEqual(writesTo(t), []));
 }
+
+test('market scans are stored by the PCs alone: no file calls save_market_scan', () => {
+  const calls = files.filter(f => /\.rpc\(\s*['"`]save_market_scan['"`]/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(calls, []);
+});
 
 test('handled_commands: only the claim of a shared sale\'s alert ("once:"), in lib/actions.js', () => {
   const w = writesTo('handled_commands');

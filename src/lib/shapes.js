@@ -228,7 +228,7 @@ export const SPECS = [
   { name: 'lastSales', table: 'vg_last_sales', ts: 'updated_at', optional: true, clear: m => { m.lastSales = {}; },
     put: (m, r) => { (m.lastSales = m.lastSales || {})[String(r.id)] = toLastSale(r); } },
   /* your saved viagogo event scans, without their rows (fetched when one is
-   * opened): the newest two per event, so a save deletes one (idCol) */
+   * shown or picked): every save is kept; a delete or Reset removes some (idCol) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', optional: true,
     select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,saved_by,created_at',
     clear: m => { m.vgScans = {}; },

@@ -4,16 +4,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, standKey } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey } from '../src/lib/vgview.js';
 import { SK } from '../src/lib/sk.js';
 
 const NOW = new Date(2026, 10, 12, 14, 0).getTime();
 const v = buildView(demoMirror(NOW), ME, { now: NOW });
 const ev = v.events.find(e => e.key === 'ebileta:2160');
-const [newer, older] = demoVgScans(NOW).filter(x => x.eventId === '161613530');
+const [newer, older, oldest] = demoVgScans(NOW).filter(x => x.eventId === '161613530');
 
-test('saved scans: one entry per viagogo event, newest first, on its tracked event too', () => {
-  assert.deepEqual(v.vgEvents.map(g => [g.vgEventId, g.scans.length]), [['161613530', 2], ['161600003', 1]]);
+test('saved scans: one entry per viagogo event, every save, newest first, on its tracked event too', () => {
+  assert.deepEqual(v.vgEvents.map(g => [g.vgEventId, g.scans.length]), [['161613530', 3], ['161600003', 1]]);
+  assert.deepEqual(v.vgEvents[0].scans.map(x => x.dbId), ['vg2', 'vg1', 'vg0'], 'newest first');
   assert.equal(ev.vgScans.vgEventId, '161613530');
   assert.equal(ev.vgScans.latest.at, newer.at);
   assert.equal(v.vgEvents[0].latest.rows, null, 'the list syncs without the rows');
@@ -65,4 +66,20 @@ test('changes: the older scan to the newer, by kind, only sections that changed'
   assert.ok(everything.shown.length > d.shown.length, 'unticked, sections with no change show too');
   const mineMoved = d.changes.find(c => c.b && c.b.id === '20000000001');
   assert.equal(mineMoved.delta, -5, 'your E106 listing went from $84 to $79');
+});
+
+test('three or more scans: a timeline, oldest first, each listing followed', () => {
+  const T = timelineOf([newer, oldest, older], { onlyChanged: true }, { ev });
+  assert.deepEqual(T.scans.map(s => s.at), [oldest.at, older.at, newer.at], 'oldest on the left, whatever order they were ticked in');
+  assert.equal(T.cols.length, 3);
+  assert.ok(T.cols[0].listings < T.cols[1].listings, 'a few listings were not up a day before');
+  assert.ok(T.shown.length && T.shown.every(s => s.changed), 'only sections that changed');
+  assert.ok(timelineOf([newer, oldest, older], { onlyChanged: false }, { ev }).shown.length >= T.shown.length);
+  const mine = T.tracks.find(t => t.cells.some(r => r && r.id === '20000000001'));
+  assert.deepEqual(mine.cells.map(r => r && r.price), [84, 84, 79], 'your E106 listing: $84, $84, then $79');
+  assert.ok(T.tracksIn(mine.key).includes(mine));
+  assert.ok(T.standsOn && T.stands.length, 'the stand chips, as in Changes');
+  const east = timelineOf([newer, oldest, older], { onlyChanged: false, stands: ['E'] }, { ev });
+  assert.ok(east.shown.length && east.shown.every(s => standKey(s.label) === 'E'));
+  assert.equal(T.steps.length, 2, 'what changed from each scan to the next');
 });

@@ -25,7 +25,7 @@ class Store {
   user = $state.raw(null);                 // { id, email }
   mirror = $state.raw(null);
   scans = $state.raw({});                  // full scans fetched on demand: { [eventKey]: { [sectorId]: scan } }
-  vgFull = $state.raw({});                 // saved viagogo scans with their rows: { [vgEventId]: [scan, newest first] }
+  vgFull = $state.raw({});                 // saved viagogo scans with their rows, as fetched: { [vgEventId]: { [dbId]: scan } }
   hidden = $state.raw({});                 // requests waiting out their undo window
   hiddenAlerts = $state.raw({});           // inbox alerts waiting out theirs: { [id]: true }
   hiddenListings = $state.raw({});         // listings waiting out theirs: { [listingId]: true }
@@ -208,19 +208,22 @@ class Store {
     else location.reload();
   }
 
-  /* the saved scans of one viagogo event with every listing, newest first
-   * (the database keeps two) */
-  async fetchVgScans(vgEventId) {
+  /* Saved scans of one viagogo event with every listing, by database id.
+   * Every save is kept (2026-12-01), so only the ones shown or picked are
+   * fetched, each once (a saved scan never changes); the synced list has
+   * them all without their rows. -> { [dbId]: scan } of the event */
+  async fetchVgScans(vgEventId, dbIds) {
     const id = String(vgEventId);
+    const have = this.vgFull[id] || {};
+    const want = [...new Set((dbIds || []).map(String))].filter(k => !have[k]);
+    if (!want.length) return have;
     let list;
-    if (this.demo) list = this.demo.demoVgScans().filter(x => x.eventId === id);
-    else {
-      const rows = await must(supa.from('vg_scans').select('*').eq('vg_event_id', id).order('scanned_at', { ascending: false }).limit(2));
-      list = (rows || []).map(SK.market.scanFromRow);
-    }
-    list.sort((a, b) => b.at - a.at);
-    this.vgFull = Object.assign({}, this.vgFull, { [id]: list });
-    return list;
+    if (this.demo) list = this.demo.demoVgScans().filter(x => x.eventId === id && want.includes(String(x.dbId)));
+    else list = ((await must(supa.from('vg_scans').select('*').in('id', want))) || []).map(SK.market.scanFromRow);
+    const next = Object.assign({}, this.vgFull[id] || {});
+    for (const x of list) next[String(x.dbId)] = x;
+    this.vgFull = Object.assign({}, this.vgFull, { [id]: next });
+    return next;
   }
 
   /* delete every saved scan of a viagogo event, in Supabase and here; each

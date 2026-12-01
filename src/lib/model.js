@@ -526,7 +526,7 @@ export function buildView(m, me, opts = {}) {
     });
   }).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
 
-  /* your saved viagogo event scans (the newest two each), one entry per
+  /* your saved viagogo event scans (every save is kept), one entry per
    * viagogo event, newest first; a tracked event's is on it too */
   const byVg = {};
   for (const x of Object.values(m.vgScans || {})) (byVg[x.eventId] = byVg[x.eventId] || []).push(x);
