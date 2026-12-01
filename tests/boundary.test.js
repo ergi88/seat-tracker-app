@@ -7,10 +7,11 @@
  * So are deposits and the sales they paid, and reservations. The one write
  * to handled_commands is claiming a shared sale's alert, as a PC claims it;
  * shares and what teammates share go only through the database's functions.
- * viagogo market scans (vg_market_scans, vg_market_listings) are a PC's
- * complete drawer scans, stored for the team's analysis through
- * save_market_scan alone: the app never writes them, nor calls that function
- * (the database refuses a straight write from anyone anyway). */
+ * The team's stored viagogo scans (vg_scans) and their daily records
+ * (vg_scan_days) are stored by the PCs through save_vg_scan and rolled up
+ * through compact_vg_day: the app never writes them straight, nor calls those
+ * functions; delete_vg_scan (the newest only) is the one it may call (the
+ * database refuses a straight write from anyone anyway). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -30,7 +31,7 @@ const files = [];
  * drop_share and share_* functions */
 const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'events', 'members',
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
-  'vg_market_scans', 'vg_market_listings'];
+  'vg_scans', 'vg_scan_days'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -49,9 +50,10 @@ for (const t of NEVER) {
   test(`the app never writes ${t}`, () => assert.deepEqual(writesTo(t), []));
 }
 
-test('market scans are stored by the PCs alone: no file calls save_market_scan', () => {
-  const calls = files.filter(f => /\.rpc\(\s*['"`]save_market_scan['"`]/.test(readFileSync(f, 'utf8')));
-  assert.deepEqual(calls, []);
+test('scans are stored and rolled up by the PCs alone: no file calls save_vg_scan or compact_vg_day; delete_vg_scan is the only scan function the app calls', () => {
+  const calls = [];
+  for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*(?:vg_|market_scan)[a-z_]*)['"`]/g)) calls.push(m[1]);
+  assert.deepEqual([...new Set(calls)], ['delete_vg_scan']);
 });
 
 test('handled_commands: only the claim of a shared sale\'s alert ("once:"), in lib/actions.js', () => {

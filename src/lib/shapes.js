@@ -227,12 +227,19 @@ export const SPECS = [
   /* optional too: a database without the last-sales table syncs everything else */
   { name: 'lastSales', table: 'vg_last_sales', ts: 'updated_at', optional: true, clear: m => { m.lastSales = {}; },
     put: (m, r) => { (m.lastSales = m.lastSales || {})[String(r.id)] = toLastSale(r); } },
-  /* your saved viagogo event scans, without their rows (fetched when one is
-   * shown or picked): every save is kept; a delete or Reset removes some (idCol) */
+  /* the team's stored scans of the last 7 days (older days are rolled up
+   * into vgDays), without their rows (fetched when one is shown or picked);
+   * a delete of the newest, a replace or a roll-up removes some (idCol) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', optional: true,
-    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,saved_by,created_at',
+    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,created_at',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
+  /* the daily records of viagogo events: a day's scans, rolled up once the
+   * day is 7 days old (compact_vg_day, on a PC); kept until further notice.
+   * Optional: a database without the table syncs everything else */
+  { name: 'vgDays', table: 'vg_scan_days', ts: 'created_at', optional: true, select: '*',
+    clear: m => { m.vgDays = {}; },
+    put: (m, r) => { (m.vgDays = m.vgDays || {})[`${r.vg_event_id}|${r.day}`] = SK.market.dayFromRow(r); } },
   /* your tickets (a ticket deleted from a lot goes: idCol), and which listings
    * they are on (small: fetched whole); optional, like the buy tracker */
   { name: 'tickets', table: 'tickets', ts: 'updated_at', idCol: 'id', field: 'tickets', optional: true, clear: m => { m.tickets = {}; },
@@ -275,7 +282,7 @@ export const specOf = name => SPECS.find(s => s.name === name);
 export function emptyMirror() {
   return {
     team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
-    listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {},
+    listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0

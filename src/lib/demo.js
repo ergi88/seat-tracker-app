@@ -272,6 +272,8 @@ export function demoMirror(now = Date.now()) {
   m.ticketLinks = [];
   /* the saved viagogo scans, as the list syncs them: without their rows */
   m.vgScans = Object.fromEntries(demoVgScans(now).map(x => [x.dbId, Object.assign({}, x, { rows: null })]));
+  /* and the daily records of older days, rolled up on a PC */
+  m.vgDays = Object.fromEntries(demoVgDays(now).map(d => [`${d.eventId}|${d.day}`, d]));
   m.fingerprints = { demo: '1' };
   m.pulledAt = now;
   return m;
@@ -369,9 +371,9 @@ export function demoVgScans(now) {
       qtyMin: 2, qtyMax: 2 + i, features: [], mine: false, sold: false });
   }
   newer.push(Object.assign({}, mine[0], { price: 79 }), mine[1]);
-  const scan = (vg, ev, name, start, at, list, dbId) => ({
+  const scan = (vg, ev, name, start, at, list, dbId, by) => ({
     v: 1, id: String(at), dbId, eventId: vg, eventKey: ev, name, start, at, savedAt: at + 60000, complete: true, signedIn: true,
-    shown: list.length, total: list.length + 3, listings: list.length, by: 'Office PC', rows: list
+    currency: 'USD', shown: list.length, total: list.length + 3, listings: list.length, by: by || 'Office PC', rows: list
   });
   const t1 = now - 40 * 60000, t0 = t1 - 3 * 3600000;
   /* a day before the older one: a little dearer, and a few listings not up yet */
@@ -379,8 +381,39 @@ export function demoVgScans(now) {
   const ks = rows.filter((r, i) => i % 4 === 0).map(r => Object.assign({}, r, { k: 'T' + (r.price % 3), label: ['Tribuna Lindore', 'Tribuna Perëndimore', 'VIP'][r.price % 3] }));
   return (lastVg = [
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t1, newer, 'vg2'),
-    scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0, older, 'vg1'),
+    scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0, older, 'vg1', 'Ana\'s PC'),
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0 - 24 * 3600000, oldest, 'vg0'),
-    scan('161600003', null, 'Kosovo vs Sweden', 'Tue 17 Nov 2026 20:45', now - 26 * 3600000, ks, 'vg3')
+    scan('161600003', null, 'Kosovo vs Sweden', 'Tue 17 Nov 2026 20:45', now - 26 * 3600000, ks, 'vg3', 'Ana\'s PC')
   ]);
+}
+
+/* The daily records of older days, as a PC rolls them up (core/market.js
+ * dayOf over each day's stored scans): Albania vs Serbia 8 to 11 days ago,
+ * two scans a day with a few listings selling in between, and Albania vs
+ * Andorra, an event with daily records only. */
+export function demoVgDays(now) {
+  if (now === undefined) now = Date.now();
+  const M = SK.market;
+  const base = demoVgScans(now)[2].rows;   // the oldest stored scan's listings
+  const dayStart = ms => { const d = new Date(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
+  const out = [];
+  const make = (vg, ev, name, start, back, rows) => {
+    const day0 = dayStart(now - back * 86400000);
+    const at1 = day0 + 10 * 3600000, at2 = day0 + 18 * 3600000;
+    /* the evening: every 6th listing sold, every 8th one ticket fewer */
+    const evening = rows.filter((r, i) => r.mine || i % 6 !== back % 6).map((r, i) => (i % 8 === 1 && r.qtyMax > 1 ? Object.assign({}, r, { qtyMax: r.qtyMax - 1, qtyMin: Math.min(r.qtyMin, r.qtyMax - 1) }) : r));
+    const s1 = { at: at1, signedIn: true, currency: 'USD', rows, dbId: 'd' + at1 };
+    const s2 = { at: at2, signedIn: true, currency: 'USD', rows: evening, dbId: 'd' + at2 };
+    s1.summary = M.scanSummary(s1, null);
+    s2.summary = M.scanSummary(s2, s1);
+    out.push({ eventId: vg, day: M.dayKey(day0), eventKey: ev, name, start, scans: 2, summary: M.dayOf([s1, s2]), at: day0 + 8 * 86400000 });
+  };
+  for (const back of [8, 9, 10, 11]) {
+    /* a little dearer the further back, a few more listings up */
+    const rows = base.map(r => (r.mine ? r : Object.assign({}, r, { price: r.price + (back - 8) * 3 })));
+    make('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', back, rows);
+  }
+  const small = base.filter((r, i) => !r.mine && i % 3 === 0).map(r => Object.assign({}, r, { price: r.price - 10 }));
+  for (const back of [9, 12]) make('161600005', null, 'Albania vs Andorra', 'Sat 21 Nov 2026 20:45', back, small);
+  return out;
 }

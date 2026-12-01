@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, timelineOf, standKey } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey, daysTable } from '../src/lib/vgview.js';
 import { SK } from '../src/lib/sk.js';
 
 const NOW = new Date(2026, 10, 12, 14, 0).getTime();
@@ -12,8 +12,9 @@ const v = buildView(demoMirror(NOW), ME, { now: NOW });
 const ev = v.events.find(e => e.key === 'ebileta:2160');
 const [newer, older, oldest] = demoVgScans(NOW).filter(x => x.eventId === '161613530');
 
-test('saved scans: one entry per viagogo event, every save, newest first, on its tracked event too', () => {
-  assert.deepEqual(v.vgEvents.map(g => [g.vgEventId, g.scans.length]), [['161613530', 3], ['161600003', 1]]);
+test('stored scans: one entry per viagogo event, the team\'s, newest first, on its tracked event too', () => {
+  assert.deepEqual(v.vgEvents.map(g => [g.vgEventId, g.scans.length]), [['161613530', 3], ['161600003', 1], ['161600005', 0]]);
+  assert.equal(new Set(v.vgEvents[0].scans.map(x => x.by)).size, 2, 'stored by two people\'s PCs');
   assert.deepEqual(v.vgEvents[0].scans.map(x => x.dbId), ['vg2', 'vg1', 'vg0'], 'newest first');
   assert.equal(ev.vgScans.vgEventId, '161613530');
   assert.equal(ev.vgScans.latest.at, newer.at);
@@ -82,4 +83,34 @@ test('three or more scans: a timeline, oldest first, each listing followed', () 
   const east = timelineOf([newer, oldest, older], { onlyChanged: false, stands: ['E'] }, { ev });
   assert.ok(east.shown.length && east.shown.every(s => standKey(s.label) === 'E'));
   assert.equal(T.steps.length, 2, 'what changed from each scan to the next');
+});
+
+test('daily records: on their event, newest first; an event with only days is listed too', () => {
+  const g = v.vgEvents.find(x => x.vgEventId === '161613530');
+  assert.equal(g.days.length, 4);
+  assert.ok(g.days.every((d, i) => !i || g.days[i - 1].day > d.day), 'newest first');
+  const only = v.vgEvents.find(x => x.vgEventId === '161600005');
+  assert.equal(only.latest, null, 'no stored scan, only days');
+  assert.equal(only.days.length, 2);
+  assert.ok(only.name);
+});
+
+test('daysTable: each day\'s main kind, with estimated sales and their average price', () => {
+  const g = v.vgEvents.find(x => x.vgEventId === '161613530');
+  const rows = daysTable(g.days);
+  assert.equal(rows.length, 4);
+  assert.deepEqual(rows.map(r => r.day), g.days.map(d => d.day), 'newest first');
+  for (const [i, r] of rows.entries()) {
+    const k = g.days[i].summary.kinds[g.days[i].summary.main];
+    assert.equal(r.listings, k.last.listings);
+    assert.equal(r.tickets, k.last.tickets);
+    assert.equal(r.low, k.low);
+    assert.equal(r.soldTickets, k.sold.tickets);
+    assert.equal(r.scans, g.days[i].scans);
+    assert.equal(r.currency, 'USD');
+    if (r.soldTickets) assert.equal(r.avgSold, Math.round(k.sold.value / k.sold.tickets * 100) / 100);
+    else assert.equal(r.avgSold, null);
+  }
+  assert.ok(rows.some(r => r.soldTickets > 0), 'the demo sells something');
+  assert.deepEqual(daysTable([{ day: '2026-11-01', scans: 1, summary: { v: 1, main: '', kinds: {} } }]), [], 'a day with no kind shows nothing');
 });

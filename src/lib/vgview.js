@@ -138,3 +138,25 @@ export const currencyOf = scan => ((scan && scan.rows || []).find(r => r.currenc
 
 /* "sell 2 tickets", "are single tickets", "sell more than 10 tickets" */
 export const qtyWords = n => SK.market.qtyWords(n);
+
+/* The daily records of one viagogo event, newest first, as table rows: each
+ * day's main kind (signed in or out, currency) as its last scan had it, the
+ * cheapest price seen, and estimated sales (listings gone and tickets fewer
+ * between stored scans: a listing taken down counts too) with their average
+ * price per ticket. -> [{ day, scans, listings, tickets, low, soldTickets,
+ * avgSold, added, gaps, currency }] */
+export function daysTable(days) {
+  const out = [];
+  for (const d of days || []) {
+    const s = d && d.summary;
+    const k = s && s.kinds && s.kinds[s.main];
+    if (!k) continue;
+    out.push({
+      day: d.day, scans: d.scans, listings: k.last ? k.last.listings : 0, tickets: k.last ? k.last.tickets : 0,
+      low: k.low, soldTickets: k.sold.tickets,
+      avgSold: k.sold.tickets ? Math.round(k.sold.value / k.sold.tickets * 100) / 100 : null,
+      added: k.added.listings, gaps: k.gaps, currency: String(s.main).split('|')[1] || 'USD'
+    });
+  }
+  return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}

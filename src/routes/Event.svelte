@@ -131,12 +131,12 @@
       </a>
     {/if}
 
-    <!-- your saved scans of its viagogo page, from the PC drawer -->
+    <!-- the team's stored scans of its viagogo page (from the PC drawers), and its daily records -->
     {#if ev.vgScans}
       <div class="group vgscans">
         <a class="row" href={href.vg(ev.vgScans.vgEventId)}>
           <span class="grow"><span class="title">viagogo listings</span>
-            <span class="sub">saved {when(ev.vgScans.latest.at)} · {plural(ev.vgScans.latest.listings, 'listing')}{ev.vgScans.scans.length > 1 ? ' · what changed since the one before' : ''}</span></span>
+            <span class="sub">{#if ev.vgScans.latest}stored {when(ev.vgScans.latest.at)} · {plural(ev.vgScans.latest.listings, 'listing')}{ev.vgScans.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(ev.vgScans.days.length, 'daily record')}{/if}</span></span>
           <Icon name="chev" size={18} />
         </a>
       </div>

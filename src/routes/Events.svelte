@@ -97,7 +97,7 @@
       <div class="group vglink">
         <a class="row" href={href.vg()}>
           <span class="grow"><span class="title">viagogo scans</span>
-            <span class="sub">listings you saved from the PC drawer · {plural(v.vgEvents.length, 'event')}</span></span>
+            <span class="sub">the team's scans from the PC drawers, and daily records · {plural(v.vgEvents.length, 'event')}</span></span>
           <span class="chev"><Icon name="chev" size={18} /></span>
         </a>
       </div>

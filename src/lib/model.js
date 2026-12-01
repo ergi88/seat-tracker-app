@@ -526,19 +526,26 @@ export function buildView(m, me, opts = {}) {
     });
   }).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
 
-  /* your saved viagogo event scans (every save is kept), one entry per
-   * viagogo event, newest first; a tracked event's is on it too */
+  /* the team's stored viagogo event scans (the last 7 days) and the daily
+   * records of older days, one entry per viagogo event, newest first; an
+   * event with only daily records is listed too (latest: null); a tracked
+   * event's is on it too */
   const byVg = {};
-  for (const x of Object.values(m.vgScans || {})) (byVg[x.eventId] = byVg[x.eventId] || []).push(x);
-  const vgEvents = Object.entries(byVg).map(([vgEventId, list]) => {
+  const vgOf = id => (byVg[id] = byVg[id] || { scans: [], days: [] });
+  for (const x of Object.values(m.vgScans || {})) vgOf(x.eventId).scans.push(x);
+  for (const d of Object.values(m.vgDays || {})) vgOf(d.eventId).days.push(d);
+  const vgEvents = Object.entries(byVg).map(([vgEventId, { scans: list, days }]) => {
     list.sort((a, b) => b.at - a.at);
-    const ev = events.find(e => list.some(x => x.eventKey === e.key)) || events.find(e => e.vgEventId === vgEventId) || null;
+    days.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+    const first = list[0] || days[0];
+    const ev = events.find(e => list.some(x => x.eventKey === e.key) || days.some(d => d.eventKey === e.key)) || events.find(e => e.vgEventId === vgEventId) || null;
     return {
-      vgEventId, name: list[0].name || (ev ? ev.info.name : ''), start: list[0].start,
-      eventKey: ev ? ev.key : null, eventNum: ev ? ev.num : null, time: ev ? ev.time : eventTime(list[0].start, now),
-      scans: list, latest: list[0], url: 'https://www.viagogo.com/E-' + vgEventId
+      vgEventId, name: first.name || (ev ? ev.info.name : ''), start: first.start,
+      eventKey: ev ? ev.key : null, eventNum: ev ? ev.num : null, time: ev ? ev.time : eventTime(first.start, now),
+      scans: list, latest: list[0] || null, days, url: 'https://www.viagogo.com/E-' + vgEventId,
+      newestAt: list.length ? list[0].at : days.length ? Date.parse(days[0].day + 'T23:59:59Z') : 0
     };
-  }).sort((a, b) => b.latest.at - a.latest.at);
+  }).sort((a, b) => b.newestAt - a.newestAt);
   for (const ev of events) ev.vgScans = vgEvents.find(g => g.eventKey === ev.key) || null;
 
   /* what you hold for each event, bought against listed and sold */

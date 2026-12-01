@@ -1,17 +1,20 @@
 <script>
-  /* Your saved viagogo event scans. With no id: every event you saved one
-   * of. With an id: every saved scan of that event, as the PC drawer shows
-   * them — Listings (one scan, picked in the list) with the drawer's filters,
-   * and Changes between the scans ticked: two listing by listing, three or
-   * more side by side. Scanning and saving happen on a PC (viagogo's page can
-   * only be read there); every save is kept (2026-12-01), and only the scans
-   * shown or ticked are fetched with their listings. */
+  /* The team's stored viagogo event scans. With no id: every event with a
+   * stored scan or a daily record. With an id: the event's stored scans of
+   * the last 7 days, as the PC drawer shows them — Listings (one scan, picked
+   * in the list) with the drawer's filters, and Changes between the scans
+   * ticked: two listing by listing, three or more side by side — and its
+   * daily records (older days, rolled up on a PC). Scanning and storing
+   * happen on a PC (viagogo's page can only be read there): by itself at
+   * most once an hour per event, or by hand. Only the newest stored scan can
+   * be deleted (an undo, for the whole team). Only the scans shown or ticked
+   * are fetched with their listings. docs/plans/team-scans.md (extension). */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { money, plural, when, day, fromToday } from '../lib/fmt.js';
-  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf } from '../lib/vgview.js';
+  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable } from '../lib/vgview.js';
 
   let { id = '' } = $props();
 
@@ -27,7 +30,9 @@
   let tab = $state('listings');
   let shownId = $state('');              // the scan Listings shows (database id); '' = the newest
   let picked = $state(null);             // the scans Changes compares (database ids); null = the newest two
-  let showAll = $state(false);           // the list shows every saved scan, not only the newest
+  let showAll = $state(false);           // the list shows every stored scan, not only the newest
+  let allDays = $state(false);           // Daily records shows every day, not only the newest 14
+  const DAYS_SHOWN = 14;
   let open = $state(new Set());          // sections opened
   const toggle = key => { const n = new Set(open); n.has(key) ? n.delete(key) : n.add(key); open = n; };
   const SHOWN = 8;
@@ -37,7 +42,7 @@
   const ev = $derived(v && group && group.eventKey ? v.events.find(e => e.key === group.eventKey) || null : null);
   const bought = $derived(new Set(v ? v.listings.filter(l => l.state === 'bought' || l.reqStatus === 'BOUGHT').map(l => String(l.id)) : []));
 
-  /* every saved scan, newest first, synced without its listings */
+  /* every stored scan, newest first, synced without its listings */
   const scans = $derived(group ? group.scans : []);
   const key = x => String(x.dbId);
   const shownMeta = $derived(scans.find(x => key(x) === shownId) || scans[0] || null);
@@ -56,7 +61,7 @@
     failed = '';
     const ask = missing.slice();
     store.fetchVgScans(id, ask)
-      .then(got => { if (ask.some(k => !got[k])) failed = 'A scan is no longer saved (deleted on a PC?).'; })
+      .then(got => { if (ask.some(k => !got[k])) failed = 'A scan is no longer stored (deleted, or rolled up into a daily record).'; })
       .catch(e => { failed = e.message; })
       .finally(() => { loading = false; });
   });
@@ -85,18 +90,24 @@
   /* "12 → 10", or "12" when it did not move */
   const mv = (a, b, f = String) => { const t = x => (x === null || x === undefined ? '—' : f(x)); return a === b ? t(b) : `${t(a)} → ${t(b)}`; };
   const free = s => { const sec = ev && sectorOf(ev, s.label); return sec && sec.summary ? sec.summary.available : null; };
-  /* every saved scan of the event gone, in the app and on the PCs */
-  let resetting = $state(false);
-  async function reset() {
-    if (!group || !confirm(`Delete the ${plural(group.scans.length, 'saved scan')} of ${group.name || 'this event'}? The PC drawers drop them too.`)) return;
-    resetting = true;
+  /* the newest stored scan deleted, for the whole team (an undo) */
+  let deleting = $state(false);
+  async function delNewest(x) {
+    if (!x || !confirm(`Delete the newest stored scan (${when(x.at)}, ${x.by || 'a PC'}) for the whole team?`)) return;
+    deleting = true;
     try {
-      await store.resetVgScans(id);
-      shownId = '';
-      picked = null;
-      store.toast('Saved scans deleted');
-    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { resetting = false; }
+      if (await store.deleteVgScan(x.dbId)) {
+        if (shownId === key(x)) shownId = '';
+        if (picked) picked = picked.filter(k => k !== key(x));
+        store.toast('Deleted for the whole team');
+      }
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { deleting = false; }
   }
+
+  /* the daily records, newest first */
+  const days = $derived(group ? daysTable(group.days || []) : []);
+  const dayMoney = r => (r.low === null || r.low === undefined ? '—' : money(r.low, r.currency));
+  const dayLabel = d => new Date(d + 'T12:00:00Z').toLocaleDateString(undefined, { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const pickStand = k => {
     const on = new Set(opts.stands || []);
     on.has(k) ? on.delete(k) : on.add(k);
@@ -116,20 +127,20 @@
     {#if !v}
       <div class="skeleton"></div>
     {:else if !v.vgEvents.length}
-      <div class="empty"><div class="big">🎟️</div><p>No saved scan yet. On a PC, open the event on viagogo with its filters off: the Seat Tracker drawer scans it and saves the scan by itself (or press Scan, then Save scan, where that PC has it switched off). Every saved scan of each event shows here.</p></div>
+      <div class="empty"><div class="big">🎟️</div><p>No stored scan yet. On a PC, open the event on viagogo with its filters off: the Seat Tracker drawer scans it and stores the scan for the team by itself, at most once an hour (or press Scan, then Save scan). The team's stored scans of each event show here, and older days as daily records.</p></div>
     {:else}
       <div class="group list">
         {#each v.vgEvents as g (g.vgEventId)}
           <a class="row" href={href.vg(g.vgEventId)}>
             <span class="grow">
               <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || 'viagogo ' + g.vgEventId}</span>
-              <span class="sub">{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}</span>
+              <span class="sub">{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{#if g.latest}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{:else}daily records only{/if}{g.days.length ? ` · ${plural(g.days.length, 'day')}` : ''}</span>
             </span>
             <Icon name="chev" size={18} />
           </a>
         {/each}
       </div>
-      <p class="muted small note">Scan and save on a PC, in the drawer at the bottom of the viagogo event page. Every save is kept: open an event to compare any two or more of its scans.</p>
+      <p class="muted small note">Scanned and stored on a PC, in the drawer at the bottom of the viagogo event page: at most once an hour by itself, or by hand. Open an event to compare any two or more of its stored scans, and to see its daily records.</p>
     {/if}
   </Page>
 {:else}
@@ -142,37 +153,45 @@
     {#if !v}
       <div class="skeleton"></div>
     {:else if !group}
-      <div class="empty"><div class="big">🎟️</div><p>No saved scan of this event. Save one from the drawer on a PC.</p></div>
+      <div class="empty"><div class="big">🎟️</div><p>No stored scan of this event. One is stored by itself when someone opens it on a PC, or by hand from the drawer.</p></div>
     {:else}
+      {#if !scans.length}
+        <p class="empty-line muted">No scans stored in the last 7 days. One is stored by itself at most once an hour when someone opens the event on a PC; Save scan stores one by hand.</p>
+      {:else}
       <div class="tabs" role="tablist">
         <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => (tab = 'listings')}>Listings{#if L}<span class="num">{L.totals.listings}</span>{/if}</button>
         <button role="tab" class:on={tab === 'changes'} aria-selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes{#if D}<span class="num">{D.counts.all}</span>{:else if TL}<span class="num">{TL.scans.length} scans</span>{/if}</button>
       </div>
 
-      <!-- every saved scan: Listings shows the one picked, Changes compares the ones ticked -->
+      <!-- the team's stored scans: Listings shows the one picked, Changes compares the ones ticked; × on the newest only -->
       <div class="group scans">
         {#each showAll ? scans : scans.slice(0, SHOWN) as x, i (x.id)}
           {@const on = tab === 'changes' ? pickedIds.includes(key(x)) : shownMeta === x}
-          <button class="row pick" class:on class:tick={tab === 'changes'} onclick={() => (tab === 'changes' ? togglePick(key(x)) : (shownId = key(x)))} aria-pressed={on}>
-            <span class="dot" aria-hidden="true"></span>
-            <span class="grow">
-              <span class="title">{i === 0 ? 'Newest · ' : ''}{when(x.at)}</span>
-              <span class="sub">{scanLine(x)}{x.by ? ` · ${x.by}` : ''}</span>
-            </span>
-          </button>
+          <div class="pickline">
+            <button class="row pick" class:on class:tick={tab === 'changes'} onclick={() => (tab === 'changes' ? togglePick(key(x)) : (shownId = key(x)))} aria-pressed={on}>
+              <span class="dot" aria-hidden="true"></span>
+              <span class="grow">
+                <span class="title">{i === 0 ? 'Newest · ' : ''}{when(x.at)}</span>
+                <span class="sub">{scanLine(x)}{x.by ? ` · ${x.by}` : ''}</span>
+              </span>
+            </button>
+            {#if i === 0}
+              <button class="del" onclick={() => delNewest(x)} disabled={deleting || (!store.demo && !store.online)} aria-label="Delete the newest stored scan, for the whole team" title="Delete the newest stored scan, for the whole team">×</button>
+            {/if}
+          </div>
         {/each}
         {#if scans.length > SHOWN}
           <button class="row more" onclick={() => (showAll = !showAll)}>{showAll ? 'Show the newest only' : `Show all ${scans.length}`}</button>
         {/if}
       </div>
       <p class="muted small note">
-        {plural(scans.length, 'saved scan')}, saved from the PC drawer; every save is kept.
+        {plural(scans.length, 'stored scan')} of the team, the last 7 days, stored from the PC drawers.
         {tab === 'changes' ? `${pickedIds.length} ticked: tick two or more to compare.` : 'Tap one to see its listings.'}
         {#if tab === 'changes' && picked}<button class="link" onclick={() => (picked = null)}>Newest two</button>{/if}
       </p>
 
       {#if tab === 'changes' && pickedIds.length < 2}
-        <p class="empty-line muted">{scans.length === 1 ? 'One scan saved. Scan again later on a PC and save it: this shows what changed — new and removed listings, prices that moved, tickets.' : 'Tick two or more scans above to compare them.'}</p>
+        <p class="empty-line muted">{scans.length === 1 ? 'One scan stored. Once another is stored, this shows what changed — new and removed listings, prices that moved, tickets.' : 'Tick two or more scans above to compare them.'}</p>
       {:else if (tab === 'listings' && !scan) || (tab === 'changes' && !ready)}
         {#if failed}<div class="banner bad"><span>{failed}</span></div>{:else}<div class="skeleton"></div><div class="skeleton"></div>{/if}
       {:else if tab === 'listings' && scan}
@@ -401,10 +420,32 @@
         {#if !TL.shown.length}<p class="empty-line muted">{TL.sections.some(s => s.changed) ? 'No section here changed.' : 'Nothing changed across these scans.'}</p>{/if}
       {/if}
 
-      <button class="btn danger block reset" onclick={reset} disabled={resetting || (!store.demo && !store.online)}>
-        <Icon name="trash" size={18} /> {resetting ? 'Resetting…' : `Reset saved scans (${group.scans.length})`}
-      </button>
-      <p class="muted small note">Deletes {group.scans.length > 1 ? `all ${group.scans.length} saved scans` : 'the saved scan'} of this event, here and on every PC.</p>
+      {/if}
+
+      <!-- older days, rolled up on a PC once a day is 7 days old -->
+      {#if days.length}
+        <h3 class="sect">Daily records</h3>
+        <div class="days-wrap">
+          <table class="days">
+            <thead><tr><th>Day</th><th class="num">Listings</th><th class="num">Tickets</th><th class="num">Cheapest</th><th class="num">Est. sold</th></tr></thead>
+            <tbody>
+              {#each allDays ? days : days.slice(0, DAYS_SHOWN) as r (r.day)}
+                <tr title={`${plural(r.scans, 'stored scan')}${r.gaps ? ' · changes before the first unknown' : ''}`}>
+                  <td>{dayLabel(r.day)}</td>
+                  <td class="num">{r.listings}</td>
+                  <td class="num">{r.tickets}</td>
+                  <td class="num">{dayMoney(r)}</td>
+                  <td class="num sold">{#if r.soldTickets}<b>{r.soldTickets}</b><small>{money(r.avgSold, r.currency)} avg</small>{:else}—{/if}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        {#if days.length > DAYS_SHOWN}
+          <button class="link" onclick={() => (allDays = !allDays)}>{allDays ? 'Show the newest only' : `Show all ${days.length} days`}</button>
+        {/if}
+        <p class="muted small note">One row per day (UTC) once it is 7 days old, as the day's last stored scan had it. Est. sold: tickets that went between stored scans, with their average price — a listing taken down counts too. A day nobody opened the event has no record.</p>
+      {/if}
     {/if}
   </Page>
 {/if}
@@ -412,7 +453,20 @@
 
 <style>
   .note { margin: 6px 4px 14px; }
-  .reset { margin-top: 22px; }
+  .scans .pickline { display: flex; align-items: stretch; }
+  .scans .pickline .pick { flex: 1; min-width: 0; }
+  .scans .del { flex: none; border: 0; background: none; font: inherit; font-size: 20px; color: var(--muted); padding: 0 14px; cursor: pointer; }
+  .scans .del:disabled { opacity: .4; cursor: default; }
+  .sect { margin: 22px 4px 8px; font-size: 15px; }
+  .days-wrap { overflow-x: auto; background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); }
+  .days { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .days th, .days td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  .days th:first-child, .days td:first-child { padding-left: 12px; }
+  .days th:last-child, .days td:last-child { padding-right: 12px; }
+  .days .sold b { display: block; font-weight: 650; }
+  .days .sold small { display: block; font-size: 11px; color: var(--muted); }
+  .days th { font-size: 11.5px; font-weight: 650; color: var(--muted); }
+  .days .num { text-align: right; }
   .scans .pick { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
   .scans .dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: inset 0 0 0 2px var(--line-strong, var(--muted)); flex: none; }
   .scans .pick.on .dot { box-shadow: inset 0 0 0 5px var(--accent); }

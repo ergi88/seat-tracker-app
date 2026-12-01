@@ -6,7 +6,7 @@
  *   #/map/<key>   the stadium  #/add?event=<key>&sec=<code> prefilled
  *   #/money       Money        #/inbox          Inbox
  *   #/settings    Settings     #/accounts       your buying accounts
- *   #/vg          your saved viagogo scans    #/vg/<vg event id> one of them
+ *   #/vg          the team's viagogo scans    #/vg/<vg event id> one of them
  *   #/tickets     your tickets by status      #/tickets?status=<stage|purchased>&event=<key>
  *
  * Changing route runs inside a view transition, sliding forward into a

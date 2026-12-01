@@ -208,10 +208,10 @@ class Store {
     else location.reload();
   }
 
-  /* Saved scans of one viagogo event with every listing, by database id.
-   * Every save is kept (2026-12-01), so only the ones shown or picked are
-   * fetched, each once (a saved scan never changes); the synced list has
-   * them all without their rows. -> { [dbId]: scan } of the event */
+  /* Stored scans of one viagogo event with every listing, by database id:
+   * only the ones shown or picked are fetched, each once (a stored scan
+   * never changes); the synced list has them all without their rows.
+   * -> { [dbId]: scan } of the event */
   async fetchVgScans(vgEventId, dbIds) {
     const id = String(vgEventId);
     const have = this.vgFull[id] || {};
@@ -226,17 +226,29 @@ class Store {
     return next;
   }
 
-  /* delete every saved scan of a viagogo event, in Supabase and here; each
-   * PC drops its own copies the next time its drawer opens the event */
-  async resetVgScans(vgEventId) {
-    const id = String(vgEventId);
-    if (!this.demo) await must(supa.from('vg_scans').delete().eq('vg_event_id', id));
+  /* delete a viagogo event's newest stored scan, for the whole team (an
+   * undo; delete_vg_scan refuses any other). -> true when it went; a newer
+   * one stored meanwhile is a toast */
+  async deleteVgScan(dbId) {
+    const key = String(dbId);
+    if (!this.demo) {
+      const r = await must(supa.rpc('delete_vg_scan', { p_id: Number(dbId) }));
+      if (r && r.deleted === false) {
+        this.toast(r.reason === 'not_newest' ? 'A newer scan was stored meanwhile.' : 'That scan is already gone.', { tone: 'bad' });
+        if (r.reason !== 'gone') return false;
+      }
+    }
+    let vg = '';
     this.mutate(m => {
-      for (const [k, x] of Object.entries(m.vgScans || {})) if (String(x.eventId) === id) delete m.vgScans[k];
+      const x = (m.vgScans || {})[key];
+      if (x) { vg = String(x.eventId); delete m.vgScans[key]; }
     });
-    const full = Object.assign({}, this.vgFull);
-    delete full[id];
-    this.vgFull = full;
+    if (vg && this.vgFull[vg] && this.vgFull[vg][key]) {
+      const next = Object.assign({}, this.vgFull[vg]);
+      delete next[key];
+      this.vgFull = Object.assign({}, this.vgFull, { [vg]: next });
+    }
+    return true;
   }
 
   /* the full scan of a few sectors, for a status preview or a sector's blocks */
