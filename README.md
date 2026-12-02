@@ -26,11 +26,11 @@ How it behaves:
 - The home-screen icon shows how many requests need you.
 - Every top bar has an **Online | N** pill: tap it for which PCs are online and when the others were
   last seen.
-- **Settings → PCs** shows each PC's Seat Tracker version. Every update shared in a PC's **Updates**
-  section is required 10 minutes later: a PC on an older version gets a red dot and **needs update**,
-  and does nothing for the team (no scans, no alerts) until it is updated. Such a PC can't check in
-  either, so it counts as offline. The app itself is never stopped. (See the extension's README,
-  *Updating to a new version*.)
+- **Settings → PCs** shows each PC's Seat Tracker version. The extension comes from the Chrome Web
+  Store, which updates it by itself. A version required in a PC's **Updates** section counts 10
+  minutes later: a PC on an older version gets a red dot and **needs update**, and does nothing for
+  the team (no scans, no alerts) until it is updated. Such a PC can't check in either, so it counts as
+  offline. The app itself is never stopped. (See the extension's README, *Updating to a new version*.)
 
 ## Events
 
