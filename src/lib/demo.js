@@ -274,6 +274,11 @@ export function demoMirror(now = Date.now()) {
   m.vgScans = Object.fromEntries(demoVgScans(now).map(x => [x.dbId, Object.assign({}, x, { rows: null })]));
   /* and the daily records of older days, rolled up on a PC */
   m.vgDays = Object.fromEntries(demoVgDays(now).map(d => [`${d.eventId}|${d.day}`, d]));
+  /* Features per event (core/features.js): your checklist on Albania – Serbia, and Alex's */
+  m.eventFeatures = {};
+  for (const [user, key, features] of [[ME, 'ebileta:2160', { seats: true, sectorsOpen: true, inSummary: true }], [MATE, 'ebileta:2160', { sectorsOpen: true }]]) {
+    m.eventFeatures[SK.features.rowKey(user, key)] = SK.features.normalize({ userId: user, eventKey: key, features });
+  }
   m.fingerprints = { demo: '1' };
   m.pulledAt = now;
   return m;

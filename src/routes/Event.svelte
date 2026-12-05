@@ -158,6 +158,9 @@
     <div class="chips">
       {#if ev.vgEventId}<a class="chip sell" href={'https://www.viagogo.com/E-' + ev.vgEventId} target="_blank" rel="noopener" title="This event's page on viagogo">viagogo event <Icon name="external" size={14} /></a>{/if}
       {#if ev.sellUrl}<a class="chip sell" href={ev.sellUrl} target="_blank" rel="noopener" title="viagogo's own Sell page for this event">Sell on viagogo <Icon name="external" size={14} /></a>{/if}
+      <!-- Features per event: your checklist (watch seats, alerts, viagogo reminder and pushes) -->
+      <button class="chip feat" class:on={ev.features && ev.features.any} type="button" onclick={() => router.openSheet({ kind: 'features', eventKey: key })}
+        title="Your features on this event: watch its seats, its alerts, the viagogo reminder and pushes">{#if ev.features && ev.features.any}<Icon name="check" size={14} />{/if} Features</button>
       {#each ev.links.filter(l => l.href && !(l.market === 'viagogo' && l.id === ev.vgEventId)) as l (l.market + l.id + l.url)}
         <a class="chip" href={l.href} target="_blank" rel="noopener">{SK.events.MARKETS[l.market]}{l.id ? ` ${l.id}` : ''} <Icon name="external" size={14} /></a>
       {/each}
@@ -170,6 +173,7 @@
         {#if ev.scanner}<span class="chip accent">{ev.scanner} is scanning</span>{/if}
       {/if}
     </div>
+    {#if ev.features && ev.features.who}<p class="feat-line">{ev.features.who}</p>{/if}
 
     {#if ev.warnings.length}
       <div class="banner low"><span>{#each ev.warnings as w}<span class="warn-line">{w}</span>{/each}
@@ -330,6 +334,9 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); box-shadow: 0 1px 0 var(--line); }
   .chip.accent { background: var(--accent-soft); color: var(--accent); }
+  .chip.feat { border: 0; font: inherit; font-size: 13px; cursor: pointer; }
+  .chip.feat.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
+  .feat-line { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
   .warn-line { display: block; }
   .warn-line + .btn, .warn-line:last-of-type + .btn { margin-top: 8px; }
   .notes { margin: 12px 4px 0; white-space: pre-wrap; color: var(--muted); font-size: 14px; }

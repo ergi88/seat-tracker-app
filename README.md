@@ -9,7 +9,7 @@ says so loudly when no PC is online. Phone alerts keep coming through **ntfy**, 
 
 | Tab | What it shows |
 |---|---|
-| **Now** | the requests that need you (LOW, SPLIT, SHORT), your events, "Just sold on viagogo" (the last 48 h), "No PC online" |
+| **Now** | the requests that need you (LOW, SPLIT, SHORT), "Not scanned lately" (your Scan reminders), your events (a request of yours or a Features box ticked), "Just sold on viagogo" (the last 48 h), "No PC online" |
 | **Events** | every tracked event, nearest date first; open one for its requests, buying, sectors and last sales. At the bottom: **viagogo scans** |
 | **Inventory** | the lots you bought, across all events: sold, listed, not listed yet, and the money. See [Inventory](#inventory) |
 | **Money** | your viagogo listings and sales with profit in lek, worked out exactly as in the extension, and the price calculator |
@@ -135,10 +135,31 @@ to go (viagogo, the section on the ticket site, Tell team) and Seats / Listed / 
 
 A listing nobody tracks gets **Track**, which makes a request for it.
 
-**Features per event** (planned, not built yet): each person ticks, per event, what they want from it
-(watch seats with no request, Sectors on sale, Scan failing, a summary line, a viagogo scan reminder,
-last-sale, estimated-sales and price-move pushes). The plan: the extension's
-`docs/plans/event-features.md`.
+### Features per event
+
+Each person ticks, per event, what they want from it: the **Features** chip on the event's page (next
+to Sell on viagogo; **✓ Features** once you have one ticked). The same checklist as the extension's
+popup and viagogo drawer. A tick turns a feature on for that event with no request needed; the work
+runs for the whole team (a PC does it), the alerts come only to the people who ticked.
+
+| Box | What it does |
+|---|---|
+| **Watch seats** | a PC sweeps every on-sale sector of the event, for everyone: the map, Sectors and badges fill in |
+| **Sectors on sale** | pushes you when a sector that had no free seat has some |
+| **Scan failing** | pushes you when the event's scans keep failing, and when they work again |
+| **In my summary** | a line for the event in your daily summary |
+| **Scan reminder** | lists each linked viagogo event with no stored scan in 3 hours under **Not scanned lately** on Now, and pushes you once when it turns stale |
+| **Last sale** | pushes you each last sale read for the event |
+| **Estimated sales** (from N tickets) | pushes you when a newly stored scan shows that many tickets or more gone |
+| **Cheapest moved** (from N %) | pushes you when a section's cheapest listing moved that much, down or up |
+
+The first four need a ticket site, the last four a viagogo link. Each box says whether it runs and
+why not, with the fix: **Same as a tracked event…** (no ticket site), **Edit event** (no viagogo link),
+**Sweep: Default** (the event's own sweep is Off), **Put it back** (left out of the last-sales scan).
+It also says who else has each one on, and under Watch seats what the team's sweeping costs. The
+event's page shows the event's `Features: Watch seats — you, Ana · Last sale — Aldo` line, and an event
+with a box of yours ticked is one of your events on **Now**, with that line on its card. The plan: the
+extension's `docs/plans/event-features.md`.
 
 ### Venues
 
@@ -694,7 +715,9 @@ through `merge_into_site_event`, after **Merge**) and venues,
 your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
-deposits and the sales they paid, the price list, buy limits (team settings), and it can delete an
+deposits and the sales they paid, the price list, buy limits (team settings), your own Features row
+per event (`event_features`, never deleted: it goes with its event) and its two fixes (an event's own
+sweep setting back to the default; the team's last-sales scan list), and it can delete an
 event's newest stored viagogo scan (through `delete_vg_scan` alone) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
 rates, members, or the team's stored viagogo scans and their daily records (`vg_scans`,
 `vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`): those belong to the PCs that scan. The only write to `request_state` is the
@@ -706,7 +729,7 @@ written in `lib/actions.js` alone (`setWhose`); handovers go only through `save_
 `drop_handover`, and what a teammate sells for you (`held_*`) is never written. A lot handed to a
 teammate moves only through `offer_transfer`, `cancel_transfer`, `decline_transfer` and
 `accept_transfer`; `transfers` and `transfer_offers` are never written. `tests/boundary.test.js` holds the code to this (events, venues, tickets,
-their links, listings, sales, deposits and Storage only in `lib/actions.js`).
+their links, listings, sales, deposits, Features rows and Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.

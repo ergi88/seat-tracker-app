@@ -457,6 +457,20 @@ export function buildView(m, me, opts = {}) {
   const deviceName = id => ((devices.find(d => d.id === id) || {}).name) || 'another PC';
 
   const E = SK.events;
+  /* Features per event (core/features.js, as the extension's buildState):
+   * the team's ticks, read once. Whose box runs goes by each person's own
+   * settings (an archived event pauses theirs; In my summary needs Daily). */
+  const F = SK.features;
+  const ticks = m.eventFeatures || {};
+  const settingsOf = {};
+  const theirs = uid => (settingsOf[uid] = settingsOf[uid] || (uid === me ? settings : settingsFor(m, uid)));
+  const fctx = {
+    team: m.team || {}, now,
+    requested: new Set(Object.values(m.requests).filter(r => !r.done && !muffled(m, r)).map(r => r.eventKey)),
+    archivedOf: (uid, key) => theirs(uid).archivedEvents.includes(key),
+    summaryDaily: uid => theirs(uid).summaryMode === 'daily'
+  };
+  const watched = new Set(F.sweptKeys(ticks, m.events, fctx));
   const events = Object.values(m.events).map(ev => {
     const site = SK.site(ev.site);
     const at = E.startsAt(ev);
@@ -499,6 +513,13 @@ export function buildView(m, me, opts = {}) {
           price: sectorPriceOf(m, ev, sec, purchases)
         };
       }),
+      /* your boxes, who else has each on, and the event's "Features: …" line */
+      features: F.viewOf(ticks, ev, me, fctx, ownerName),
+      /* one of your events: an open request of yours, or any box of yours ticked */
+      yours: mine.some(r => !r.done) || F.anyTicked(F.rowOf(ticks, me, ev.key)),
+      /* someone's Watch seats sweeps it; how often every on-sale sector is read (0 = never) */
+      watched: watched.has(ev.key),
+      sweepEvery: F.sweepMinutes(ev, m.team, watched.has(ev.key)),
       open: mine.filter(r => !r.done).length,
       total: mine.length,
       teamOpen: all.filter(r => !r.done).length,
@@ -553,6 +574,39 @@ export function buildView(m, me, opts = {}) {
     ev.vgEventId = ev.vgEventIds.length ? ev.vgEventIds[0] : votes.length ? votes[0][0] : '';
     ev.sellUrl = ev.vgEventId ? SK.lastSales.sellUrl(ev.vgEventId) : '';
   }
+
+  /* Features: "Not scanned lately": your running Scan reminders whose
+   * viagogo event has no stored scan in 3 hours (the newest of the team's
+   * stored scans, m.vgScans: the last 7 days), and what the team's sweeps
+   * cost (the events with an open request, and the ones someone watches) */
+  const vgLatest = {};
+  for (const x of Object.values(m.vgScans || {})) {
+    const id = String(x.eventId || '');
+    if (id && (!vgLatest[id] || x.at > vgLatest[id].at)) vgLatest[id] = { at: x.at, by: x.by || '' };
+  }
+  const stale = [];
+  for (const ev of Object.values(m.events)) {
+    if (!F.running(ticks, ev, 'vgStale', fctx).includes(me)) continue;
+    for (const row of F.staleOf(ev, vgLatest, now)) {
+      const link = E.linksOf(ev).find(l => l.market === 'viagogo' && String(l.id) === row.vgEventId);
+      stale.push(Object.assign({ eventKey: ev.key, num: ev.num || 0, text: F.staleRowText(ev, row, now),
+        url: E.linkUrl(link || { market: 'viagogo', id: row.vgEventId }) }, row));
+    }
+  }
+  stale.sort((a, b) => a.at - b.at || a.num - b.num);
+  const sweeps = {};
+  for (const r of Object.values(m.requests)) {
+    const ev = m.events[r.eventKey];
+    if (r.done || !ev || sweeps[ev.key]) continue;
+    const mins = F.sweepMinutes(ev, m.team, watched.has(ev.key));
+    if (mins > 0) sweeps[ev.key] = mins;
+  }
+  for (const key of watched) {
+    if (sweeps[key] || !m.events[key]) continue;
+    const mins = F.sweepMinutes(m.events[key], m.team, true);
+    if (mins > 0) sweeps[key] = mins;
+  }
+  const sweepLoad = F.loadOf(m.events, sweeps);
 
   /* Sold for someone else (SK.whose; the extension's docs/plans/selling-for-others.md):
    * whose each sale's and listing's tickets are, by the very rule a PC
@@ -946,6 +1000,8 @@ export function buildView(m, me, opts = {}) {
   return {
     me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank, pipeline,
     open, attention, vital, shares, venues, lastSeller,
+    /* Features per event: Now's "Not scanned lately", and the load line of the checklist */
+    stale, sweepLoad,
     /* selling for someone else (SK.whose): your rows' marks are on the rows
      * themselves; forOthers: Money's "Selling for others" rows; held: what
      * teammates hold and sell for you (read-only); names: the team's, for the

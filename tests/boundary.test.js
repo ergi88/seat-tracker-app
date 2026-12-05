@@ -29,7 +29,10 @@
  * Transfer (phase 2): a lot handed to a teammate for good moves only through
  * offer_transfer, cancel_transfer, decline_transfer and accept_transfer, and
  * the sweep of orphan PDFs asks file_in_use, all from lib/actions.js; the
- * transfers and the transfer_offers view are never written straight. */
+ * transfers and the transfer_offers view are never written straight.
+ * Features per event (2026-12-05): your own checklist row per event
+ * (event_features) is written in lib/actions.js alone, and never deleted:
+ * a row goes only with its event. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -161,4 +164,11 @@ test('transfer: a lot moves only through offer / cancel / decline / accept_trans
     const rpc = files.filter(f => readFileSync(f, 'utf8').includes(`.rpc('${fn}'`));
     assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
   }
+});
+
+test('features per event: your own row, written by lib/actions.js alone, never deleted', () => {
+  const w = writesTo('event_features');
+  assert.ok(w.length > 0, 'event_features is written somewhere');
+  assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `event_features is written only in ${ACTIONS}`);
+  assert.deepEqual(w.filter(x => /\.delete\(/.test(x)), [], 'never deleted: a row goes with its event');
 });

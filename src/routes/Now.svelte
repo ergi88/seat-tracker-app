@@ -13,7 +13,8 @@
   const muted = $derived(v && v.snoozeUntil > Date.now());
   const byEvent = $derived.by(() => {
     if (!v) return [];
-    return v.events.filter(e => e.open > 0 && !e.archived);
+    /* an open request of yours, or a Features box of yours ticked */
+    return v.events.filter(e => (e.open > 0 || e.yours) && !e.archived);
   });
   /* how your open requests stand, per event, and how many you have bought: the only numbers a card shows */
   const ZERO = { ok: 0, low: 0, bad: 0, none: 0, bought: 0 };
@@ -69,6 +70,19 @@
       <div class="calm"><Icon name="check" size={28} /><span>Every open request can be filled.</span></div>
     {/if}
 
+    <!-- Features: your Scan reminders whose viagogo event has no stored scan in 3 hours -->
+    {#if v.stale && v.stale.length}
+      <h2 class="section-title">Not scanned lately</h2>
+      <div class="stale">
+        {#each v.stale as r (r.eventKey + r.vgEventId)}
+          <div class="stale-row">
+            <span class="stale-text">{r.text}</span>
+            <a class="btn small" href={r.url} target="_blank" rel="noopener" title="On a PC, the drawer scans it by itself if its auto scan is on and nobody stored one in the last hour">Open on viagogo <Icon name="external" size={14} /></a>
+          </div>
+        {/each}
+      </div>
+    {/if}
+
     {#if byEvent.length}
       <h2 class="section-title">Your events</h2>
       <!-- nearest first; the event page has the rest -->
@@ -84,10 +98,13 @@
               </span>
               <span class="meta">
                 {#if e.info.time}<b>{e.info.time}</b>{/if}
-                <span class="scan" class:bad={e.health && e.health.failing}>
-                  {e.health && e.health.failing ? 'scans failing' : e.lastScanAt ? `scanned ${ago(e.lastScanAt)}` : 'never scanned'}
-                </span>
+                {#if e.hasSite}
+                  <span class="scan" class:bad={e.health && e.health.failing}>
+                    {e.health && e.health.failing ? 'scans failing' : e.lastScanAt ? `scanned ${ago(e.lastScanAt)}` : 'never scanned'}
+                  </span>
+                {:else}<span class="scan">{e.kindLabel} · no ticket site</span>{/if}
               </span>
+              {#if e.features && e.features.who}<span class="feat">{e.features.who}</span>{/if}
               <span class="tally">
                 {#if c.bad}<span class="pill bad num">{c.bad} short</span>{/if}
                 {#if c.low}<span class="pill low num">{c.low} low</span>{/if}
@@ -155,4 +172,14 @@
   .scan { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .scan.bad { color: var(--bad); font-weight: 600; }
   .tally { display: flex; flex-wrap: wrap; gap: 5px; padding-top: 2px; }
+  .feat { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Not scanned lately (Features: Scan reminder) */
+  .stale { display: grid; gap: 6px; }
+  .stale-row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line);
+  }
+  .stale-text { flex: 1; min-width: 0; font-size: 13.5px; line-height: 1.35; }
+  .stale-row .btn { flex: none; display: inline-flex; align-items: center; gap: 5px; }
 </style>

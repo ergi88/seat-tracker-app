@@ -4,6 +4,7 @@
 import '../shared/sk/core-config.js';
 import '../shared/sk/core-util.js';
 import '../shared/sk/core-events.js';
+import '../shared/sk/core-features.js';
 import '../shared/sk/core-rules.js';
 import '../shared/sk/core-registry.js';
 import '../shared/sk/core-settings.js';

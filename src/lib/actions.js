@@ -30,11 +30,16 @@
  * database checks them (core/events.js). An event is deleted only through
  * the database's delete_event, which refuses while anyone on the team has
  * something on it.
+ *
+ * Features per event (2026-12-05, core/features.js): your own checklist
+ * row per event (event_features) is written here and nowhere else, and never
+ * deleted (it goes with its event). Its two fixes write what the extension's
+ * do: an event's own sweep setting, and the team's last-sales scan list.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, prune } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, prune } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
@@ -1165,6 +1170,86 @@ export async function mergeEvents(from, into) {
   /* full: the moved lots, listings, sales and prices, and the site event as it is now */
   await store.syncNow({ full: true }).catch(() => {});
   return { key: answer.key, num: answer.num, text: E.mergedText(answer, store.mirror.events[answer.key] || { key: answer.key }) };
+}
+
+/* ---------------- features per event (core/features.js) ------------- */
+
+/* Your Features on one event, as the extension's bg/events.js saveFeatures:
+ * the boxes and numbers sent change, the rest stay. A box that can't run on
+ * this event (no ticket site, no viagogo link) can't be newly ticked; one
+ * already ticked can be unticked. Your own row only (RLS: own_rows).
+ * features: { [box]: true|false } | null; numbers: { vgSalesMin, vgPricePct } | null */
+export async function saveFeatures(eventKey, features, numbers) {
+  const userId = me();
+  const m = store.mirror;
+  const ev = m.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const F = SK.features;
+  const was = F.rowOf(m.eventFeatures || {}, userId, ev.key) || F.normalize({ userId, eventKey: ev.key });
+  const want = Object.assign({}, was.features);
+  for (const k of F.KEYS) if (features && k in features) want[k] = !!features[k];
+  const archived = mySettings().archivedEvents.includes(ev.key);
+  for (const k of F.KEYS) {
+    if (!want[k] || was.features[k]) continue;
+    const st = F.stateOf(k, { ev, archived, team: m.team || {}, scanned: true, summaryDaily: true, now: Date.now() });
+    if (st.state === 'cannot') throw new Error(`${F.featureOf(k).label} can't run on this event: it ${st.text}.`);
+  }
+  const nums = Object.assign({}, was.numbers);
+  for (const k of Object.keys(F.NUMBERS)) {
+    if (!numbers || !(k in numbers)) continue;
+    const bad = F.numberError(k, numbers[k]);
+    if (bad) throw new Error(`${k === 'vgSalesMin' ? 'Tickets' : 'Percent'}: ${bad}.`);
+    nums[k] = Number(numbers[k]);
+  }
+  const row = F.toRow(userId, ev.key, want, nums);
+  const saved = await must(supa.from('event_features').upsert([row], { onConflict: 'user_id,event_key' }).select().maybeSingle()).catch(said);
+  const x = toFeatureRow(saved || row);
+  store.mutate(mm => { (mm.eventFeatures = mm.eventFeatures || {})[F.rowKey(userId, ev.key)] = x; });
+  return x;
+}
+
+/* Watch seats' "Sweep: Default": the event's own sweep setting goes, so the
+ * team's applies (the extension's setEventSweepMin(key, null)) */
+export async function sweepDefault(eventKey) {
+  me();
+  await store.syncNow();
+  const ev = store.mirror.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const extra = Object.assign({}, ev.extra || {});
+  if (!('sweepMin' in extra)) return ev;
+  delete extra.sweepMin;
+  const saved = await must(supa.from('events').update({ extra }).eq('key', eventKey).select().maybeSingle()).catch(said);
+  if (!saved) throw new Error('That event no longer exists.');
+  return putEvent(saved);
+}
+
+/* Last sale's "Put it back": each of the event's viagogo events the team
+ * left out of the last-sales scan goes back on it, as the extension's
+ * LastSaleScan.setEvent(id, { on: true }): one the scan takes by itself
+ * (the team lists on it) loses its "off"; any other is added by hand. */
+export async function lastSalePutBack(eventKey) {
+  me();
+  await store.syncNow();
+  const m = store.mirror;
+  const ev = m.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const F = SK.features;
+  const out = new Set(F.leftOutOf(m.team));
+  const ids = F.vgIds(ev).filter(id => out.has(id));
+  if (!ids.length) return false;
+  const list = Object.assign({}, SK.settings.normalize(m.team || {}).lastSaleEvents);
+  const auto = new Set(SK.lastSales.scanPlan({
+    listings: Object.values(m.listings || {}), teamPrices: Object.values(m.teamPrices || {}), watch: {}, events: m.events || {}
+  }, Date.now()).on.map(t => String(t.vgEventId)));
+  for (const id of ids) {
+    const e = Object.assign({}, list[id]);
+    if (auto.has(id)) delete e.mode; else e.mode = 'add';
+    if (!e.mode && !e.every) delete list[id]; else list[id] = e;
+  }
+  const data = Object.assign({}, m.team || {}, { lastSaleEvents: list });
+  const row = await must(supa.from('team_settings').update({ data }).eq('id', 1).select().maybeSingle());
+  store.mutate(mm => { mm.team = (row && row.data) || data; });
+  return true;
 }
 
 /* New venue / Edit venue: fields left out stay as they are; sections from

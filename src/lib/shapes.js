@@ -227,6 +227,12 @@ export const toLastSale = r => ({
 
 export const toDevice = r => ({ id: r.id, userId: r.user_id, name: r.name || '', lastSeen: time(r.last_seen), version: r.version || '' });
 
+/* one person's Features on one event (core/features.js): the 8 boxes and the two numbers */
+export const toFeatureRow = r => {
+  const x = SK.features.normalize(r);
+  return x.userId && x.eventKey ? x : null;
+};
+
 export const toAlert = r => ({
   id: Number(r.id), userId: r.user_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   type: r.type, title: r.title || '', message: r.message || '', click: r.click || '', createdAt: time(r.created_at)
@@ -279,7 +285,7 @@ export const SPECS = [
    * which needs its field: without it, every pull after a scan was stored
    * failed until a full one) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', field: 'vgScans', optional: true,
-    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,created_at',
+    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
   /* the daily records of viagogo events: a day's scans, rolled up once the
@@ -332,7 +338,17 @@ export const SPECS = [
   { name: 'heldSales', table: 'held_sales', optional: true, replace: (m, rows) => { m.heldSales = Object.fromEntries((rows || []).map(r => [String(r.sale_id), toSale(r)])); } },
   /* transfer offers (phase 2): yours and the ones to you. Few, and one goes
    * when it is accepted, declined or taken back: fetched whole. Optional. */
-  { name: 'transfers', table: 'transfer_offers', optional: true, replace: (m, rows) => { m.transfers = Object.fromEntries((rows || []).map(r => [String(r.id), toTransfer(r)])); } }
+  { name: 'transfers', table: 'transfer_offers', optional: true, replace: (m, rows) => { m.transfers = Object.fromEntries((rows || []).map(r => [String(r.id), toTransfer(r)])); } },
+  /* Features per event (2026-12-05, core/features.js): each person's own
+   * checklist per event, read by the whole team (who else has a box on, and
+   * whose alerts a PC sends). Fetched whole: a row goes with its event
+   * (delete cascades) or into another one (Same as a tracked event…), and a
+   * whole fetch drops it here too. Optional: a database before it syncs the rest. */
+  { name: 'eventFeatures', table: 'event_features', optional: true,
+    replace: (m, rows) => {
+      m.eventFeatures = {};
+      for (const r of rows || []) { const x = toFeatureRow(r); if (x) m.eventFeatures[SK.features.rowKey(x.userId, x.eventKey)] = x; }
+    } }
 ];
 
 /* what teammates sell for you, as lib/model.js works it out (theirs: read-only) */
@@ -355,7 +371,7 @@ export function emptyMirror() {
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
-    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {},
+    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -385,6 +401,8 @@ export function prune(m) {
   if (m.heldLinks) m.heldLinks = m.heldLinks.filter(k => (m.heldTickets || {})[k.ticketId]);
   /* a handover's items with it */
   if (m.handoverItems) m.handoverItems = m.handoverItems.filter(i => (m.handovers || {})[i.handoverId]);
+  /* Features ticks go with their event */
+  for (const [k, r] of Object.entries(m.eventFeatures || {})) if (!m.events[r.eventKey]) delete m.eventFeatures[k];
   placeVenues(m);
 }
 
