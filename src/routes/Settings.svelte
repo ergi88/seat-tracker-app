@@ -246,7 +246,15 @@
     </section>
 
     <section class="sec team" id="s-team">
-      <header class="sec-head"><span class="sec-icon"><Icon name="pc" size={20} /></span><span><h2>Team</h2><p>Shared by everyone: scanning and the PCs that do it</p></span></header>
+      <header class="sec-head"><span class="sec-icon"><Icon name="pc" size={20} /></span><span><h2>Team</h2><p>Shared by everyone: venues, scanning and the PCs that do it</p></span></header>
+      <h3 class="section-title">Venues</h3>
+      <div class="group">
+        <a class="row" href={href.venues()}>
+          <span class="grow"><span class="title">Venues</span>
+            <span class="sub">{v.venues.length ? `${v.venues.length} saved · time zone, sections, drawn map` : 'None yet: time zone, sections, drawn map'}</span></span>
+          <Icon name="chev" size={18} />
+        </a>
+      </div>
       <h3 class="section-title">Scanning</h3>
       <div class="group pad">
         <label class="field"><span>Auto-check every (minutes, 0 = off)</span>

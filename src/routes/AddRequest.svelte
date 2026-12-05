@@ -15,7 +15,8 @@
   let { eventKey = '', sec = '', qty: qtyIn = '', cats: catsIn = '' } = $props();
 
   const v = $derived(store.view);
-  const events = $derived(v ? v.events.filter(e => !e.archived || e.key === eventKey) : []);
+  /* events with a ticket site only: one made with New event is never scanned, so it takes no requests */
+  const events = $derived(v ? v.events.filter(e => e.hasSite && (!e.archived || e.key === eventKey)) : []);
   // svelte-ignore state_referenced_locally
   let evKey = $state(eventKey);                      // the route remounts this page, so the first value is the one
   const ev = $derived(events.find(e => e.key === evKey) || null);

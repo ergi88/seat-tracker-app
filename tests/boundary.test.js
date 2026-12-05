@@ -11,7 +11,25 @@
  * (vg_scan_days) are stored by the PCs through save_vg_scan and rolled up
  * through compact_vg_day: the app never writes them straight, nor calls those
  * functions; delete_vg_scan (the newest only) is the one it may call (the
- * database refuses a straight write from anyone anyway). */
+ * database refuses a straight write from anyone anyway).
+ * Events and venues (2026-12-04): New event, Edit event and the venues are
+ * written in lib/actions.js alone; an event is never deleted straight, only
+ * through delete_event (it refuses while anyone has something on it).
+ * Phase 2: what an event's viagogo links carry moves onto it only through
+ * link_event_items, called from lib/actions.js alone (New event / Edit
+ * event, after "Link and save").
+ * Phase 3: a hand-made event is merged into a ticket-site event only
+ * through merge_into_site_event, called from lib/actions.js alone (Same as a
+ * tracked event…).
+ * Selling for someone else (2026-12-05): whose a lot, a ticket, a listing or
+ * a sale is (for_user / for_name) is written in lib/actions.js alone
+ * (setWhose); the money passed on only through save_handover and
+ * drop_handover, from there too; handovers, their items and the held_*
+ * views (what a teammate sells for you) are never written straight.
+ * Transfer (phase 2): a lot handed to a teammate for good moves only through
+ * offer_transfer, cancel_transfer, decline_transfer and accept_transfer, and
+ * the sweep of orphan PDFs asks file_in_use, all from lib/actions.js; the
+ * transfers and the transfer_offers view are never written straight. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -29,9 +47,11 @@ const files = [];
 
 /* shares and the shared_* views: only through the database's save_share,
  * drop_share and share_* functions */
-const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'events', 'members',
+const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'members',
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
-  'vg_scans', 'vg_scan_days'];
+  'vg_scans', 'vg_scan_days',
+  'handovers', 'handover_items', 'held_lots', 'held_tickets', 'held_links', 'held_listings', 'held_sales',
+  'transfers', 'transfer_offers'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -85,6 +105,23 @@ test('listings and sales (StubHub\'s, typed by hand): written by lib/actions.js 
   }
 });
 
+test('events and venues: written by lib/actions.js alone; an event is deleted only through delete_event', () => {
+  for (const t of ['events', 'venues']) {
+    const w = writesTo(t);
+    assert.ok(w.length > 0, `${t} is written somewhere`);
+    assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `${t} is written only in ${ACTIONS}`);
+  }
+  assert.deepEqual(writesTo('events').filter(x => /\.(delete|upsert)\(/.test(x)), [], 'events: insert and update only');
+  const rpc = files.filter(f => /\.rpc\(\s*['"]delete_event['"]/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS]);
+  /* phase 2: items move onto an event through link_event_items, from actions.js alone */
+  const link = files.filter(f => /link_event_items/.test(readFileSync(f, 'utf8')) && !f.includes(sep + 'shared' + sep));
+  assert.deepEqual(link.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS]);
+  /* phase 3: a hand-made event goes into a ticket-site event through merge_into_site_event, from actions.js alone */
+  const merge = files.filter(f => /merge_into_site_event/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(merge.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS]);
+});
+
 test('reservations: written by lib/actions.js alone', () => {
   const w = writesTo('reservations');
   assert.ok(w.length > 0, 'reservations is written somewhere');
@@ -108,4 +145,20 @@ test('Storage: the "tickets" bucket only, and only from lib/actions.js', () => {
   assert.ok(uses.length > 0);
   assert.deepEqual(uses.filter(u => u.bucket !== "'tickets'").map(u => `${u.f}: ${u.bucket}`), []);
   assert.deepEqual([...new Set(uses.map(u => u.f))].map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS]);
+});
+
+test('selling for someone: the marks are written in lib/actions.js alone, handovers only through save_handover / drop_handover from there', () => {
+  const marks = files.filter(f => /for_user|for_name/.test(readFileSync(f, 'utf8')) && /\.(update|insert|upsert)\(/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(marks.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS]);
+  for (const fn of ['save_handover', 'drop_handover']) {
+    const rpc = files.filter(f => readFileSync(f, 'utf8').includes(`.rpc('${fn}'`));
+    assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
+  }
+});
+
+test('transfer: a lot moves only through offer / cancel / decline / accept_transfer, and file_in_use is asked, from lib/actions.js alone', () => {
+  for (const fn of ['offer_transfer', 'cancel_transfer', 'decline_transfer', 'accept_transfer', 'file_in_use']) {
+    const rpc = files.filter(f => readFileSync(f, 'utf8').includes(`.rpc('${fn}'`));
+    assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
+  }
 });

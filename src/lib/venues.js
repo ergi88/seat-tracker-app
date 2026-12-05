@@ -7,11 +7,13 @@
  * the east corners are the west ones mirrored.
  *
  * A venue: { id, name, sites, viewBox: [x, y, w, h], outline,
- *            pitch: { x, y, w, h } | stage: { x, y, w, h, label } | stage: { points, label, lx, ly },
+ *            pitch: { x, y, w, h } | stage: { x, y, w, h, label } | stage: { points, label, lx, ly }
+ *                   (or a list of stages: one per floor when the floors are drawn side by side),
+ *            texts: [{ x, y, text, size }]  words on the drawing itself, such as a floor's name,
  *            sections: [{ code, shape: 'rect', x, y, w, h } |
  *                       { code, shape: 'poly', points: [[x, y]...] } |
  *                       { code, shape: 'grid', x, y, w, h, cols, rows, table(row, col) },
- *                       + label: { x, y, size, rotate }],
+ *                       + label: { x, y, size, rotate, bx, by }  (bx, by: where the ticket badge goes; optional)],
  *            covered: /re/  sectors the drawing shows inside another one (not listed under the map) }
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
@@ -207,6 +209,45 @@ const DUESSELDORF_SECTIONS = [
   poly('Sperrsitz rechts', [[1343, 1], [1359, 1], [1359, 362], [1361, 1557], [1343, 1557], [1342, 362]], { x: 1351, y: 785, size: 15, rotate: 90 })
 ];
 
+/* ---------------- CCH - Congress Center Hamburg (Max Amini, Posttick) --
+ * Drawn like Istanbul and Düsseldorf: every outline is the one posttick's own
+ * seats.io chart gives the section (drawing version 119 of the 11 January
+ * 2027 show), stage at the bottom as on posttick, each label in the middle of
+ * its section's seats (a Seitenrang's higher up its arm, where the arm is
+ * straight and wide enough). The chart is drawn on two floors, which posttick
+ * stacks: "Parkett" (Parkett and Hochparkett, by the stage) and "Rang" (the
+ * balcony along the back and both sides). Here they sit side by side, Parkett
+ * on the left and Rang on the right, each in the same hall outline with its
+ * stage, so the balcony reads where it is. The chart's units are scaled by
+ * 0.5 (each floor is 1614 x 2441 on the chart) and the Rang floor moved 880
+ * to the right. Posttick's section names are the sector codes as they are
+ * ("Parkett Links"... no "Block " to drop); none is another hall's. */
+const CCH_SECTIONS = [
+  /* the Parkett floor, on the left: the floor by the stage, then the raised rows behind it */
+  poly('Parkett Links', [[482, 975], [556, 573], [795, 656], [597, 1028]], { x: 609, y: 794, size: 30, rotate: 19 }),
+  poly('Parkett Mitte', [[482, 975], [312, 975], [244, 573], [556, 573]], { x: 396, y: 780, size: 28 }),
+  poly('Parkett Rechts', [[311, 974], [244, 572], [9, 648], [183, 1031]], { x: 180, y: 784, size: 30, rotate: -19 }),
+  poly('Hochparkett Mitte', [[244, 573], [244, 131], [555, 132], [556, 573]], { x: 396, y: 350, size: 28 }),
+  /* the side ones are tall and narrow: the name runs up the section, its count and price dots
+   * beside it (towards the middle), the ticket badge at the top */
+  poly('Hochparkett Links', [[556, 580], [795, 663], [770, 207], [555, 139]], { x: 660, y: 404, size: 28, rotate: 90, bx: 600, by: 250 }),
+  poly('Hochparkett Rechts', [[244, 572], [9, 648], [29, 200], [244, 132]], { x: 140, y: 394, size: 28, rotate: -90, bx: 205, by: 250 }),
+  /* the Rang floor, on the right: the balcony at the back, and down each side */
+  poly('Rang Rechts', [[883, 335], [1015, 277], [1128, 253], [1151, 254], [1151, 1], [1128, 2], [886, 73]], { x: 1011, y: 156, size: 30 }),
+  poly('Rang Mitte', [[1151, 254], [1416, 254], [1416, 1], [1151, 1]], { x: 1284, y: 173, size: 30 }),
+  poly('Rang Links', [[1684, 335], [1552, 277], [1439, 253], [1416, 253], [1416, 1], [1439, 1], [1681, 73]], { x: 1556, y: 155, size: 30 }),
+  /* down each side: the label in the straight upper part of the arm (the seats' middle is at the bend) */
+  poly('Seitenrang Rechts', [[1002, 817], [1065, 789], [949, 526], [991, 499], [991, 288], [883, 335], [881, 553]], { x: 915, y: 440, size: 22, rotate: -90, bx: 962, by: 345 }),
+  poly('Seitenrang Links', [[1565, 817], [1503, 789], [1618, 525], [1576, 499], [1576, 287], [1684, 335], [1687, 553]], { x: 1652, y: 440, size: 22, rotate: 90, bx: 1605, by: 345 })
+];
+/* the hall: every section of both floors and the stage, about 15 units out */
+const CCH_HALL = [[-15, 554], [-12, 335], [-9, 62], [246, -13], [271, -14], [536, -15], [561, -14], [816, 62], [819, 334], [822, 554],
+  [810, 667], [608, 1177], [396, 1236], [172, 1175], [-6, 651]];
+const CCH_STAGE = [[597, 1028], [597, 1165], [396, 1221], [183, 1163], [183, 1031], [311, 974], [482, 975]];
+const CCH_RANG = 880;                               // how far right the Rang floor is drawn
+const shifted = (points, dx) => points.map(([x, y]) => [x + dx, y]);
+const ring = points => 'M ' + points.map(p => p.join(' ')).join(' L ') + ' Z';
+
 export const VENUES = [{
   id: 'air-albania',
   name: 'Air Albania Stadium',
@@ -251,6 +292,21 @@ export const VENUES = [{
   sections: DUESSELDORF_SECTIONS,
   offMap: []
 }, {
+  id: 'cch-hamburg',
+  name: 'CCH - Congress Center Hamburg',
+  names: ['CCH - Congress Center Hamburg', 'Congress Center Hamburg'],
+  sites: ['posttick'],
+  viewBox: [-45, -100, 1777, 1360],
+  /* the same hall twice: the Parkett floor on the left, the Rang floor on the right */
+  outline: `${ring(CCH_HALL)} ${ring(shifted(CCH_HALL, CCH_RANG))}`,
+  stage: [
+    { points: CCH_STAGE, label: 'STAGE', lx: 390, ly: 1105 },
+    { points: shifted(CCH_STAGE, CCH_RANG), label: 'STAGE', lx: 390 + CCH_RANG, ly: 1105 }
+  ],
+  texts: [{ x: 403, y: -55, text: 'PARKETT', size: 40 }, { x: 403 + CCH_RANG, y: -55, text: 'RANG', size: 40 }],
+  sections: CCH_SECTIONS,
+  offMap: []
+}, {
   id: 'senidah-arena',
   name: 'Senidah arena',
   names: ['Stark Arena', 'Štark Arena'],
@@ -283,7 +339,13 @@ function remember(key, id) {
 }
 
 export function venueFor(event) {
-  if (!event || !event.sectors || !event.sectors.length) return null;
+  if (!event) return null;
+  /* the team's venue names its drawing (Settings → Venues, Drawn map): that
+   * decides, exactly; the guessing below is for events with none */
+  const mapId = event.venue && (event.venue.mapId || event.venue.map_id);
+  const drawn = mapId ? VENUES.find(v => v.id === mapId) : null;
+  if (drawn) return drawn;
+  if (!event.sectors || !event.sectors.length) return null;
   const forSite = VENUES.filter(v => !(v.sites && event.site && !v.sites.includes(event.site)));   // an "A1" on another site is another hall
   const found = matchVenue(event, forSite) || forSite.find(v => v.id === remembered(event.key)) || null;
   if (found) remember(event.key, found.id);

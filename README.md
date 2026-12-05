@@ -34,16 +34,74 @@ How it behaves:
 
 ## Events
 
+There are two kinds of event, in one list:
+
+- **Ticket-site events**: added on a PC from an eBileta, Posttick or eFinity link. Their seats are
+  scanned and they take requests.
+- **Events with no ticket site**: made with **New event** (the square + on Events, or **+ New event**
+  wherever a lot picks its event). They are never scanned and take no requests; they have lots,
+  tickets, listings, sales, viagogo scans, last sales, the price list and the money like any event.
+
+**The New event form:** **Type** (Football, Basketball, Other sport, Concert, Festival, Theatre /
+comedy, Other) and its fields (home and away team and competition; artist and tour; lineup), the
+**Title** (built from those fields until you type one; **Build from fields** turns that back on),
+the **Venue** (search the team's venues by name, city or another spelling, or **+ New venue** right
+there), the **Date** and **Time** in the venue's local time (no time = time TBA), the **Status**
+(Scheduled, Postponed, Cancelled), its **viagogo links** and **StubHub links** (**+ Add another**),
+the **original ticket link**, the **face-value currency** (a new lot's currency) and **notes**. Type,
+title, date and venue are required: the venue's time zone makes the local time a real moment.
+**Refused**: a link that isn't a viagogo or StubHub event page, a viagogo event already on another
+event ("viagogo event 123 is already on #12 …"), and a second event at the same venue, day and time
+(two with no time set count as the same; cancelled ones don't count). **Warned, saved anyway**: no
+viagogo link (its listings, sales and scans won't be matched to it), no StubHub link, an event that is
+over. The database checks the same, so a PC on an older version can't get round it.
+
+**viagogo links pair exactly.** A listing, sale, last sale or stored scan whose viagogo event is in
+an event's viagogo links belongs to that event, with no guessing; guessing (title and date) is left
+for events with no viagogo link yet. An event can hold several viagogo events, a viagogo event only
+one event. When Save would give an event a viagogo link it did not have, the form first says what
+already carries it ("Moving onto #31 Albania vs Serbia: your 2 lots, 3 listings and 1 sale; 4 lots
+and listings of teammates; 12 last sales and 3 saved scans. 2 of them were on #12 …"): **Link and
+save** moves them all at once (through the database's `link_event_items`), **Back** saves nothing.
+Taking a link away moves nothing back. On a database that has not run the phase 2 `schema.sql` yet,
+Save just saves and nothing moves.
+
+**Edit event** (the pencil on an event's page) is the same form, on both kinds and for anyone on the
+team; a ticket-site event keeps the site's title. **Delete event** works only while nobody on the
+team has an open request, a lot, a listing or a sale on it; otherwise it says what is there and who
+has it, and **Archive for me** hides the event from your lists only.
+
+An event with no ticket site has its own page: its type, venue, local day and time, status, its
+links (a missing viagogo link is warned, with **Edit event**), the original ticket link and notes,
+then **Buy**, **Sectors** (its venue's sections) and **Sold**. It has no Requests tab and no scans.
+
+**Same as a tracked event…** (at the bottom of a hand-made event's page) makes it the eBileta,
+Posttick or eFinity event it is, so it can have requests and seat scans. A phone can't load a ticket
+site, so a PC adds that event first (the popup's **Add ticket-site link** does both in one go). The
+sheet lists the ticket-site events, with the ones it looks like first ("looks like it: same venue and
+day", or the same viagogo event); the page itself says so too ("Is #12 SHQIPERI - ITALI (eBileta) the
+same event as #31 Albania vs Italy?"). Picking one asks first: "Make #31 Albania vs Italy the eBileta
+event SHQIPERI - ITALI? Everything on it stays with it: 3 lots and 1 listing (the whole team's). It
+keeps #31." **Merge** does it in one step on the database (`merge_into_site_event`): everyone's lots,
+tickets, listings, sales, the price list, last sales and stored scans move to the site event, which
+takes what it lacks (venue, type, day and time, status, links, notes) and keeps the #number people
+know, unless it had requests, lots, listings or sales of its own. Then its page opens. **Back** merges
+nothing. A PC's popup asks the same under **Same event?**, with **Keep apart** for two events that
+only look alike.
+
 An event's page starts with its date, time and venue (split from the site's title), a **viagogo
 event** chip (the event's page on viagogo) and a **Sell on viagogo** chip (viagogo's own sell page
-for the event), both once a listing, sale or stored scan tells the app the viagogo event, when it was last scanned and by whom, and its
+for the event), both from the event's first viagogo link, or else once a listing, sale or stored scan tells the app the viagogo event, when it was last scanned and by whom, and its
 auto-check.
 
-- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center
-  and the Mitsubishi Electric Halle in Düsseldorf; the last two traced from posttick's own seat chart:
-  Istanbul's blocks A–F and VIP A–C, Düsseldorf's floor A–J, blocks 2–5, 11–16, 22–25, 31–36 and the two
-  side benches, Sperrsitz links and rechts, each one section though posttick draws it in two pieces).
-  Düsseldorf shares A–F with Istanbul; its other sections keep the two apart. Every section is coloured
+- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center,
+  the Mitsubishi Electric Halle in Düsseldorf and the CCH - Congress Center Hamburg; the last three traced
+  from posttick's own seat chart: Istanbul's blocks A–F and VIP A–C, Düsseldorf's floor A–J, blocks 2–5,
+  11–16, 22–25, 31–36 and the two side benches, Sperrsitz links and rechts, each one section though
+  posttick draws it in two pieces). Düsseldorf shares A–F with Istanbul; its other sections keep the two
+  apart. Hamburg's hall has two floors, which posttick stacks; the map shows them side by side, each with
+  the stage: **Parkett** on the left (Parkett and Hochparkett, each Links, Mitte, Rechts) and **Rang** on
+  the right (Rang Links, Mitte, Rechts, and Seitenrang Links and Rechts down the sides). Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
@@ -77,6 +135,29 @@ to go (viagogo, the section on the ticket site, Tell team) and Seats / Listed / 
 
 A listing nobody tracks gets **Track**, which makes a request for it.
 
+**Features per event** (planned, not built yet): each person ticks, per event, what they want from it
+(watch seats with no request, Sectors on sale, Scan failing, a summary line, a viagogo scan reminder,
+last-sale, estimated-sales and price-move pushes). The plan: the extension's
+`docs/plans/event-features.md`.
+
+### Venues
+
+**Settings → Team → Venues** lists the team's venues, each with its city and how many events are at
+it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has a **name** and a
+**time zone** (both required; Europe/Tirane unless changed), and optionally a city, country, type
+(stadium, arena, theatre, club, other), capacity, **other spellings** (how sites write it, such as
+"AIR ALBANIA STADIUM"), a **drawn map** (one of the app's stadium drawings), **sections** and notes.
+
+- **Sections**: one a line, `N101` or `E206 · East upper`; `N101-N107` is all seven. A lot on an
+  event with no ticket site picks its section from these; a venue with none has the section typed.
+  With a drawn map picked, **Take the drawing's sections** fills them in.
+- **Drawn map**: decides which drawing an event at the venue shows, exactly. Events with no venue are
+  still matched to a drawing by their sectors, as before.
+- The same name in the same city is refused; a look-alike name is warned about. The list warns about
+  venues with no city or country, as the duplicate check reads the city.
+- A venue can be deleted only while no event is at it.
+- A ticket-site event gets its venue by itself, from the site's venue text (name or another spelling).
+
 ## Inventory
 
 Only what you bought counts. A **lot** is one purchase: so many tickets for one event, with the
@@ -92,6 +173,22 @@ A lot is one of two kinds:
   PDF or its mobile transfer;
 - a **counted lot**, with only a number of tickets: a **frozen** one, or one made without a PDF before
   tickets came that way (**Make tickets** turns it into a lot of tickets).
+
+**Which event:** Add lot and New Lot pick from every event of the team still to come and not
+archived, both kinds, with a search; **Show past** adds the ones gone by, and **+ New event** makes
+one there and then (what you typed for the lot stays) and comes back with it picked. viagogo events
+nobody made an event of are still listed, under "Not an event yet", each with **Make this an event**
+(New event filled from it: the name to the title, or to home and away for "A vs B", the day and time,
+its viagogo event; Save moves what it carries onto the new event, which comes back picked). On
+Inventory, the lots of a viagogo event no event has are a group of their own with the same **Make this
+an event**, which also takes your lots in the group. On an event with no ticket site,
+the section is one of its venue's sections (typed when the venue has none). A new lot's currency is the
+event's face-value currency when it has one.
+
+**Bought on:** where the lot was bought: Ticketmaster, Eventim, AXS, See Tickets, eBileta, eFinity,
+Posttick, Official site (club, artist or venue), or Other with the seller's name typed. It starts at
+the event's ticket site, else the seller of your last lot that names one, and shows on the lot. The
+date the lot was bought is **Day bought**.
 
 ### New Lot, from the ticket PDF
 
@@ -242,6 +339,55 @@ split the cost, the risk and the winnings.
   seller has the money). It is an **estimate** at today's rate until each sale's payout reaches its
   seller's bank; then **final**, at what the bank credited (the seller's deposit: you see only that
   sale's lek, never their bank or other sales).
+
+### Selling for someone else
+
+You sell tickets that are not yours: a teammate's, or someone's outside the team (typed by name; the
+names typed before are offered). They stay on your lot, listing and sale; you mark whose they are, and
+their money leaves your totals. The plan: the extension's `docs/plans/selling-for-others.md`.
+
+- **Mark them:** **Whose tickets** on a lot, **Whose** on a ticket (*As its lot*, or *Mine* whatever
+  the lot says), and on a listing only for the tickets no lot covers (the deal's **Lots**). A ticket's
+  own mark comes first, then its lot's, then the sale's or the listing's. A shared lot or ticket cannot
+  be marked (the share splits it its own way). A teammate you mark hears *which event*, never a price.
+- **Your totals count your share only:** Listings, Sales, the pipeline, Inventory and Spent by seller.
+  A listing or sale holding someone else's tickets says **for Ana** (`· 2 of 6` when part of it is
+  yours); one all theirs is greyed. A sale all theirs that reached your bank is **To pass on**.
+- **Money → Bank:** a deposit says `of which 18,000 L is Ana's · to pass on`, and **Selling for
+  others** has one row per person: the tickets you hold, list and sold for them, their money (final
+  once in your bank, else ≈ at today's rate), what you handed over and what you still owe. **Hand
+  over** records the money you passed on: tick the sales it covers (all those not covered yet, to
+  start), a **fee** you keep for the transfer, the day and notes. *Yours in the bank* leaves their part
+  out. **Handed over** lists what you passed on; tap one to change or delete it.
+- **The teammate (B)** sees it read-only: your listings and sales of their tickets in Money (*listed by
+  Sam*, *sold by Sam*, their share), their tickets in Inventory under **Held for you**, counted in their
+  totals. Its money is **With Sam** until handed over, then in their bank (**Received from
+  teammates**). **Others selling for you** shows what you hold for them; **They gave it to me**
+  records a handover you forgot.
+- **Someone outside the team** sees nothing: their money is left out of your totals, owed by name.
+- A sale that has not said which tickets it took is split by a guess (the listing's unsold tickets in page order, oldest lot first); B's view
+  guesses from the tickets B can see, so it can differ until you pick the tickets.
+
+### Handing tickets to a teammate (Transfer)
+
+When a teammate should own tickets you bought (they sell them and keep the money), hand them over for
+good: on the lot, **Transfer → to a teammate** (`routes/TransferSheet.svelte`; the rules in
+`lib/transfers.js`, the same as the database's).
+
+- **Pick who, and what:** the tickets (all the free ones ticked to start), or how many for a lot with
+  no tickets yet. Only free tickets go: not sold, reserved, shared, sold elsewhere, nor on a listing
+  that is up; never a frozen or shared lot. The sheet shows whether the whole lot moves or a new lot
+  is made for the part, and the share of Spent that goes with it (Spent × tickets ÷ the lot's size).
+- **While it waits:** the lot says *waiting for Ana*; open it to change the offer or **Take back**.
+  One offer per lot.
+- **The teammate** gets a message (the event and how many tickets, never an amount) and a card at the
+  top of the Inbox (counted in its badge): **Accept** with one of their own buying accounts, or
+  **Decline** (you hear either). On Accept the lot, or a new one for the part, is theirs: its tickets,
+  its share of Spent, the order number; your notes stay with you. It leaves your totals on the next sync.
+- **The PDFs** follow: their app moves each into their own folder (download, save, point the ticket
+  at it, delete the old copy), right after Accept and again after each sync until all are moved. Your
+  daily sweep of files no ticket of yours points at asks the database (`file_in_use`) first, so it
+  never deletes one a handed-over ticket still uses.
 
 ### Ticket statuses
 
@@ -444,6 +590,8 @@ again after 2 days).
   deposit at most; an optional **Bank** name (the last one is offered). Tap a deposit to change it;
   delete has 5 seconds to undo. Each sale to tick shows its event with the day beside it (`Albania vs
   Serbia · Sat 14 Nov`), section, row, seats, tickets, when it sold and its sale and listing numbers.
+  Under it, **Spent by seller**: what your lots cost in lek per seller (their **Bought on**), this
+  month, this year or all time, with how many lots and tickets; a lot with no price is counted apart.
 - **Everywhere else a sale is listed** (a lot's sales and the sale to put its tickets in, Inventory's
   **Which tickets sold?** and **To buy**, a listing's reservations) shows the same: when it sold to the
   minute, its seats, and its sale, listing and request numbers; where it names its event, the date
@@ -539,18 +687,26 @@ fills the ticket holders from these accounts and adds the order as purchases.
 ## What the app writes, and what it never writes
 
 It writes your requests, your settings and profile, mute, buy prices on your listings, team messages,
+events (New event and Edit event; an event is deleted only through the database's `delete_event`, which
+refuses while anyone has something on it; what carries a viagogo link new to an event moves onto it only
+through `link_event_items`, after **Link and save**; a hand-made event goes into a ticket-site event only
+through `merge_into_site_event`, after **Merge**) and venues,
 your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits (team settings), and it can delete an
-event's newest stored viagogo scan (through `delete_vg_scan` alone) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, event lists, devices, exchange
+event's newest stored viagogo scan (through `delete_vg_scan` alone) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
 rates, members, or the team's stored viagogo scans and their daily records (`vg_scans`,
 `vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`): those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
 Shared tickets go only through the database's own functions (`save_share`, `share_sell`,
 `share_unlink`…); the one write to `handled_commands` is claiming a shared sale's alert, as a PC
-claims it, so it goes out once. `tests/boundary.test.js` holds the code to this (tickets, their links,
-listings, sales, deposits and Storage only in `lib/actions.js`).
+claims it, so it goes out once. Whose a lot, ticket, listing or sale is (`for_user`, `for_name`) is
+written in `lib/actions.js` alone (`setWhose`); handovers go only through `save_handover` and
+`drop_handover`, and what a teammate sells for you (`held_*`) is never written. A lot handed to a
+teammate moves only through `offer_transfer`, `cancel_transfer`, `decline_transfer` and
+`accept_transfer`; `transfers` and `transfer_offers` are never written. `tests/boundary.test.js` holds the code to this (events, venues, tickets,
+their links, listings, sales, deposits and Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
 then its card shows a **preview** from the team's last scan of that sector.

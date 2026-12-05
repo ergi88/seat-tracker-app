@@ -10,7 +10,8 @@
   let q = $state('');
   let showArchived = $state(false);
   const v = $derived(store.view);
-  const match = e => !q.trim() || `${e.num} ${e.title} ${e.info.name} ${e.info.venue} ${e.siteLabel} ${e.date}`.toLowerCase().includes(q.trim().toLowerCase());
+  /* by number, title, venue, site; and type, venue's city and other spellings, status (SK.events.searchText) */
+  const match = e => !q.trim() || `${e.num} ${e.title} ${e.info.name} ${e.info.venue} ${e.siteLabel} ${e.date} ${e.search || ''}`.toLowerCase().includes(q.trim().toLowerCase());
   const live = $derived(v ? v.events.filter(e => !e.archived && match(e)) : []);
   const archived = $derived(v ? v.events.filter(e => e.archived && match(e)) : []);
   /* already nearest first (model.js byNearest): cut it where the past starts */
@@ -24,18 +25,24 @@
     ].filter(s => s.list.length);
   });
 
-  /* the day is on the tile: here only how far it is */
+  /* the day is on the tile: here only how far it is. A hand-made event
+   * (no ticket site) has no requests: its type, status, missing links */
   function sub(e) {
     const parts = [e.siteLabel];
     if (e.time !== null) parts.push(fromToday(e.time));
+    if (!e.hasSite) {
+      if (e.status !== 'scheduled') parts.push(e.statusLabel);
+      return parts.join(' · ');
+    }
     parts.push(e.open ? plural(e.open, 'open') : 'none open');
     if (e.otherOwners.length) parts.push('also ' + e.otherOwners.join(', '));
     return parts.join(' · ');
   }
 </script>
 
-<Page title="Events" subtitle={v ? plural(v.events.length, 'tracked event') : ''}>
+<Page title="Events" subtitle={v ? plural(v.events.length, 'event') : ''}>
   {#snippet actions()}
+    <button class="icon-btn" onclick={() => router.openSheet({ kind: 'event' })} aria-label="New event" title="New event (no ticket site)"><Icon name="plussq" /></button>
     <button class="icon-btn" onclick={() => router.go(href.add())} aria-label="Add a request"><Icon name="plus" /></button>
   {/snippet}
 
@@ -49,7 +56,8 @@
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else if !live.length && !archived.length}
-    <div class="empty"><div class="big">📅</div><p>{q ? 'No event matches.' : 'No events yet. Track one from its page on a PC.'}</p></div>
+    <div class="empty"><div class="big">📅</div><p>{q ? 'No event matches.' : 'No events yet. Track one from its page on a PC, or make one with New event.'}</p>
+      {#if !q}<button class="btn primary" onclick={() => router.openSheet({ kind: 'event' })}><Icon name="plus" size={18} /> New event</button>{/if}</div>
   {:else}
     {#each sections as sec (sec.label)}
     {#if sections.length > 1 || sec.label !== 'Coming up'}<h2 class="section-title">{sec.label}</h2>{/if}
@@ -66,10 +74,14 @@
               </span>
             {/if}
             <span class="sub">{sub(e)}</span>
+            {#if e.hasSite}
             <span class="sub tiny">
               {e.lastScanAt ? `scanned ${ago(e.lastScanAt)}` : 'never scanned'}{e.autoEvery ? ` · every ${e.autoEvery} min` : ' · auto-check off'}
               {#if e.health && e.health.failing}<b class="bad"> · scans failing</b>{/if}
             </span>
+            {:else}
+            <span class="sub tiny">no ticket site{e.links.length ? ` · ${plural(e.links.length, 'link')}` : ''}{#if e.warnings.length && !e.links.some(l => l.market === 'viagogo')}<b class="low"> · no viagogo link</b>{/if}</span>
+            {/if}
           </span>
           <span class="chev"><Icon name="chev" size={18} /></span>
         </a>

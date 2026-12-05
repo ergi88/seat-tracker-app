@@ -11,6 +11,7 @@ import { get, set, del } from 'idb-keyval';
 import { supa, must } from './supa.js';
 import { pull, supaDb } from './sync.js';
 import { buildView } from './model.js';
+import { placeVenues } from './shapes.js';
 import { SK } from './sk.js';
 
 const DEVICE_KEY = 'sk-app-device';
@@ -66,6 +67,7 @@ class Store {
     if (!this.mirror) return;
     const m = structuredClone(this.mirror);
     fn(m);
+    placeVenues(m);
     this.mirror = m;
     this.persist();
   }
@@ -95,7 +97,7 @@ class Store {
       const d = await import('./demo.js');
       this.demo = d;
       this.user = { id: d.ME, email: 'demo@example.com' };
-      this.mirror = d.demoShared(d.demoMirror());
+      this.mirror = placeVenues(d.demoShared(d.demoMirror()));
       this.sync.at = Date.now();
       this.ready = true;
       setInterval(() => { this.now = Date.now(); this.sync.at = Date.now(); }, 5000);
@@ -120,7 +122,7 @@ class Store {
   async useSession(session) {
     this.user = { id: session.user.id, email: session.user.email };
     if (!this.mirror) {
-      try { this.mirror = (await get('mirror:' + this.user.id)) || null; } catch (e) { this.mirror = null; }
+      try { this.mirror = placeVenues((await get('mirror:' + this.user.id)) || null); } catch (e) { this.mirror = null; }
     }
     await this.syncNow({ full: !this.mirror });
   }

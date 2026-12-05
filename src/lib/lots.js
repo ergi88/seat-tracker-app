@@ -59,6 +59,16 @@
  * gets counts: its free tickets are awaiting tickets (no PDF yet), but a
  * frozen lot's are ready to list. lot.statuses / group.statuses = { [stage]: n }.
  *
+ * Sold for someone else (2026-12-05, SK.whose): a lot can be a teammate's
+ * or someone's outside the team (its mark), and so can each ticket ("mine"
+ * on a ticket beats its lot's mark). Each entry gets who (null: the
+ * seller's own), each lot who (its mark) and forOthers ([{ who, key, qty,
+ * sold }]). Money that is someone else's reads To pass on once it is in the
+ * bank, until a handover covers it (handed: SK.whose.coverOf). The totals
+ * count the seller's own part only (lot.own: a lot's figures for its own
+ * tickets, when some are someone else's; ownKey: whose count as own, '' =
+ * the seller's, a teammate's id for the lots they hold for you, p.held).
+ *
  * Back the other way, for the listing and sale sheets and their money:
  *   cover[listingId] = { lots: [{ lot, qty, sold, listed, tickets?, listedTickets? }], sold, listed, tickets }
  *                      (sold / listed: tickets of it no lot covers)
@@ -102,11 +112,13 @@ export const placedOf = p => {
 };
 
 /* Which event something belongs to: a tracked event, else viagogo's event
- * (vg:<id>), else its title and date. A viagogo event a tracked event is
- * sold on counts as that tracked event. */
+ * (vg:<id>), else its title and date. A viagogo event an event links (every
+ * one of its links, phase 2) counts as that event; so does the one an event
+ * with no link is sold on (the team's vote, lib/model.js). */
 export function groupKeyer(events) {
   const byVg = {};
-  for (const ev of events || []) if (ev.vgEventId) byVg[ev.vgEventId] = ev.key;
+  for (const ev of events || []) if (ev.vgEventId && !(ev.vgEventIds || []).length) byVg[ev.vgEventId] = ev.key;
+  for (const ev of events || []) for (const id of ev.vgEventIds || []) byVg[id] = ev.key;
   return x => {
     if (x.eventKey) return x.eventKey;
     const id = digits(x.vgEventId);
@@ -127,10 +139,16 @@ export function groupKeyer(events) {
  * own lists or to buy). lib/shares.js splits a shared lot's money.
  * lekOf(amount, currency, at) -> lek or null when there's no rate
  * isDeposited(sale): its payout reached the bank (lib/model.js gives sales their deposit)
- * takeOff: the double-sale alarm's items (lib/model.js vitalOf), handed back as is */
+ * takeOff: the double-sale alarm's items (lib/model.js vitalOf), handed back as is
+ * handed: which items handovers cover (SK.whose.coverOf); ownKey: whose tickets
+ *   count in the totals ('' = the seller's own)
+ * useNamed: the rows are what you see of a teammate's (the held_* views): a
+ *   sale's `named` counts the tickets it named, the ones you cannot see too,
+ *   so none of yours is guessed for those (as SK.whose.allocate) */
 export function lotsOf({ events, purchases, listings, sales, tickets = [], links = [], reservations = [], lekOf, rateNow, isPaid = s => /^complete/i.test(String(s.status || '')),
-  isDeposited = s => !!(s && s.money && s.money.depositId), now = Date.now(), takeOff = [] }) {
+  isDeposited = s => !!(s && s.money && s.money.depositId), now = Date.now(), takeOff = [], handed = {}, ownKey = '', useNamed = false }) {
   const keyOf = groupKeyer(events);
+  const W = SK.whose;
   const evByKey = Object.fromEntries((events || []).map(e => [e.key, e]));
   const groups = new Map();
   const group = (key, x) => {
@@ -170,16 +188,19 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const sec = ev && p.sectorId ? (ev.sectors || []).find(s => s.id === String(p.sectorId)) : null;
     const own = ticketsOf[p.id] || [];
     const qty = own.length || Number(p.qty) || 0;
+    /* a lot a teammate holds for you (p.held): only your tickets of it are
+     * seen, and its Spent is the whole lot's, so each costs its even share */
+    const whole = p.held && own.length ? Math.max(Number(p.qty) || 0, own.length) : qty;
     const at = Date.parse(p.boughtOn) || 0;
     const kept = Number(p.spentAll) > 0;
     let each = null;
     let priceFrom = null;
-    if (kept && qty) { each = Number(p.spentAll) / qty; priceFrom = 'paid'; }
+    if (kept && qty) { each = Number(p.spentAll) / whole; priceFrom = 'paid'; }
     else if (Number(p.price) > 0) { each = lekOf(Number(p.price), p.currency, at); priceFrom = 'paid'; }
     else if (sec && sec.price) { each = lekOf(sec.price.amount, sec.price.currency, 0); priceFrom = 'list'; }
     /* a ticket's own price in lek, at the rate of the day: its weight in the lot's Spent */
     const priceL = t => (Number(t.price) > 0 ? lekOf(Number(t.price), t.currency || 'ALL', at) : null);
-    const shares = kept && own.length ? SK.profit.splitLek(Number(p.spentAll), own.map(t => priceL(t) || Number(t.price) || 0)) : null;
+    const shares = kept && own.length && !p.held ? SK.profit.splitLek(Number(p.spentAll), own.map(t => priceL(t) || Number(t.price) || 0)) : null;
     const a = assignedOf(p);
     const lot = {
       id: p.id, p, key, qty, each, priceFrom,
@@ -189,12 +210,17 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       spentL: kept ? Number(p.spentAll) : null, spentAuto: p.spentAuto !== false,
       estimate: !kept && priceFrom === 'paid' && (p.currency || 'ALL') !== 'ALL',
       kind: own.length ? 'tickets' : 'count', frozen: !!p.frozen,
+      /* whose it is (its mark: null, the owner's), and held for you by a teammate (heldBy: their name) */
+      who: W.whoOf(p), held: !!p.held, heldBy: p.heldBy || '',
       code: sec ? sec.code : p.section || '', seats: a.seats.trim(), notes: a.notes,
       on: [], hand: [], sales: [], other: [], res: [], sold: 0, listed: 0, reserved: 0, payoutL: 0, listedL: 0, unpaidL: 0,
       elsewhere: 0, noPrice: 0, unsold: 0,
+      /* payL: what it brought (a sale's payout a ticket, or a sale outside
+       * viagogo's), unpaid: viagogo has not paid it, listL: what its listing pays a ticket */
       tickets: own.map((t, i) => ({
         ticket: t, lotId: p.id, state: 'free', listings: [], links: [], sale: null, guess: false, other: null,
-        eachL: shares ? shares[i] : Number(t.price) > 0 ? priceL(t) : each
+        who: W.whoOfTicket(t, p), payL: null, unpaid: false, listL: null,
+        eachL: shares ? shares[i] : kept ? each : Number(t.price) > 0 ? priceL(t) : each
       }))
     };
     g.lots.push(lot);
@@ -214,6 +240,8 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const each = payEach(s);
     if (each !== null) { lot.payoutL += n * each; if (!isPaid(s)) lot.unpaidL += n * each; }
   };
+  /* one ticket of a lot of tickets sold on a sale: what it brought */
+  const creditTicket = (e, s) => { e.payL = payEach(s); e.unpaid = !isPaid(s); credit(lotById[e.lotId], s, 1); };
 
   const saleById = Object.fromEntries((sales || []).map(s => [s.id, s]));
 
@@ -226,10 +254,12 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       e.state = 'sold';
       e.sale = s;
       lot.sold += 1;
-      if (s) { credit(lot, s, 1); (matched[s.id] = matched[s.id] || []).push(e); }
+      if (s) { creditTicket(e, s); (matched[s.id] = matched[s.id] || []).push(e); }
     }
   }
   const matchedN = sid => (matched[sid] || []).length;
+  /* the tickets a sale named, the ones not seen too (useNamed) */
+  const namedN = s => Math.max(matchedN(s.id), useNamed && Number(s.named) > 0 ? Number(s.named) : 0);
 
   /* sales put on counted lots by hand: those tickets are theirs, whatever listing they came from */
   const handLeft = {};                       // saleId -> tickets no lot took
@@ -240,7 +270,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       const s = saleById[sid];
       if (!s || !(Number(q) > 0)) continue;
       byHand.add(sid);
-      if (handLeft[sid] === undefined) handLeft[sid] = Math.max(0, (Number(s.tickets) || 0) - matchedN(sid));
+      if (handLeft[sid] === undefined) handLeft[sid] = Math.max(0, (Number(s.tickets) || 0) - namedN(s));
       const take = Math.min(Number(q), handLeft[sid]);
       handLeft[sid] -= take;
       lot.sold += take;
@@ -257,14 +287,16 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       let q = Math.round(Number(x.qty)) || 0;
       if (q <= 0) continue;
       const keptEach = Number(x.lek) > 0 ? Number(x.lek) / q : null;
+      let took = [];
       if (lot.kind === 'tickets') {
-        let took = x.tickets.map(id => ticketById[id]).filter(e => e && e.lotId === lot.id && e.state === 'free');
+        took = x.tickets.map(id => ticketById[id]).filter(e => e && e.lotId === lot.id && e.state === 'free');
         if (!x.tickets.length) took = lot.tickets.filter(e => e.state === 'free').slice(0, q);
         for (const e of took) { e.state = 'sold'; e.other = x; }
         q = took.length;
         if (!q) continue;
       }
       const each = keptEach !== null ? keptEach : Number(x.price) > 0 ? lekOf(Number(x.price), x.currency || 'ALL', Date.parse(x.on) || 0) : null;
+      for (const e of took) e.payL = each !== null && fin(each) ? each : null;
       lot.sold += q;
       lot.elsewhere += q;
       if (each !== null && fin(each)) lot.payoutL += q * each; else lot.noPrice += q;
@@ -325,14 +357,13 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const on = counted.map(lot => ({ lot, a: Number(assignedOf(lot.p).listings[l.id]) || 0, s: 0, r: 0 })).filter(x => x.a > 0);
     let restSold = 0;
     for (const s of (soldOf[l.id] || []).slice().sort(bySold)) {
-      let left = Math.max(0, (Number(s.tickets) || 0) - matchedN(s.id));
+      let left = Math.max(0, (Number(s.tickets) || 0) - namedN(s));
       if (left > 0) {
         const took = linked.filter(e => e.state === 'free').slice(0, left);
         for (const e of took) {
           e.state = 'sold'; e.sale = s; e.guess = true;
-          const lot = lotById[e.lotId];
-          lot.sold += 1;
-          credit(lot, s, 1);
+          lotById[e.lotId].sold += 1;
+          creditTicket(e, s);
         }
         if (took.length) {
           left -= took.length;
@@ -411,6 +442,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       e.listings.push(l);
       if (e.state === 'free') {
         e.state = 'listed';
+        e.listL = listEach;
         const lot = lotById[e.lotId];
         lot.listed++;
         if (listEach !== null) lot.listedL += listEach;
@@ -497,7 +529,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     }
     for (const s of g.sales) {
       const known = s.listingId && listingById[s.listingId];
-      const left = byHand.has(s.id) ? handLeft[s.id] || 0 : known ? 0 : Math.max(0, (Number(s.tickets) || 0) - matchedN(s.id));
+      const left = byHand.has(s.id) ? handLeft[s.id] || 0 : known ? 0 : Math.max(0, (Number(s.tickets) || 0) - namedN(s));
       if (!left) continue;
       const e = { kind: 'sale', key: 's:' + s.id, group: g, sale: s, sold: left, listed: 0, qty: left };
       g.toBuy.push(e);
@@ -509,6 +541,9 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
    * take_off: the double-sale alarm has it (takeOff, given) */
   const S = SK.stages;
   const offIds = new Set((takeOff || []).map(x => String(x.ticket.id)));
+  /* someone else's money: To pass on once in the bank, until a handover covers it (ref: the item) */
+  const heldFor = (who, ref) => (who ? { forOther: true, handed: !!ref && W.isHanded(handed, ref, W.keyOf(who)) } : null);
+  const refOf = (lot, e) => (e.sale ? 's:' + e.sale.id : e.other ? `o:${lot.id}:${e.other.id}` : '');
   for (const lot of lots) {
     const g = groups.get(lot.key);
     if (lot.kind === 'tickets') {
@@ -518,7 +553,8 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
           received: isReceived(t), delivery: t.delivery, listed: e.state === 'listed', unsold: e.state === 'unsold',
           reserved: e.state === 'reserved' ? (e.reservation && e.reservation.confirmedAt ? 'confirmed' : 'open') : null,
           sold: e.state === 'sold' && !e.other, sale: e.state === 'sold' ? e.sale : null, deposited: !!(e.sale && isDeposited(e.sale)),
-          elsewhere: e.other, eventAt: t.eventAt || g.time, takeOff: offIds.has(t.id), pin: t.statusPin, pinnedOver: t.pinnedOver, now
+          elsewhere: e.other, eventAt: t.eventAt || g.time, takeOff: offIds.has(t.id), pin: t.statusPin, pinnedOver: t.pinnedOver, now,
+          held: heldFor(e.who, refOf(lot, e))
         });
       }
       lot.statuses = S.addCounts(lot.tickets.map(e => ({ [e.status.key]: 1 })));
@@ -530,11 +566,14 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const add = (k, n) => { if (n > 0) st[k] = (st[k] || 0) + n; };
     let noPdf = lot.frozen ? 0 : lot.listed;
     for (const x of lot.sales) {
-      const k = S.saleStage(x.sale, { eventAt: g.time, deposited: isDeposited(x.sale), now });
+      const k = S.saleStage(x.sale, { eventAt: g.time, deposited: isDeposited(x.sale), now, held: heldFor(lot.who, 's:' + x.sale.id) });
       add(k, x.qty);
       if (!lot.frozen && k === 'sold') noPdf += x.qty;
     }
-    for (const x of lot.other) add(Number(x.lek) > 0 ? 'done' : 'sold_elsewhere', x.qty);
+    for (const x of lot.other) {
+      const h = heldFor(lot.who, `o:${lot.id}:${x.id}`);
+      add(Number(x.lek) > 0 ? (h && !h.handed ? 'to_pass_on' : 'done') : 'sold_elsewhere', x.qty);
+    }
     for (const x of lot.res) {
       const k = x.r.confirmedAt ? S.saleStage({}, { eventAt: g.time, now }) : 'reserved';
       add(k, x.qty);
@@ -551,7 +590,27 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     g.badges = S.addCounts(g.lots.map(l => l.badges));
   }
 
-  /* the money is your own lots' (a lot shared with you is its buyer's spend: lib/shares.js splits it) */
+  /* whose each lot's tickets are: the people it holds tickets for, and the
+   * figures of its own ones when some are someone else's (lot.own) */
+  for (const lot of lots) {
+    const by = new Map();
+    const add = (w, qty, sold) => {
+      const k = W.keyOf(w);
+      if (!by.has(k)) by.set(k, { who: w, key: k, qty: 0, sold: 0 });
+      const r = by.get(k);
+      r.qty += qty;
+      r.sold += sold;
+    };
+    if (lot.kind === 'tickets') {
+      for (const e of lot.tickets) { e.own = W.keyOf(e.who) === ownKey; add(e.who, 1, e.state === 'sold' ? 1 : 0); }
+    } else add(lot.who, lot.qty, lot.sold);
+    lot.forOthers = [...by.values()].filter(r => r.key);
+    const mixed = [...by.keys()].some(k => k !== ownKey);
+    lot.own = mixed ? ownFigures(lot, groups.get(lot.key).past, ownKey) : null;
+  }
+
+  /* the money is your own lots' (a lot shared with you is its buyer's spend: lib/shares.js splits it),
+   * and of a lot holding tickets for someone else, your own tickets' (lot.own) */
   for (const g of groups.values()) g.total = totalOf(g.lots.filter(l => l.mine), g, listings, rateNow);
   const held = [...groups.values()].filter(g => g.lots.length);
   /* nearest first, the past after what is coming, no date last */
@@ -637,18 +696,43 @@ export function buyOfLots(parts) {
   return { amount: Math.round(units.reduce((n, u) => n + u.n * u.eachL, 0) / qty), currency: 'ALL', qty, unpriced, lek };
 }
 
-/* one event's lots added up, and what the tickets left must bring */
+/* A lot's figures for its own tickets only (ownKey's: '' = the seller's),
+ * for a lot holding tickets for someone else: the same names as the lot's.
+ * A counted lot is one person's whole: none of it, when that is someone else. */
+function ownFigures(lot, past, ownKey) {
+  const zero = { kind: lot.kind, qty: 0, sold: 0, listed: 0, reserved: 0, free: 0, inHand: 0, unsold: 0, elsewhere: 0, noPrice: 0,
+    costL: null, unpricedN: 0, payoutL: 0, unpaidL: 0, listedL: 0, leftCostL: 0 };
+  if (lot.kind !== 'tickets') return SK.whose.keyOf(lot.who) === ownKey ? null : zero;
+  const mine = lot.tickets.filter(e => e.own);
+  const n = st => mine.filter(e => e.state === st).length;
+  const sum = (list, f) => list.reduce((k, e) => k + (fin(e[f]) ? e[f] : 0), 0);
+  const priced = mine.filter(e => e.eachL !== null && fin(e.eachL));
+  const sold = mine.filter(e => e.state === 'sold');
+  return Object.assign(zero, {
+    qty: mine.length, sold: sold.length, listed: n('listed'), reserved: n('reserved'), free: n('free'), unsold: n('unsold'),
+    inHand: past ? 0 : mine.length - sold.length,
+    elsewhere: mine.filter(e => e.other).length, noPrice: mine.filter(e => e.other && !fin(e.payL)).length,
+    costL: priced.length ? sum(priced, 'eachL') : null, unpricedN: mine.length - priced.length,
+    payoutL: sum(sold, 'payL'), unpaidL: sum(sold.filter(e => e.unpaid), 'payL'),
+    listedL: sum(mine.filter(e => e.state === 'listed'), 'listL'),
+    leftCostL: sum(priced.filter(e => e.state === 'free' || e.state === 'listed' || e.state === 'reserved'), 'eachL')
+  });
+}
+
+/* one event's lots added up, and what the tickets left must bring
+ * (a lot holding tickets for someone else: its own ones, lot.own) */
 function totalOf(lots, g, listings, rateNow) {
-  const sum = f => lots.reduce((n, x) => n + (x[f] || 0), 0);
+  const fig = lots.map(x => x.own || x);
+  const sum = f => fig.reduce((n, x) => n + (x[f] || 0), 0);
   const t = {
-    lots: lots.length, bought: sum('qty'), sold: sum('sold'), listed: sum('listed'), reserved: sum('reserved'), free: sum('free'), inHand: sum('inHand'),
+    lots: fig.filter(x => x.qty > 0).length, bought: sum('qty'), sold: sum('sold'), listed: sum('listed'), reserved: sum('reserved'), free: sum('free'), inHand: sum('inHand'),
     unsold: sum('unsold'), elsewhere: sum('elsewhere'), noPrice: sum('noPrice'),
-    spentL: lots.reduce((n, x) => n + (x.costL || 0), 0),
+    spentL: fig.reduce((n, x) => n + (x.costL || 0), 0),
     unpriced: sum('unpricedN'),
     payoutL: sum('payoutL'), unpaidL: sum('unpaidL'), listedL: sum('listedL'),
     leftCostL: sum('leftCostL'),
     /* tickets known one by one (from their PDF) */
-    ticketed: lots.filter(x => x.kind === 'tickets').reduce((n, x) => n + x.qty, 0),
+    ticketed: fig.filter(x => x.kind === 'tickets').reduce((n, x) => n + x.qty, 0),
     toBuy: g ? g.toBuy.reduce((n, e) => n + e.qty, 0) : 0
   };
   finish(t);

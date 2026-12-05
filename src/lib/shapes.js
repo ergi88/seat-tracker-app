@@ -11,12 +11,22 @@ import { SK } from './sk.js';
 export const time = v => (v ? Date.parse(v) : 0);
 const numOr = v => (v === null || v === undefined || v === '' ? null : Number(v));
 const first = rows => (Array.isArray(rows) ? rows[0] : rows) || null;
+/* Sold for someone else (2026-12-05, SK.whose): a lot, a ticket, a listing
+ * or a sale may be a teammate's (forUser) or someone's outside the team
+ * (forName). On a ticket, forUser = its owner means "mine" over its lot's mark. */
+const forOf = r => ({ forUser: r.for_user || null, forName: r.for_name || '' });
 
-export const toEvent = r => ({
-  key: r.key, num: r.num, site: r.site, siteId: r.site_id, title: r.title || '', date: r.date || '',
+/* site null: an event made with New event (no ticket site, key 'ev:…'); its
+ * type, venue, local day and time, status and links come with every event
+ * (SK.events.eventFromRow, the extension's very mapping) */
+export const toEvent = r => Object.assign({
+  key: r.key, num: r.num, site: r.site || null, siteId: r.site_id || null, title: r.title || '', date: r.date || '',
   sectors: r.sectors || [], extra: r.extra || {}, cats: r.cats || {},
   autoMin: r.auto_min === undefined ? null : r.auto_min, createdBy: r.created_by, createdAt: time(r.created_at)
-});
+}, SK.events.eventFromRow(r));
+
+/* the team's venue: time zone, other spellings, sections, the drawn map (mapId) */
+export const toVenue = r => SK.events.venueFromRow(r);
 
 export const toRequest = r => ({
   id: r.id, userId: r.user_id, eventKey: r.event_key, num: r.num, sec: r.sec, qty: r.qty,
@@ -37,7 +47,8 @@ export const toListing = r => ({
   /* viagogo's PreDelivered: the tickets are uploaded (null: not read yet) */
   uploaded: r.uploaded === true ? true : r.uploaded === false ? false : null,
   /* which market it is on: viagogo, or StubHub (its IDs start "sh:") */
-  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo'
+  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo',
+  ...forOf(r)
 });
 
 export const toSale = r => ({
@@ -55,7 +66,8 @@ export const toSale = r => ({
   /* a teammate's sale of shared tickets (shared_sales): the lek the bank
    * credited for it once its payout came (null: not yet), and how many
    * tickets it names, theirs you do not see too */
-  ...(r.banked_all !== undefined ? { bankedAll: numOr(r.banked_all), bankedOn: r.banked_on ? String(r.banked_on).slice(0, 10) : '', named: Number(r.named) || 0 } : {})
+  ...(r.banked_all !== undefined ? { bankedAll: numOr(r.banked_all), bankedOn: r.banked_on ? String(r.banked_on).slice(0, 10) : '', named: Number(r.named) || 0 } : {}),
+  ...forOf(r)
 });
 
 /* Teammates who bought together: the buyer shares some of a lot's tickets
@@ -101,9 +113,12 @@ export const toPurchase = r => ({
   sectorId: r.sector_id || null, qty: Number(r.qty) || 1, price: numOr(r.price), currency: r.currency || 'ALL',
   boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', orderRef: r.order_ref || '', notes: r.notes || '',
   spentAll: numOr(r.spent_all), spentAuto: r.spent_auto !== false,
+  /* where it was bought: a seller code (SK.events.SELLERS) or a typed name; '' not said */
+  boughtFrom: r.bought_from || '',
   assigned: assignedFrom(r.assigned),
   frozen: r.frozen === true,
-  createdAt: time(r.created_at)
+  createdAt: time(r.created_at),
+  ...forOf(r)
 });
 
 /* a payout that reached the bank, in both currencies: amount in currency,
@@ -134,7 +149,8 @@ export const toTicket = r => ({
   /* shareId: the share it is in (teammates who bought it with you); soldAt:
    * when its sale was recorded, the order shared tickets sold in */
   shareId: r.share_id || null, soldAt: time(r.sold_at),
-  createdAt: time(r.created_at)
+  createdAt: time(r.created_at),
+  ...forOf(r)
 });
 
 /* a buyer viagogo is still checking, marked by hand on a listing of yours:
@@ -147,6 +163,31 @@ export const toReservation = r => ({
 
 /* a ticket on a listing (kept once the listing ends, as history) */
 export const toTicketLink = r => ({ listingId: String(r.listing_id), ticketId: String(r.ticket_id), userId: r.user_id, createdAt: time(r.created_at) });
+
+/* money passed on (selling for someone, 2026-12-05): yours (userId = you,
+ * the seller), and the ones to you (toUser = you); toName: someone outside
+ * the team. Its items say what it covers: ref 's:<sale id>' or
+ * 'o:<lot id>:<entry id>' (a sale outside viagogo), for the person toKey
+ * (SK.whose.keyOf). Written through save_handover / drop_handover only. */
+export const toHandover = r => ({
+  id: String(r.id), userId: r.user_id, toUser: r.to_user || null, toName: r.to_name || '',
+  givenOn: r.given_on ? String(r.given_on).slice(0, 10) : '', amountAll: Number(r.amount_all) || 0, feeAll: Number(r.fee_all) || 0,
+  notes: r.notes || '', createdBy: r.created_by || null, createdAt: time(r.created_at)
+});
+export const toHandoverItem = r => ({ handoverId: String(r.handover_id), userId: r.user_id, ref: String(r.ref), toKey: String(r.to_key), lek: numOr(r.lek) });
+
+/* a lot (or some of it) offered to a teammate for good (transfer, phase 2):
+ * the ones you made (userId = you) and the ones to you (toUser = you), with
+ * what the teammate needs to decide (the transfer_offers view): its event,
+ * section, price, how many tickets and their seats. ticketIds: the tickets
+ * offered (none: the whole lot); qty: a lot with no tickets, how many. */
+export const toTransfer = r => ({
+  id: String(r.id), userId: r.user_id, toUser: r.to_user, purchaseId: String(r.purchase_id),
+  ticketIds: (Array.isArray(r.ticket_ids) ? r.ticket_ids : []).map(String), qty: numOr(r.qty), createdAt: time(r.created_at),
+  eventKey: r.event_key || null, vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '', sectorId: r.sector_id || null,
+  price: numOr(r.price), currency: r.currency || 'ALL', boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', boughtFrom: r.bought_from || '',
+  tickets: Number(r.tickets) || 0, seats: r.seats || ''
+});
 
 function assignedFrom(a) {
   const obj = o => (o && typeof o === 'object' && !Array.isArray(o) ? o : {});
@@ -197,6 +238,10 @@ export const SPECS = [
   { name: 'team', table: 'team_settings', select: 'data', replace: (m, rows) => { m.team = (first(rows) || {}).data || {}; } },
   { name: 'profiles', table: 'profiles', ts: 'updated_at', clear: m => { m.profiles = {}; },
     put: (m, r) => { m.profiles[r.user_id] = { displayName: r.display_name || '', settings: r.settings || {}, snoozeUntil: time(r.snooze_until) }; } },
+  /* the team's venues (a deleted one goes: idCol); optional: a database before
+   * the 2026-12-04 schema has none and syncs the rest */
+  { name: 'venues', table: 'venues', ts: 'updated_at', idCol: 'id', field: 'venues', optional: true, clear: m => { m.venues = {}; },
+    put: (m, r) => { (m.venues = m.venues || {})[r.id] = toVenue(r); } },
   { name: 'events', table: 'events', ts: 'updated_at', clear: m => { m.events = {}; },
     put: (m, r) => { m.events[r.key] = toEvent(r); }, idCol: 'key', field: 'events' },
   { name: 'requests', table: 'requests', ts: 'updated_at', clear: m => { m.requests = {}; },
@@ -220,7 +265,8 @@ export const SPECS = [
   /* optional: a database without the buy tracker yet still syncs everything else */
   { name: 'accounts', table: 'buy_accounts', ts: 'updated_at', optional: true, clear: m => { m.accounts = {}; },
     put: (m, r) => { m.accounts[r.id] = toAccount(r); } },
-  { name: 'purchases', table: 'purchases', ts: 'updated_at', optional: true, clear: m => { m.purchases = {}; },
+  /* a lot handed to a teammate (transfer, 2026-12-05) stops being yours: it goes (idCol) */
+  { name: 'purchases', table: 'purchases', ts: 'updated_at', idCol: 'id', field: 'purchases', optional: true, clear: m => { m.purchases = {}; },
     put: (m, r) => { m.purchases[r.id] = toPurchase(r); } },
   { name: 'prices', table: 'sector_prices', ts: 'updated_at', optional: true, clear: m => { m.sectorPrices = {}; },
     put: (m, r) => { (m.sectorPrices[r.event_key] = m.sectorPrices[r.event_key] || {})[r.sector_id] = toSectorPrice(r); } },
@@ -229,8 +275,10 @@ export const SPECS = [
     put: (m, r) => { (m.lastSales = m.lastSales || {})[String(r.id)] = toLastSale(r); } },
   /* the team's stored scans of the last 7 days (older days are rolled up
    * into vgDays), without their rows (fetched when one is shown or picked);
-   * a delete of the newest, a replace or a roll-up removes some (idCol) */
-  { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', optional: true,
+   * a delete of the newest, a replace or a roll-up removes some (idCol,
+   * which needs its field: without it, every pull after a scan was stored
+   * failed until a full one) */
+  { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', field: 'vgScans', optional: true,
     select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,created_at',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
@@ -268,8 +316,30 @@ export const SPECS = [
   { name: 'sharedLinks', table: 'shared_links', select: 'listing_id,ticket_id,user_id,created_at', optional: true, replace: (m, rows) => { m.sharedLinks = (rows || []).map(toTicketLink); } },
   { name: 'sharedListings', table: 'shared_listings', optional: true, replace: (m, rows) => { m.sharedListings = Object.fromEntries((rows || []).map(r => [String(r.listing_id), toListing(r)])); } },
   { name: 'sharedSales', table: 'shared_sales', optional: true, replace: (m, rows) => { m.sharedSales = Object.fromEntries((rows || []).map(r => [String(r.sale_id), toSale(r)])); } },
-  { name: 'sharedReservations', table: 'shared_reservations', optional: true, replace: (m, rows) => { m.sharedReservations = Object.fromEntries((rows || []).map(r => [String(r.id), toReservation(r)])); } }
+  { name: 'sharedReservations', table: 'shared_reservations', optional: true, replace: (m, rows) => { m.sharedReservations = Object.fromEntries((rows || []).map(r => [String(r.id), toReservation(r)])); } },
+  /* Selling for someone (2026-12-05, SK.whose): the money passed on (yours,
+   * and to you) and what each covers; and what a teammate holds or sells for
+   * you (schema.sql's read-only held_* views: their lots holding your
+   * tickets, those tickets, their links, listings and sales of them). Small:
+   * fetched whole. Each in a map of its own, like shared*, never mixed into
+   * your own rows. Optional: a database without them syncs the rest. */
+  { name: 'handovers', table: 'handovers', optional: true, replace: (m, rows) => { m.handovers = Object.fromEntries((rows || []).map(r => [String(r.id), toHandover(r)])); } },
+  { name: 'handoverItems', table: 'handover_items', optional: true, replace: (m, rows) => { m.handoverItems = (rows || []).map(toHandoverItem); } },
+  { name: 'heldLots', table: 'held_lots', optional: true, replace: (m, rows) => { m.heldLots = Object.fromEntries((rows || []).map(r => [String(r.id), toPurchase(r)])); } },
+  { name: 'heldTickets', table: 'held_tickets', optional: true, replace: (m, rows) => { m.heldTickets = Object.fromEntries((rows || []).map(r => [String(r.id), toTicket(r)])); } },
+  { name: 'heldLinks', table: 'held_links', select: 'listing_id,ticket_id,user_id,created_at', optional: true, replace: (m, rows) => { m.heldLinks = (rows || []).map(toTicketLink); } },
+  { name: 'heldListings', table: 'held_listings', optional: true, replace: (m, rows) => { m.heldListings = Object.fromEntries((rows || []).map(r => [String(r.listing_id), toListing(r)])); } },
+  { name: 'heldSales', table: 'held_sales', optional: true, replace: (m, rows) => { m.heldSales = Object.fromEntries((rows || []).map(r => [String(r.sale_id), toSale(r)])); } },
+  /* transfer offers (phase 2): yours and the ones to you. Few, and one goes
+   * when it is accepted, declined or taken back: fetched whole. Optional. */
+  { name: 'transfers', table: 'transfer_offers', optional: true, replace: (m, rows) => { m.transfers = Object.fromEntries((rows || []).map(r => [String(r.id), toTransfer(r)])); } }
 ];
+
+/* what teammates sell for you, as lib/model.js works it out (theirs: read-only) */
+export const heldOf = m => ({
+  lots: (m && m.heldLots) || {}, tickets: (m && m.heldTickets) || {}, links: (m && m.heldLinks) || [],
+  listings: (m && m.heldListings) || {}, sales: (m && m.heldSales) || {}
+});
 
 /* what teammates share with you, as SK.ticketAlerts.withShared takes it (x.shared) */
 export const sharedOf = m => ({
@@ -281,10 +351,11 @@ export const specOf = name => SPECS.find(s => s.name === name);
 
 export function emptyMirror() {
   return {
-    team: {}, profiles: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
+    team: {}, profiles: {}, venues: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
+    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -308,4 +379,20 @@ export function prune(m) {
   if (m.depositSales) m.depositSales = m.depositSales.filter(k => (m.deposits || {})[k.depositId]);
   /* a reservation goes with its listing */
   for (const [id, r] of Object.entries(m.reservations || {})) if (!m.listings[r.listingId]) delete m.reservations[id];
+  /* what a teammate holds for you: a ticket with its lot, a link with its ticket
+   * (their lots are not yours: never the account prune above) */
+  for (const [id, t] of Object.entries(m.heldTickets || {})) if (!(m.heldLots || {})[t.purchaseId]) delete m.heldTickets[id];
+  if (m.heldLinks) m.heldLinks = m.heldLinks.filter(k => (m.heldTickets || {})[k.ticketId]);
+  /* a handover's items with it */
+  if (m.handoverItems) m.handoverItems = m.handoverItems.filter(i => (m.handovers || {})[i.handoverId]);
+  placeVenues(m);
+}
+
+/* Each event gets its venue (ev.venue), and one made with New event its
+ * venue's sections as its sectors (SK.events.withVenues, as the extension's
+ * model() does). After every pull and every local edit (store.mutate), on
+ * the fresh copy: a venue edited alone reaches its events too. */
+export function placeVenues(m) {
+  if (m && m.events) SK.events.withVenues(m.events, m.venues || {});
+  return m;
 }

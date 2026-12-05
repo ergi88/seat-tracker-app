@@ -9,7 +9,12 @@
    *
    * Sales are numbered per event, oldest first, so a number stays the same
    * when new sales come in. "Select" lets you tick any sales — say 1, 6 and 8
-   * of one event — and the bar at the bottom adds them up. */
+   * of one event — and the bar at the bottom adds them up.
+   *
+   * Selling for someone else (SK.whose): a sale with someone else's tickets
+   * says whose ("for Ana") and counts only your share; one all theirs is
+   * greyed. A teammate's sale of your tickets (read-only) says who sold it
+   * and counts your share, "With Sam" until Sam hands the money over. */
   import { SK } from '../lib/sk.js';
   import { lek, money, win, fromToday, eventDate, soldDate, saleRefs } from '../lib/fmt.js';
   import { byNearest } from '../lib/model.js';
@@ -24,6 +29,7 @@
   const toPick = $derived(new Set(((store.view && store.view.inventory && store.view.inventory.toPick) || []).map(k => k.sale.id)));
   const pickTickets = s => router.openSheet({ kind: 'listing', id: s.listingId, tab: 'listing' });
   const all = $derived(every || sales);
+  const names = $derived((store.view && store.view.names) || {});
 
   const P = SK.profit;
   const S = SK.sales;
@@ -115,7 +121,7 @@
 {#snippet sumLine(t)}
   <span class="sum">
     <span class="sr1">
-      <span>{t.tickets} ticket{t.tickets === 1 ? '' : 's'} · {t.sales} sale{t.sales === 1 ? '' : 's'}</span>
+      <span>{t.tickets} ticket{t.tickets === 1 ? '' : 's'} · {t.sales} sale{t.sales === 1 ? '' : 's'}{#if t.others && t.others.tickets}{' '}<span class="muted" title="Sold for someone else: their money is theirs, left out of these totals">+ {t.others.tickets} for others</span>{/if}</span>
       {#if t.counted}<b class="num {tone(t.profitL)}">{lek(t.profitL, true)} <small>{win(t.winRate)}</small></b>
       {:else}<span class="muted">no buy price</span>{/if}
     </span>
@@ -132,7 +138,8 @@
 {#snippet saleRow(s, withSection)}
   {@const m = s.money || {}}
   {@const paid = S.isPaid(s)}
-  <button class="sale" class:unpaid={!paid} class:sel={picked.has(s.id)} aria-pressed={selecting ? picked.has(s.id) : undefined}
+  {@const pt = s.part && s.part.parts && s.part.parts.length ? s.part : null}
+  <button class="sale" class:unpaid={!paid} class:others={pt && !(pt.own > 0)} class:sel={picked.has(s.id)} aria-pressed={selecting ? picked.has(s.id) : undefined}
     aria-expanded={selecting ? undefined : openSale === s.id} onclick={() => tapSale(s)}>
     {#if selecting}{@render check(picked.has(s.id), false)}{/if}
     <span class="no num" title="Sale {numbers[s.id]} of this event, oldest first">{numbers[s.id]}</span>
@@ -150,12 +157,16 @@
       {#if m.missing === null}
         <span class="sg num">spent {bare(m.costL)} + profit {bare(m.profitL, true)} = <b class="nw">you get {lek(m.costL + m.profitL)}</b></span>
       {/if}
-      {#if s.stage}<span class="pill {ST.tone(s.stage)}">{ST.label(s.stage)}</span>
+      {#if s.readOnly}<span class="pill accent" title="{s.heldBy || 'A teammate'} sold it for you: their sale, shown read-only">sold by {s.heldBy || 'a teammate'}</span>{/if}
+      {#if pt && s.forTag}<span class="pill for-other" title="{pt.total - pt.ownUnits} of {pt.total} tickets are someone else's: their money is theirs, left out of your totals">{s.forTag}{pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}
+      {#if s.stage}<span class="pill {ST.tone(s.stage)}">{s.stageLabel || ST.label(s.stage)}</span>
       {:else if !paid}<span class="pill low">not paid yet</span>{:else if m.deposited}<span class="pill ok">in bank</span>{/if}
       {#if toPick.has(s.id)}<span class="pill low">which tickets? pick them</span>{/if}
       {#if !selecting && openSale === s.id}
         <span class="more">
           <span>Sold {s.soldAt ? fmtDate(s.soldAt, true) : s.soldOn ? `${fmtDate(s.soldOn)}${s.market === 'stubhub' ? '' : ' (no time yet: Rescan all on a PC\'s My Sales)'}` : '—'}</span>
+          {#if s.readOnly}<span>{s.heldBy || 'A teammate'} sold {s.tickets} of {s.wholeTickets ?? s.tickets} ticket{(s.wholeTickets ?? s.tickets) === 1 ? '' : 's'} of yours: what is shown is your share{s.stage === 'to_pass_on' ? `, with ${s.heldBy || 'them'} until handed over (Money → Others selling for you)` : ''}</span>{/if}
+          {#if pt}<span>{pt.parts.map(x => `${x.units} ticket${x.units === 1 ? '' : 's'} ${SK.whose.labelOf(x.who, names)}'s`).join(' · ')}: sold for them. {pt.own > 0 ? `Your share (${pt.ownUnits} of ${pt.total}) is in your totals` : 'None of it is in your totals'}.</span>{/if}
           {#if s.market === 'stubhub'}<span>StubHub order {String(s.id).slice(3)}, typed by hand (Paid on its listing)</span>{/if}
           <span>{s.status || 'status unknown'}{s.when ? ` · event ${fmtDate(s.when, true)}` : ''}</span>
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>
@@ -313,6 +324,8 @@
   .sale:active { background: var(--softer); }
   .sale.sel { background: var(--accent-soft); }
   .sale.unpaid { box-shadow: inset 3px 0 0 var(--s-low); }
+  /* all someone else's: its money is not yours */
+  .sale.others .sp, .sale.others .sg, .sale.others .l2 b { opacity: .5; }
   .pickrow { display: block; width: 100%; padding: 0 14px 10px 46px; border: 0; background: none; font: inherit; font-size: 13.5px; font-weight: 650; color: var(--accent); text-align: left; cursor: pointer; }
   .no { flex: none; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 99px; background: var(--softer); display: grid; place-items: center; font-size: 12px; font-weight: 700; color: var(--muted); }
   .sel .no { background: var(--accent); color: var(--accent-ink); }

@@ -18,7 +18,10 @@
    * Each lot shows how many of its tickets stand at each status
    * (core/stages.js); the summary's counts open the Tickets list. Lots still
    * counted (no PDF, from before tickets came that way) can make their
-   * tickets in one go, on top. */
+   * tickets in one go, on top.
+   * Selling for someone else (SK.whose): a lot holding someone else's
+   * tickets says so ("2 for Ana") and counts yours only; the lots teammates
+   * hold for you are at the bottom, read-only (Held for you). */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import DateTile from '../ui/DateTile.svelte';
@@ -27,7 +30,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs } from '../lib/fmt.js';
+  import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs, startText } from '../lib/fmt.js';
   import { sumOf, stillCounted } from '../lib/lots.js';
   import { makeAllTickets } from '../lib/actions.js';
 
@@ -99,6 +102,14 @@
   /* a confirmed reservation that more than one sale could be: which, you say on its listing */
   const toJoin = $derived(inv ? inv.toJoin || [] : []);
   const addFor = g => router.openSheet({ kind: 'purchase', eventKey: g.eventKey, vgEventId: g.eventKey ? null : g.vgEventId });
+  /* Make this an event (phase 2, plan 2.7): a group no event has (a viagogo
+   * event, or lots with only a typed title) becomes one, New event filled
+   * from it; Save moves the group's things onto it, your own lots by id */
+  function makeEvent(g) {
+    const l = g.listings.find(x => x.venue || x.when) || {};
+    router.openSheet({ kind: 'event', from: { name: g.name, start: startText(g.time), when: l.when || '', venue: l.venue || '', vgEventId: g.vgEventId || '' },
+      purchases: g.lots.filter(x => x.mine).map(x => x.id) });
+  }
   const lotFrom = e => router.openSheet(e.kind === 'listing' ? { kind: 'purchase', listingId: e.listing.id } : { kind: 'purchase', saleId: e.sale.id });
   function dismiss(e) {
     dismissed = Object.assign({}, dismissed, { [e.listing.id]: true });
@@ -107,6 +118,11 @@
   /* the seats each sale (and each sale outside viagogo) took, as noted on the lot */
   const soldSeats = lot => [...lot.sales.map(x => x.note), ...lot.other.map(x => x.seats)].map(x => String(x || '').trim()).filter(Boolean).join(', ');
   const where = x => [x.code || x.section || '?', x.row ? `row ${x.row}` : ''].filter(Boolean).join(' · ');
+  /* whose a lot's tickets are when not all yours: "for Ana", "2 for Ana" */
+  const forText = lot => (lot.forOthers || []).map(o => `${o.qty >= lot.qty ? '' : o.qty + ' '}for ${SK.whose.labelOf(o.who, v.names)}`).join(' · ');
+  /* the lots teammates hold for you (read-only, lib/model.js held) */
+  const heldGroups = $derived(v && v.held ? v.held.inventory.groups.filter(g => g.lots.length) : []);
+  const ownOf = lot => lot.own || lot;
 </script>
 
 <Page title="Inventory" subtitle={inv ? `${plural(inv.total.inHand, 'ticket')} in hand · ${plural(inv.total.lots, 'lot')}` : ''}>
@@ -267,7 +283,7 @@
               {#each g.lots as lot (lot.id)}
                 <button class="lot" onclick={() => router.openSheet({ kind: 'purchase', id: lot.id })}>
                   <span class="grow">
-                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}{#if !lot.mine} <span class="tag shared">shared · {lot.p.owner}'s lot</span>{:else if lot.shares && lot.shares.length} <span class="tag shared">shared</span>{/if}</b>
+                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}{#if !lot.mine} <span class="tag shared">shared · {lot.p.owner}'s lot</span>{:else if lot.shares && lot.shares.length} <span class="tag shared">shared</span>{/if}{#if lot.forOthers && lot.forOthers.length} <span class="tag for">{forText(lot)}</span>{/if}</b>
                     <small>{Number(lot.p.price) > 0 ? money(lot.p.price, lot.p.currency) + ' each' : lot.each !== null ? `${lek(lot.each)} each (price list)` : 'no price'} · {shortDate(lot.p.boughtOn)} · {lot.mine ? accountOf(lot.p.accountId) : `bought by ${lot.p.owner}`}</small>
                     <span class="minibar" aria-hidden="true">
                       <i class="sold" style:width="{pct(lot.sold, lot.qty)}%"></i>
@@ -289,6 +305,7 @@
               {/each}
               <div class="evfoot">
                 <button class="btn small" onclick={() => addFor(g)}><Icon name="plus" size={16} /> Add lot here</button>
+                {#if !g.tracked}<button class="btn small" onclick={() => makeEvent(g)}>Make this an event</button>{/if}
                 <span class="links">
                   <a class="go" href={href.tickets('', g.key)}>Tickets <Icon name="chev" size={16} /></a>
                   {#if g.tracked}<a class="go" href={href.event(g.eventKey)}>Event <Icon name="chev" size={16} /></a>{/if}
@@ -302,6 +319,26 @@
           <button class="btn small" onclick={() => pick('all')}>Show all lots</button>
         </div>
       {/each}
+    {/if}
+
+    {#if heldGroups.length}
+      <!-- your tickets a teammate holds and sells for you: read-only, your share -->
+      <h2 class="section-title">Held for you · {plural(heldGroups.reduce((n, g) => n + g.lots.reduce((k, l) => k + ownOf(l).qty, 0), 0), 'ticket')}</h2>
+      {#each heldGroups as g (g.key)}
+        <div class="ev held">
+          {#each g.lots as lot (lot.id)}
+            {@const o = ownOf(lot)}
+            <div class="lot static">
+              <span class="grow">
+                <b>{g.num ? `[${g.num}] ` : ''}{g.name} · {lot.code || 'no section'} · {plural(o.qty, 'ticket')} <span class="tag for">held by {lot.heldBy || 'a teammate'}</span></b>
+                <small>{timeLine(g)} · {[o.sold ? `${o.sold} sold` : '', o.listed ? `${o.listed} listed` : '', o.free ? `${o.free} not listed` : '', o.unsold ? `${o.unsold} unsold` : ''].filter(Boolean).join(' · ') || 'nothing yet'}{o.costL !== null ? ` · ${lek(o.costL)} of its cost` : ''}</small>
+                <StatusCounts counts={lot.statuses} badges={lot.badges} />
+              </span>
+            </div>
+          {/each}
+        </div>
+      {/each}
+      <p class="tiny muted pad">Your tickets in a teammate's lot: they list and sell them, you see them here. The money is yours once they hand it over (Money → Bank).</p>
     {/if}
 
     {#if toBuyQty}
@@ -387,6 +424,10 @@
   .tag { display: inline-block; vertical-align: 1px; margin-left: 4px; padding: 0 6px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 700; letter-spacing: .02em; }
   .tag.old { background: var(--softer); color: var(--muted); }
   .tag.shared { background: var(--okbg); color: var(--ok); }
+  .tag.for { background: var(--forbg); color: var(--for); }
+  .ev.held { padding: 0 14px; }
+  .ev.held .lot:first-child { border-top: 0; }
+  .lot.static { cursor: default; }
 
   .ev { background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); margin-bottom: 10px; overflow: hidden; }
   .evtop { display: flex; align-items: flex-start; gap: 12px; width: 100%; padding: 12px 14px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
@@ -407,7 +448,7 @@
   .lot b { font-weight: 650; }
   .lot small { font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .lot :global(svg) { flex: none; color: var(--muted); }
-  .evfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .evfoot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-top: 1px solid var(--line); padding-top: 10px; }
   .evfoot .links { display: inline-flex; gap: 14px; }
   .stline { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .stline .go { flex: none; }

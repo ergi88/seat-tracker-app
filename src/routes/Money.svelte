@@ -3,7 +3,11 @@
    * profit in lek worked out exactly as the extension does; and the Bank:
    * the payouts that reached your bank, at the bank's own rate. Sales open
    * on where their money stands: sold -> awaiting payout -> paid out -> done
-   * (core/stages.js), in lek. */
+   * (core/stages.js), in lek.
+   * Selling for someone else (SK.whose): the totals count your share only;
+   * what teammates sell for you (v.held, read-only) counts as yours, shown
+   * with who sells it; Money → Bank has what you owe and are owed. */
+  import ForOthersCard from '../ui/ForOthersCard.svelte';
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import Calculator from './Calculator.svelte';
@@ -14,7 +18,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { lek, money, win, ago, fromToday, plural } from '../lib/fmt.js';
-  import { byNearest, tone, pipelineOf } from '../lib/model.js';
+  import { byNearest, tone, pipelineOf, spentBySeller } from '../lib/model.js';
 
   let tab = $state(store.deviceSettings.moneyTab || 'listings');
   let all = $state(false);
@@ -37,18 +41,26 @@
   const listingHit = l => matches(l.code, l.section, [l.id], `${l.title} ${l.eventTitle || ''}`, q);
   const saleHit = s => matches(s.section, s.section, [s.id, s.listingId], `${s.title} ${s.eventTitle || ''}`, q);
 
-  const listings = $derived(v ? v.listings.filter(l => (all || l.statusKind === 'active' || l.statusKind === 'pending') && listingHit(l)) : []);
+  /* yours, then the listings teammates hold your tickets on (read-only) */
+  const listingsAll = $derived(v ? v.listings.concat((v.held && v.held.listings) || []) : []);
+  const listings = $derived(v ? listingsAll.filter(l => (all || l.statusKind === 'active' || l.statusKind === 'pending') && listingHit(l)) : []);
   /* what the search hides only because of the status switch, so it can say so */
-  const hiddenByStatus = $derived(v && q.trim() && !all ? v.listings.filter(l => !(l.statusKind === 'active' || l.statusKind === 'pending') && listingHit(l)).length : 0);
+  const hiddenByStatus = $derived(v && q.trim() && !all ? listingsAll.filter(l => !(l.statusKind === 'active' || l.statusKind === 'pending') && listingHit(l)).length : 0);
   const listingTotals = $derived.by(() => {
-    let profit = 0, counted = 0, losing = 0, tickets = 0;
+    /* your share: a listing holding someone else's tickets counts yours only
+     * (l.ownMoney, SK.whose.listingShare); others = their tickets on yours */
+    let profit = 0, counted = 0, losing = 0, tickets = 0, others = 0;
     for (const l of listings) {
-      const p = l.money;
-      tickets += Number(l.tickets) || 0;
+      const p = l.ownMoney || l.money;
+      const pt = partOf(l);
+      tickets += pt ? pt.ownUnits : Number(l.tickets) || 0;
+      if (pt) others += pt.total - pt.ownUnits;
+      if (pt && !(pt.own > 0)) continue;
       if (p && !p.missing) { profit += p.total; counted++; if (p.perTicket < 0) losing++; }
     }
-    return { profit, counted, losing, tickets };
+    return { profit, counted, losing, tickets, others };
   });
+  const partOf = l => (l.part && l.part.parts && l.part.parts.length ? l.part : null);
   const listingGroups = $derived.by(() => {
     const map = new Map();
     for (const l of listings) {
@@ -60,9 +72,22 @@
     return [...map.values()].sort((a, b) => byNearest()(a, b) || String(a.title).localeCompare(String(b.title)));
   });
   /* sales: grouped, totalled and numbered in SalesBook, as the extension's drawer does */
-  const sales = $derived(v ? v.sales.filter(saleHit) : []);
+  /* yours, then teammates' sales of your tickets (read-only, your share) */
+  const salesAll = $derived(v ? v.sales.concat((v.held && v.held.sales) || []) : []);
+  const sales = $derived(v ? salesAll.filter(saleHit) : []);
   /* the money pipeline of the sales shown (core/stages.js MONEY) */
   const pipe = $derived(pipelineOf(sales));
+  /* Spent by seller (Bought on): your lots of the period, in lek */
+  let spentPeriod = $state('month');                 // month | year | all
+  const spentFrom = $derived.by(() => {
+    const d = new Date();
+    const ymd = (y, m) => `${y}-${String(m).padStart(2, '0')}-01`;
+    return spentPeriod === 'month' ? ymd(d.getFullYear(), d.getMonth() + 1) : spentPeriod === 'year' ? ymd(d.getFullYear(), 1) : '';
+  });
+  /* your share of your lots and of the lots teammates hold for you */
+  const sellers = $derived(v && store.mirror ? spentBySeller(store.mirror, v.purchases.concat((v.held && v.held.purchases) || []), spentFrom, v.me) : []);
+  /* the steps that have something: To pass on only when someone's money waits */
+  const steps = $derived(SK.stages.MONEY.filter(k => k !== 'to_pass_on' || (pipe[k] && (pipe[k].sales || (pipe[k].others && pipe[k].others.sales)))));
   const lastRead = $derived(v && v.listings.length ? Math.max(...v.listings.map(l => l.seenAt || 0)) : 0);
 </script>
 
@@ -89,10 +114,31 @@
     <Calculator />
   {:else if tab === 'bank'}
     <BankBook />
+    {#if (v.forOthers && v.forOthers.length) || (v.held && v.held.forMe.length)}
+      <ForOthersCard />
+    {/if}
+    <!-- where your lots were bought (Bought on), and what they cost in lek -->
+    <h2 class="section-title">Spent by seller</h2>
+    <div class="seg periods" role="group" aria-label="Which lots">
+      {#each [['month', 'This month'], ['year', 'This year'], ['all', 'All time']] as [k, label] (k)}
+        <button class:on={spentPeriod === k} aria-pressed={spentPeriod === k} onclick={() => (spentPeriod = k)}>{label}</button>
+      {/each}
+    </div>
+    <div class="group">
+      {#each sellers as s (s.seller)}
+        <div class="row static">
+          <span class="grow"><span class="title">{s.label}</span>
+            <span class="sub">{plural(s.lots, 'lot')} · {plural(s.tickets, 'ticket')}{s.noLek ? ` · ${s.noLek} with no price` : ''}</span></span>
+          <span class="right num">{lek(s.lek)}</span>
+        </div>
+      {:else}
+        <div class="row static muted small">No lots bought in this period.</div>
+      {/each}
+    </div>
   {:else if tab === 'listings'}
     <div class="hero">
       <div><span class="l">Profit if all sell</span><b class="num {listingTotals.profit >= 0 ? 'ok' : 'bad'}">{lek(listingTotals.profit, true)}</b></div>
-      <div><span class="l">Tickets listed</span><b class="num">{listingTotals.tickets}</b></div>
+      <div><span class="l">Tickets listed</span><b class="num">{listingTotals.tickets}</b>{#if listingTotals.others}<small class="muted" title="Someone else's tickets on your listings: their money is theirs, left out of these totals">+ {listingTotals.others} for others</small>{/if}</div>
       <div><span class="l">Below break-even</span><b class="num {listingTotals.losing ? 'bad' : ''}">{listingTotals.losing}</b></div>
     </div>
     <label class="toggle small muted"><input type="checkbox" bind:checked={all} /> Show deactivated and sold</label>
@@ -101,20 +147,36 @@
       <h2 class="section-title">{g.title}{#if g.time !== null}<span class="days">{' · ' + fromToday(g.time)}</span>{/if}</h2>
       <div class="group">
         {#each g.items as l (l.id)}
+          {@const pt = partOf(l)}
+          {#if l.readOnly}
+          <!-- a teammate's listing holding your tickets: read-only, your share -->
+          <div class="row static held">
+            <span class="dot"></span>
+            <span class="grow">
+              <span class="title">{l.code} <span class="muted num">× {l.tickets}{l.wholeTickets > l.tickets ? ` of ${l.wholeTickets}` : ''}</span> <span class="pill accent">listed by {l.heldBy || 'a teammate'}</span></span>
+              <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'} · your tickets on {l.heldBy ? `${l.heldBy}'s` : 'their'} listing</span>
+            </span>
+            {#if l.ownMoney && !l.ownMoney.missing}
+              <span class="right num {l.ownMoney.total >= 0 ? 'ok' : 'bad'}">{lek(l.ownMoney.total, true)}<small>{win(l.ownMoney.winRate)}</small></span>
+            {:else}<span class="right muted small">—</span>{/if}
+          </div>
+          {:else}
           <!-- no buy price yet: straight to where it is typed -->
-          <button class="row" onclick={() => router.openSheet({ kind: 'listing', id: l.id, tab: l.money && l.money.missing === 'buy' ? 'money' : null })}>
+          <button class="row" class:others={pt && !(pt.own > 0)} onclick={() => router.openSheet({ kind: 'listing', id: l.id, tab: l.money && l.money.missing === 'buy' ? 'money' : null })}>
             <span class="dot {l.reqStatus ? tone(l.reqStatus) : ''}"></span>
             <span class="grow">
-              <span class="title">{l.code} <span class="muted num">× {l.tickets ?? '?'}</span></span>
+              <span class="title">{l.code} <span class="muted num">× {l.tickets ?? '?'}</span>{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'}{l.num ? ` · #${l.num}` : ''}</span>
             </span>
             {#if l.money && !l.money.missing}
-              <span class="right num {l.money.total >= 0 ? 'ok' : 'bad'}">{lek(l.money.total, true)}<small>{win(l.money.winRate)}</small></span>
+              {@const lm = l.ownMoney && pt && pt.own > 0 ? l.ownMoney : l.money}
+              <span class="right num {lm.total >= 0 ? 'ok' : 'bad'}" title={pt ? (pt.own > 0 ? 'Your share' : 'All someone else\'s: not in your totals') : undefined}>{lek(lm.total, true)}<small>{win(lm.winRate)}</small></span>
             {:else}
               {#if l.money && l.money.missing === 'buy'}<span class="right add small">+ buy price</span>
               {:else}<span class="right muted small">—</span>{/if}
             {/if}
           </button>
+          {/if}
         {/each}
       </div>
     {:else}
@@ -130,12 +192,13 @@
     {#if sales.length}
       <!-- where the money stands: sold -> awaiting payout -> paid out -> done -->
       <div class="pipe" role="list" aria-label="Where your sales' money stands">
-        {#each SK.stages.MONEY as k (k)}
+        {#each steps as k (k)}
           {@const p = pipe[k]}
           <div class="step {SK.stages.tone(k)}" class:empty={!p.sales} role="listitem">
             <span class="l">{SK.stages.label(k)}</span>
             <b class="num">{p.sales ? lek(p.lek) : '—'}</b>
             <span class="n">{plural(p.sales, 'sale')} · {p.tickets} tkt{p.noLek ? ` · ${p.noLek} no rate` : ''}</span>
+            {#if p.others && p.others.sales}<span class="n" title="Sold for someone else: their money, not counted above">+ {lek(p.others.lek)} theirs</span>{/if}
           </div>
         {/each}
       </div>
@@ -152,7 +215,7 @@
       </div>
       <p class="pipenote muted small">An estimate at today's rate until each sale's payout reaches its seller's bank; final then, at what the bank credited.</p>
     {/if}
-    <SalesBook {sales} every={v.sales}>
+    <SalesBook {sales} every={salesAll}>
       {#snippet empty()}
         <div class="empty">
           {#if q.trim()}<p>No sale matches “{q.trim()}”.</p>
@@ -184,7 +247,10 @@
   .static { cursor: default; }
   .static:active { background: none; }
   .right.add { color: var(--accent); font-weight: 650; }
-  .pipe { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 14px; }
+  .pipe { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-top: 14px; }
+  .row.others .right { opacity: .5; }
+  .row.held .title .pill { margin-left: 4px; vertical-align: 1px; }
+  .hero small { font-size: 11px; }
   .step { position: relative; background: var(--panel); border-radius: 12px; padding: 10px 8px 9px; display: grid; gap: 2px; min-width: 0; box-shadow: inset 0 3px 0 var(--s-none), 0 1px 0 var(--line); }
   .step.ok { box-shadow: inset 0 3px 0 var(--s-ok), 0 1px 0 var(--line); }
   .step.low { box-shadow: inset 0 3px 0 var(--s-low), 0 1px 0 var(--line); }
@@ -195,4 +261,5 @@
   .step .n { font-size: 11px; color: var(--muted); }
   .pipenote { margin: 6px 4px 0; font-size: 12px; }
   .group.shares { padding: 0 14px; }
+  .seg.periods { grid-template-columns: repeat(3, 1fr); margin: 0 0 10px; }
 </style>

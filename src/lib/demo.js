@@ -283,7 +283,13 @@ export function demoMirror(now = Date.now()) {
  * tickets for a concert and shares them with you, 2 each. Alex listed all 4
  * on viagogo and StubHub, you on StubHub; Alex sold 2 on viagogo 20 minutes
  * ago, so the double-sale alarm rings for your StubHub listing and Alex's,
- * and the split says whose each is. -> the mirror, with them in */
+ * and the split says whose each is.
+ * Selling for someone else (SK.whose): your sale 1460021003, in the bank,
+ * was Alex's ticket (its money to pass on); and Alex holds 2 tickets of
+ * yours for Kosovo vs Sweden, one sold and one listed: read-only, "With
+ * Alex" until Alex hands the money over.
+ * Transfer (phase 2): Alex hands you 3 tickets of a lot, waiting in your
+ * Inbox (Accept with one of your accounts, or Decline). -> the mirror, with them in */
 export function demoShared(m, now = Date.now()) {
   const when = new Date(now + 12 * 86400000);
   const whenText = `${when.toISOString().slice(0, 10)} 21:00`;
@@ -314,6 +320,32 @@ export function demoShared(m, now = Date.now()) {
       market: 'viagogo', seenAt: now - 20 * 60000, bankedAll: null, bankedOn: '', named: 2 }
   };
   m.sharedReservations = {};
+  for (const s of Object.values(m.sales || {})) if (s.id === '1460021003') Object.assign(s, { forUser: MATE, forName: '' });
+  const kos = { eventKey: null, sectorId: null, vgEventId: '161600003', title: 'Kosovo vs Sweden', when: '2026-11-17T20:45:00', section: 'Tribuna Lindore', row: 'P', currency: 'USD',
+    forUser: null, forName: '' };
+  const bought = new Date(now - 6 * 86400000).toISOString().slice(0, 10);
+  m.heldLots = {
+    p7: { id: 'p7', userId: MATE, eventKey: null, vgEventId: '161600003', eventTitle: 'Kosovo vs Sweden', section: 'Tribuna Lindore', sectorId: null, qty: 2,
+      price: 2500, currency: 'ALL', boughtOn: bought, spentAll: 5000, spentAuto: true, assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] },
+      frozen: false, createdAt: now - 6 * 86400000, forUser: ME, forName: '' }
+  };
+  m.heldTickets = Object.fromEntries([1, 2].map(n => [`h${n}`, {
+    id: `h${n}`, userId: MATE, purchaseId: 'p7', page: n, sectorText: 'TRIBUNA LINDORE', sectorId: null, row: 'P', seat: String(20 + n), serial: `ALB 90100${n}`,
+    price: 2500, currency: 'ALL', eventAt: 0, saleId: n === 1 ? '1460039001' : null, filePath: `demo/h${n}.pdf`, fileGoneAt: 0, delivery: 'pdf',
+    receivedAt: now - 5 * 86400000, shareId: null, soldAt: 0, createdAt: now - 6 * 86400000, forUser: null, forName: ''
+  }]));
+  m.heldListings = {
+    20000000007: Object.assign({ id: '20000000007', userId: MATE, status: 'Active', price: 55, payout: 48, tickets: 1, market: 'viagogo', history: [], track: 'auto', seenAt: now - 600000 }, kos)
+  };
+  m.heldLinks = [1, 2].map(n => ({ listingId: '20000000007', ticketId: `h${n}`, userId: MATE, createdAt: now - 4 * 86400000 }));
+  m.heldSales = {
+    1460039001: Object.assign({ id: '1460039001', userId: MATE, listingId: '20000000007', venue: '', seats: '21', tickets: 1, amount: 48, status: 'Get Paid',
+      soldOn: new Date(now - 2 * 86400000).toISOString().slice(0, 10), market: 'viagogo', seenAt: now - 600000, bankedAll: null, bankedOn: '', named: 1 }, kos)
+  };
+  m.transfers = {
+    x9: { id: 'x9', userId: MATE, toUser: ME, purchaseId: 'p9', ticketIds: [], qty: 3, createdAt: now - 25 * 60000, eventKey: 'ebileta:2160', vgEventId: '',
+      eventTitle: '', section: 'E106', sectorId: '12', price: 4000, currency: 'ALL', boughtOn: new Date(now).toISOString().slice(0, 10), boughtFrom: '', tickets: 3, seats: '' }
+  };
   return m;
 }
 

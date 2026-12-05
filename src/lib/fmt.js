@@ -6,6 +6,17 @@ export const money = (n, cur) => SK.profit.formatMoney(n, cur);
 export const win = x => SK.profit.winRateText(x);
 export const plural = (n, w) => SK.util.plural(n, w);
 
+/* a time as a start New event reads (SK.events.draftFromViagogo): this
+ * device's day, "2026-11-12", with "T20:45" when it has a time of day */
+export function startText(time) {
+  if (time === null || time === undefined) return '';
+  const t = new Date(time);
+  if (Number.isNaN(t.getTime())) return '';
+  const pad = n => String(n).padStart(2, '0');
+  const day = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+  return t.getHours() || t.getMinutes() ? `${day}T${pad(t.getHours())}:${pad(t.getMinutes())}` : day;
+}
+
 export function clock(ts) {
   return ts ? new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
 }

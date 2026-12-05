@@ -42,17 +42,21 @@
   import SpentField from '../ui/SpentField.svelte';
   import StatusPill from '../ui/StatusPill.svelte';
   import StatusCounts from '../ui/StatusCounts.svelte';
+  import EventPicker from '../ui/EventPicker.svelte';
+  import SellerField from '../ui/SellerField.svelte';
+  import WhoseField from '../ui/WhoseField.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
-    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere } from '../lib/actions.js';
+    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere, setWhose } from '../lib/actions.js';
   import ShareCard from '../ui/ShareCard.svelte';
   import { isReceived } from '../lib/tickets.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
   import { assignedOf, placedOf } from '../lib/lots.js';
+  import { transferable, offerOn } from '../lib/transfers.js';
   import { money, lek, plural, fromToday, eventDate, soldDate, saleRefs } from '../lib/fmt.js';
   import { href } from '../lib/router.svelte.js';
 
@@ -77,12 +81,11 @@
   const evName = $derived(ev ? ev.info.name : g ? g.name : p ? p.eventTitle : '');
   const vgId = $derived(!ev && gkey && gkey.startsWith('vg:') ? gkey.slice(3) : '');
 
-  /* events to pick from: tracked ones still to come, and viagogo ones you list or sold on */
-  const t0 = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
-  const choices = $derived(!v ? [] : [
-    ...v.events.filter(e => !e.archived && (e.time === null || e.time >= t0)).map(e => ({ key: e.key, name: e.info.name, num: e.num, time: e.time, site: e.siteLabel })),
-    ...Object.values(inv.byKey).filter(x => !x.tracked && x.key.startsWith('vg:') && !x.past).map(x => ({ key: x.key, name: x.name || 'viagogo event', num: null, time: x.time, site: 'viagogo' }))
-  ].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.name.localeCompare(b.name)));
+  /* events to pick from (ui/EventPicker.svelte: every event to come, past ones
+   * on asking, + New event), and the viagogo ones you list or sold on that
+   * nobody made an event of */
+  const vgGroups = $derived(!inv ? [] : Object.values(inv.byKey).filter(x => !x.tracked && x.key.startsWith('vg:'))
+    .map(x => ({ key: x.key, name: x.name, time: x.time, past: x.past })));
 
   const rows = $derived(!v || !gkey ? [] : ev ? ev.buys.rows
     : buysOf(v.accounts, v.purchases.map(x => Object.assign({}, x, { eventKey: keyOf(x) })), gkey, null).rows);
@@ -93,7 +96,7 @@
   /* a saved lot opens read-only; Edit shows the form */
   let editing = $state(!id);
   const fromP = x => ({ accountId: x.accountId, qty: x.qty, sectorId: x.sectorId || '', section: x.section || '', requestId: x.requestId || '', price: x.price ?? '',
-    currency: x.currency, boughtOn: x.boughtOn, orderRef: x.orderRef, notes: x.notes, assigned: assignedOf(x),
+    currency: x.currency, boughtOn: x.boughtOn, boughtFrom: x.boughtFrom || '', orderRef: x.orderRef, notes: x.notes, assigned: assignedOf(x),
     spentAll: x.spentAuto === false ? x.spentAll : null, spentAuto: x.spentAuto !== false });
   function startEdit() { f = fromP(p); priceAuto = false; allSales = false; editing = true; }
   $effect(() => {
@@ -109,6 +112,8 @@
       price: r && r.buy ? r.buy.amount : '',
       currency: (r && r.buy && r.buy.currency) || (ev ? ev.priceCurrency : 'ALL'),
       boughtOn: new Date().toISOString().slice(0, 10), orderRef: '', notes: '',
+      /* Bought on: the event's ticket site, else where you bought last */
+      boughtFrom: SK.events.sellerDefault(ev, v.lastSeller),
       assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] },
       spentAll: null, spentAuto: true,
       /* its tickets are made with the lot, each waiting for this */
@@ -232,6 +237,11 @@
   /* over this one: closing it brings the lot back */
   const openListing = lid => router.swapSheet({ kind: 'listing', id: lid });
   const openRequest = () => router.swapSheet({ kind: 'request', id: req.id });
+  /* Transfer (selling for others, phase 2): the lot, or some of its tickets,
+   * handed to a teammate for good; the offer waiting on it, if any */
+  const offer = $derived(p && !p.partner && store.mirror ? offerOn(store.mirror, p.id) : null);
+  const giveable = $derived(p && !p.partner && v && store.mirror && v.team.some(x => !x.me) ? transferable(store.mirror, p.id, v.me) : null);
+  const openTransfer = () => router.swapSheet({ kind: 'transfer', id: p.id });
 
   /* What just opened or was just added scrolls into view and flashes, so
    * it is plain where it went: the Add sale and Change panels when they
@@ -383,6 +393,16 @@
   }));
   const salesHere = $derived(!g ? [] : g.sales.slice().sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)))
     .map(s => ({ s, picked: myTickets.filter(t => t.saleId === s.id).length })));
+  /* Whose it is (selling for someone else, SK.whose): the lot's mark covers
+   * its tickets; a ticket's own mark wins ("Mine" over the lot's). Their
+   * money leaves your totals; a teammate's counts in theirs. */
+  const W = SK.whose;
+  const whoName = w => W.labelOf(w, v ? v.names : {});
+  const markText = w => (w === null ? 'Marked as yours' : w === 'mine' ? 'Marked as yours, whatever the lot says'
+    : `Marked as ${whoName(w)}'s: its money leaves your totals${w.user ? `, and ${whoName(w)} hears it` : ''}`);
+  const setMark = (kind, ids, w) => run(() => setWhose({ kind, ids, who: w }), () => markText(w));
+  const ticketMark = t => W.markOf(t);
+
   async function run(fn, ok) {
     busy = true;
     try { const out = await fn(); if (ok) store.toast(typeof ok === 'function' ? ok(out) : ok); return out; }
@@ -598,16 +618,7 @@
 {#if v && !gkey}
   <Sheet title="Add lot">
     <p class="muted small ev">Which event are the tickets for?</p>
-    <div class="picks">
-      {#each choices as c (c.key)}
-        <button class="pick" onclick={() => (picked = c.key)}>
-          <span class="grow"><b>{c.num ? `#${c.num} ` : ''}{c.name}</b><small>{c.site}{c.time !== null ? ` · ${fromToday(c.time)}` : ''}</small></span>
-          <Icon name="chev" size={18} />
-        </button>
-      {:else}
-        <p class="muted small">No events to come. Track an event on a PC, or list on viagogo, and it shows here.</p>
-      {/each}
-    </div>
+    <EventPicker extra={vgGroups} onpick={k => (picked = k)} />
   </Sheet>
 {:else if p && lotOf && !editing}
   {@const x = lotOf}
@@ -692,6 +703,19 @@
         <button class="line link" onclick={openRequest}><span>Request</span><b>#{req.num} {req.code} ×{req.qty}{req.client ? ` · ${req.client}` : ''}<Icon name="chev" size={16} /></b></button>
       {:else if ev}<div class="line"><span>Request</span><b class="muted">none</b></div>{/if}
       {#if !partner}<div class="line"><span>Account</span><b class="ell">{email}</b></div>{/if}
+      {#if !partner}<div class="line"><span>Bought on</span><b class="ell">{SK.events.sellerLabel(p.boughtFrom) || '—'}</b></div>{/if}
+      {#if !partner && !splits.length}
+        <!-- whose its tickets are: yours, a teammate's or someone's outside the team (sold for them) -->
+        <div class="whose"><WhoseField label="Whose tickets" who={W.whoOf(p)} team={v.team} names={v.namesUsed} disabled={busy}
+          onpick={w => setMark('lot', [p.id], w)} />
+          {#if x.forOthers && x.forOthers.length}<p class="tiny muted">{x.forOthers.map(o => `${plural(o.qty, 'ticket')} ${whoName(o.who)}'s`).join(' · ')}: sold for them, their money is not in your totals.</p>{/if}
+        </div>
+      {/if}
+      {#if offer || (giveable && giveable.ok)}
+        <!-- handed to a teammate for good: theirs once they accept (TransferSheet) -->
+        <button class="line link" onclick={openTransfer} disabled={busy}><span>Transfer</span>
+          <b class="ell">{offer ? `waiting for ${nameOfUser(offer.toUser)} · ${plural(offer.tickets, 'ticket')}` : 'to a teammate'}<Icon name="chev" size={16} /></b></button>
+      {/if}
       <div class="line"><span>Paid</span><b class="num">{Number(p.price) > 0 ? `${money(p.price, p.currency)} each` : x.each !== null ? `${lek(x.each)} each (price list)` : 'no price'}</b></div>
       {#if partner}
         <div class="line"><span>Spent{splits.length ? ' (theirs, for these)' : ''}</span><b class="num">{x.costL !== null ? lek(x.costL) : '—'}</b></div>
@@ -732,7 +756,7 @@
               <input type="checkbox" class="pickbox" checked={chosen.has(t.id)} onchange={() => pickT(t.id)} aria-label="Tick {seatLine(t)}" />
               <button class="grow plainbtn" onclick={() => openEdit(t)} aria-expanded={panel === 'edit:' + t.id}>
                 <b>{seatLine(t)}{t.sectorText ? ` · ${t.sectorText}` : ''}</b>
-                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '') + (l.partner ? ` (${l.owner}'s)` : '')).join(', ')}` : ''}{t.shareId ? ' · shared' : ''}{e.splitTo ? ` · ${whoseTicket(e)}` : ''}</small>
+                <small>{t.serial || 'no number'}{Number(t.price) > 0 ? ` · ${money(t.price, t.currency)}` : ''}{e.listings.length ? ` · on ${e.listings.map(l => '#' + String(l.id).slice(-5) + (l.market === 'stubhub' ? ' StubHub' : '') + (l.partner ? ` (${l.owner}'s)` : '')).join(', ')}` : ''}{t.shareId ? ' · shared' : ''}{e.splitTo ? ` · ${whoseTicket(e)}` : ''}{e.who ? ` · for ${whoName(e.who)}` : ''}</small>
                 <span class="stl"><StatusPill status={e.status.key} badges={e.status.badges} />{#if e.guess}<small class="guess">{e.state === 'reserved' ? 'which are reserved? pick them on the listing' : 'which sold? pick them'}</small>{/if}</span>
               </button>
               {#if t.filePath}
@@ -763,6 +787,10 @@
                   <p class="tiny muted pin">Set by hand: the facts say {S.label(e.status.worked).toLowerCase()}. Once they change, it follows them again. <button class="inl" onclick={() => pinTo(e, null)} disabled={busy}>Clear</button></p>
                 {:else}
                   <p class="tiny muted pin">Worked out from the ticket, its listings, its sale and the event. Pick another to set it by hand.</p>
+                {/if}
+                {#if !t.shareId}
+                  <WhoseField label="Whose" ticket who={ticketMark(t)} lotWho={W.whoOf(p)} team={v.team} names={v.namesUsed} disabled={busy}
+                    onpick={w => setMark('ticket', [t.id], w)} />
                 {/if}
                 <div class="two">
                   <label class="field"><span>Comes</span>
@@ -1002,12 +1030,13 @@
         <label class="line"><span>They come</span>
           <select class="input mini" bind:value={f.delivery}><option value="pdf">as a PDF</option><option value="mobile">by mobile transfer</option></select></label>
       {/if}
-      {#if ev}
-        <label class="line"><span>Request</span>
+      <!-- a hand-made event's sectors are its venue's sections; none: typed, as on viagogo -->
+      {#if ev && (ev.hasSite || ev.sectors.length)}
+        {#if ev.hasSite}<label class="line"><span>Request</span>
           <select class="input mini" value={f.requestId} onchange={e => pickRequest(e.currentTarget.value)}>
             <option value="">none</option>
             {#each requests as r (r.id)}<option value={r.id}>#{r.num} {r.code} ×{r.qty}{r.client ? ' · ' + r.client : ''}</option>{/each}
-          </select></label>
+          </select></label>{/if}
         <label class="line"><span>Sector</span>
           <select class="input mini" value={f.sectorId} onchange={e => pickSector(e.currentTarget.value)}>
             <option value="">—</option>
@@ -1047,9 +1076,10 @@
 
     {#if over}<p class="warn top">Over the limit: {acct.account.email} would have {after} of {limit}.</p>{/if}
     <div class="two">
-      <label class="field"><span>Bought on</span><input class="input" type="date" bind:value={f.boughtOn} /></label>
+      <label class="field"><span>Day bought</span><input class="input" type="date" bind:value={f.boughtOn} /></label>
       <label class="field"><span>Order number</span><input class="input" bind:value={f.orderRef} autocomplete="off" placeholder="—" /></label>
     </div>
+    <SellerField bind:value={f.boughtFrom} />
     <label class="field"><span>Notes</span><input class="input" bind:value={f.notes} autocomplete="off" placeholder="—" /></label>
     {#if !p}{@render placement()}
     {:else if room < 0}<p class="warn top">{plural(placed, 'ticket')} of this lot are on listings, sales or sold: Tickets can't go below that.</p>{/if}
@@ -1067,14 +1097,12 @@
 
 <style>
   .ev { margin: 0 0 4px; text-align: center; }
-  .accounts, .picks { display: grid; gap: 6px; }
-  .acc, .pick {
+  .accounts { display: grid; gap: 6px; }
+  .acc {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 12px;
     border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink);
     font: inherit; text-align: left; cursor: pointer;
   }
-  .pick { color: var(--ink); }
-  .pick :global(svg) { color: var(--muted); flex: none; }
   .acc.on { border-color: var(--accent); background: var(--accent-soft); }
   .acc.full:not(.on) { opacity: .55; }
   .tick { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--accent-ink); flex: none; }
@@ -1089,6 +1117,9 @@
   .new { display: flex; gap: 8px; margin-top: 2px; }
   .new .input { flex: 1; min-width: 0; }
   .box { background: var(--soft); border-radius: 12px; padding: 0 14px; margin: 14px 0 12px; }
+  /* whose its tickets are (selling for someone else) */
+  .whose { padding: 10px 0 12px; border-top: 1px solid var(--line); }
+  .whose p { margin: 6px 0 0; }
   .line { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; }
   .line + .line { border-top: 1px solid var(--line); }
   .line.on { padding: 4px 0; }

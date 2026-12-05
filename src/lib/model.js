@@ -11,6 +11,7 @@ import { SK } from './sk.js';
 import { lotsOf, buyOfLots } from './lots.js';
 import { splitOf } from './shares.js';
 import { sharedOf } from './shapes.js';
+import { offersOf } from './transfers.js';
 
 export const ONLINE_MS = 2 * 60000;
 const ACTIVE_LISTING = /^(active|pending|live)/i;
@@ -219,6 +220,41 @@ function buyOf(m, r, ev, sectorId, listing) {
   return SK.profit.buyPriceOf({ site: ev.site, request: r || {}, listing: listing || {}, event: ev, sector: sectorOf(ev, sectorId), summary, priceList });
 }
 
+/* Money → Spent by seller (plan 2.6): what your lots cost in lek, per
+ * seller (Bought on), over the lots bought on or after `from` ('YYYY-MM-DD';
+ * '' = all). A lot's Spent, else its price × tickets at the rate of its day.
+ * Sold for someone else (SK.whose): only your share of a lot counts (its
+ * tickets that are not marked as someone else's); a lot a teammate holds
+ * for you (p.held, buildView's held.purchases) counts your tickets of it.
+ * -> [{ seller, label, lek, lots, tickets, noLek }], most spent first */
+export function spentBySeller(m, purchases, from = '', me = '') {
+  const W = SK.whose;
+  const ticketsOf = {};
+  for (const t of [...Object.values((m && m.tickets) || {}), ...Object.values((m && m.heldTickets) || {})]) (ticketsOf[t.purchaseId] = ticketsOf[t.purchaseId] || []).push(t);
+  /* your share of a lot: its tickets that are yours (for a held lot: the ones held for you) */
+  const shareOf = p => {
+    const key = p.held ? String(me) : '';
+    const ts = ticketsOf[p.id] || [];
+    if (!ts.length) return W.keyOf(W.whoOf(p)) === key ? 1 : 0;
+    const whole = p.held ? Math.max(Number(p.qty) || 0, ts.length) : ts.length;
+    return ts.filter(t => W.keyOf(W.whoOfTicket(t, p)) === key).length / whole;
+  };
+  const out = {};
+  for (const p of purchases || []) {
+    if (from && String(p.boughtOn || '') < from) continue;
+    const f = shareOf(p);
+    if (!(f > 0)) continue;
+    const k = p.boughtFrom || '';
+    const row = out[k] = out[k] || { seller: k, label: SK.events.sellerLabel(k) || 'Not said', lek: 0, lots: 0, tickets: 0, noLek: 0 };
+    const spent = Number(p.spentAll) > 0 ? Number(p.spentAll)
+      : Number(p.price) > 0 ? lekOn(m, Number(p.price) * (Number(p.qty) || 0), p.currency, p.boughtOn) : null;
+    row.lots++;
+    row.tickets += Math.round((Number(p.qty) || 0) * f);
+    if (spent === null) row.noLek++; else row.lek = Math.round((row.lek + spent * f) * 100) / 100;
+  }
+  return Object.values(out).sort((a, b) => b.lek - a.lek || (a.seller ? 0 : 1) - (b.seller ? 0 : 1) || a.label.localeCompare(b.label));
+}
+
 /* the currency a site sells in, for a price typed with nothing else to go by */
 const SITE_CURRENCY = { ebileta: 'ALL', 'ebileta-ks': 'EUR', efinity: 'RSD', posttick: 'EUR' };
 export const siteCurrencyOf = site => SITE_CURRENCY[site] || 'ALL';
@@ -227,6 +263,10 @@ export const siteCurrencyOf = site => SITE_CURRENCY[site] || 'ALL';
  * extension read off the event page: € in Tirana, $ in Istanbul), the other
  * sites one for all their events */
 export function eventCurrencyOf(ev) {
+  /* the face-value currency typed on the event (New event, Edit event): a new
+   * lot's currency, when lots can be in it; one with no ticket site, else lek */
+  if (ev && SK.profit.CURRENCIES.includes(ev.faceCurrency)) return ev.faceCurrency;
+  if (ev && !ev.site) return 'ALL';
   if (ev && ev.site === 'posttick') return SK.profit.currencyOf(ev.extra && ev.extra.currency) || SITE_CURRENCY.posttick;
   return siteCurrencyOf(ev && ev.site);
 }
@@ -270,17 +310,27 @@ function listingState(l, request, event) {
 }
 
 /* Sales by where their money stands: sold -> awaiting payout -> paid out ->
- * done (core/stages.js MONEY), each with its sales, tickets and payout in
- * lek (settled once done, else at today's rate; noLek: sales with none).
- * sales: buildView's, with their stage. */
+ * (to pass on) -> done (core/stages.js MONEY), each with its sales, tickets
+ * and payout in lek (settled once done, else at today's rate; noLek: sales
+ * with none). sales: buildView's, with their stage. A sale sold for someone
+ * else (s.part, SK.whose) counts your share; theirs goes in others. */
 export function pipelineOf(sales) {
-  const out = Object.fromEntries(SK.stages.MONEY.map(k => [k, { key: k, sales: 0, tickets: 0, lek: 0, noLek: 0 }]));
+  const out = Object.fromEntries(SK.stages.MONEY.map(k => [k, { key: k, sales: 0, tickets: 0, lek: 0, noLek: 0, others: { sales: 0, tickets: 0, lek: 0 } }]));
   for (const s of sales || []) {
     const p = out[s.stage];
     if (!p) continue;
+    const part = s.part && s.part.parts && s.part.parts.length ? s.part : null;
+    const f = part ? part.own : 1;
+    const pay = s.money && Number.isFinite(s.money.payoutL) ? s.money.payoutL : null;
+    if (part) {
+      p.others.sales++;
+      p.others.tickets += part.total - part.ownUnits;
+      if (pay !== null) p.others.lek += pay * (1 - f);
+    }
+    if (!(f > 0)) continue;
     p.sales++;
-    p.tickets += Number(s.tickets) || 0;
-    if (s.money && Number.isFinite(s.money.payoutL)) p.lek += s.money.payoutL; else p.noLek++;
+    p.tickets += part ? part.ownUnits : Number(s.tickets) || 0;
+    if (pay !== null) p.lek += pay * f; else p.noLek++;
   }
   return out;
 }
@@ -300,6 +350,18 @@ export function vitalOf(m, me, now = Date.now()) {
 
 /* everyone's name, by user id */
 export const namesOf = m => Object.fromEntries(Object.entries((m && m.profiles) || {}).map(([u, p]) => [u, (p && p.displayName) || 'someone']));
+/* the team's names now, for "for Ana" (someone no longer on it: a former
+ * teammate, SK.whose.labelOf), as the extension's background.js teamNames */
+export function teamNamesOf(m) {
+  const ids = ((m && m.members) || []).length ? m.members.map(x => x.userId) : Object.keys((m && m.profiles) || {});
+  return Object.fromEntries(ids.map(u => [u, ((m.profiles || {})[u] || {}).displayName || 'someone']));
+}
+/* the money passed on, each handover with the items it covers */
+export function handoversOf(m) {
+  const items = {};
+  for (const i of (m && m.handoverItems) || []) (items[i.handoverId] = items[i.handoverId] || []).push(i);
+  return Object.values((m && m.handovers) || {}).map(h => Object.assign({}, h, { items: items[h.id] || [] }));
+}
 
 /* Your tickets and what holds or sold them, with what teammates share with
  * you put in (SK.ticketAlerts.withShared), as core/ticketalerts.js takes
@@ -394,8 +456,10 @@ export function buildView(m, me, opts = {}) {
   })).sort((a, b) => b.lastSeen - a.lastSeen);
   const deviceName = id => ((devices.find(d => d.id === id) || {}).name) || 'another PC';
 
+  const E = SK.events;
   const events = Object.values(m.events).map(ev => {
     const site = SK.site(ev.site);
+    const at = E.startsAt(ev);
     const all = allRequests.filter(r => r.eventKey === ev.key);
     const mine = requests.filter(r => r.eventKey === ev.key);
     const metas = Object.values(m.scanMeta[ev.key] || {});
@@ -405,9 +469,23 @@ export function buildView(m, me, opts = {}) {
     /* bought tickets are held, not wanted: they compete for no seat */
     for (const r of all) if (!r.done && !r.bought) wanted[r.sec] = (wanted[r.sec] || 0) + Number(r.qty || 0);
     return {
-      key: ev.key, num: ev.num || 0, site: ev.site, siteLabel: site ? site.label : ev.site,
+      key: ev.key, num: ev.num || 0, site: ev.site, siteLabel: site ? site.label : (ev.site || E.kindLabel(ev.kind)),
       siteId: ev.siteId, title: ev.title || ev.key, date: ev.date || '', time: evTime(ev.key), url: eventUrlOf(ev),
       info: infoOf(ev),
+      /* 2026-12-04 (core/events.js, as the popup's state): an event made with
+       * New event has no site; both kinds carry type, venue, local day and
+       * time, status and links */
+      hasSite: !!ev.site, kind: ev.kind || 'other', kindLabel: E.kindLabel(ev.kind), details: ev.details || {}, titleAuto: !!ev.titleAuto,
+      status: ev.status || 'scheduled', statusLabel: E.statusLabel(ev.status), venueId: ev.venueId || null, venue: ev.venue || null,
+      startsOn: ev.startsOn || '', startsTime: ev.startsTime || '', startsAt: at ? at.at : 0, tba: !!(at && at.tba),
+      whenText: ev.startsOn ? E.whenText(ev) : '', over: !!(ev.startsOn && E.isOver(ev, undefined, now)),
+      links: E.linksOf(ev).map(l => Object.assign({}, l, { href: E.linkUrl(l) })),
+      ticketUrl: ev.ticketUrl || '', faceCurrency: ev.faceCurrency || '', notes: ev.notes || '',
+      /* what the form would warn about (no viagogo link…), on hand-made events */
+      warnings: ev.site ? [] : E.check(Object.assign(E.formOf(ev), { links: E.linksOf(ev) }), { events: m.events, venues: m.venues, key: ev.key, now }).warnings,
+      search: E.searchText(ev),
+      /* phase 3: the hand-made events someone said this site event is not (Keep apart) */
+      apart: E.apartOf(ev),
       archived: archived.has(ev.key), currency: currencyOf(ev), cats: ev.cats || {},
       canPrices: !!(site && site.can.prices),
       autoEvery: autoMinutesOf(ev, m.team),
@@ -451,8 +529,10 @@ export function buildView(m, me, opts = {}) {
       eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : '', code: sec ? sec.code : ''
     });
   }).sort((a, b) => b.firstSeen - a.firstSeen);
-  /* the viagogo event each tracked one is sold on, for its Sell button: the
-   * one most of the team's listings, sales and last sales for it point at */
+  /* the viagogo event each tracked one is sold on, for its Sell button: its
+   * first viagogo link (phase 2, plan 2.7: a link pairs exactly); an event
+   * with no link, the one most of the team's listings, sales and last sales
+   * for it point at */
   const vgVotes = {};
   const vote = (eventKey, id) => {
     const v = String(id || '').replace(/\D/g, '');
@@ -466,14 +546,36 @@ export function buildView(m, me, opts = {}) {
   for (const s of Object.values(m.lastSales || {})) vote(s.eventKey, s.vgEventId);
 
   for (const ev of events) {
-    const ids = vgIdsOf[ev.key];
-    ev.lastSales = lastSales.filter(s => s.eventKey === ev.key || (ids && s.vgEventId && ids.has(s.vgEventId)));
+    ev.vgEventIds = SK.events.vgIdsOf(ev);
+    const ids = new Set([...(vgIdsOf[ev.key] || []), ...ev.vgEventIds]);
+    ev.lastSales = lastSales.filter(s => s.eventKey === ev.key || (s.vgEventId && ids.has(s.vgEventId)));
     const votes = Object.entries(vgVotes[ev.key] || {}).sort((a, b) => b[1] - a[1]);
-    ev.vgEventId = votes.length ? votes[0][0] : '';
+    ev.vgEventId = ev.vgEventIds.length ? ev.vgEventIds[0] : votes.length ? votes[0][0] : '';
     ev.sellUrl = ev.vgEventId ? SK.lastSales.sellUrl(ev.vgEventId) : '';
   }
 
-  const listings = Object.values(m.listings).filter(l => l.userId === me && !hiddenListings[l.id]).map(l => {
+  /* Sold for someone else (SK.whose; the extension's docs/plans/selling-for-others.md):
+   * whose each sale's and listing's tickets are, by the very rule a PC
+   * works it out (background.js partsOf: your rows, and what teammates share
+   * with you), and the money passed on (handovers: yours, and to you) */
+  const W = SK.whose;
+  const tagNames = teamNamesOf(m);
+  const handovers = handoversOf(m);
+  const handed = W.coverOf(handovers);
+  const ownListingRows = Object.values(m.listings).filter(l => l.userId === me && !hiddenListings[l.id]);
+  const ownSaleRows = Object.values(m.sales || {}).filter(s => s.userId === me);
+  const whoseX = {
+    purchases: purchases.concat(Object.values(m.sharedLots || {})),
+    tickets: tickets.concat(Object.values(m.sharedTickets || {})),
+    links: ticketLinks.concat(m.sharedLinks || []),
+    listings: ownListingRows.concat(Object.values(m.sharedListings || {})),
+    sales: ownSaleRows.concat(Object.values(m.sharedSales || {})),
+    reservations: Object.values(m.reservations || {}).filter(r => r.userId === me).concat(Object.values(m.sharedReservations || {}))
+  };
+  const alloc = W.allocate(whoseX);
+  const parts = W.partsAll(whoseX);
+
+  const listings = ownListingRows.map(l => {
     const r = allRequests.find(x => x.userId === me && x.listing === l.id) || null;
     const ev = m.events[r ? r.eventKey : l.eventKey] || null;
     const sectorId = r ? r.sec : l.sectorId;
@@ -500,7 +602,10 @@ export function buildView(m, me, opts = {}) {
       market: l.market || 'viagogo',
       /* a StubHub listing is typed by hand: no link (its seller pages are not known here) */
       url: l.market === 'stubhub' ? '' : SK.util.viagogoUrl(l.id),
-      buy, money: moneyOf(m, l, buy, now)
+      buy, money: moneyOf(m, l, buy, now),
+      /* its mark, and whose what it lists is (null: all yours): "for Ana" */
+      forUser: l.forUser || null, forName: l.forName || '',
+      part: parts.listings[l.id] || null, forTag: W.partTag(parts.listings[l.id], tagNames)
     };
   });
 
@@ -528,7 +633,9 @@ export function buildView(m, me, opts = {}) {
       eventKey: ev ? ev.key : s.eventKey || null, sectorId: sectorId || null,
       time: ev ? evTime(ev.key) ?? eventTime(s.when, now) : eventTime(s.when, now),
       eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : '', requestNum: r ? r.num : null,
-      buy, money: saleMoneyOf(s, buy)
+      buy, money: saleMoneyOf(s, buy),
+      /* whose its tickets are (null: all yours): its totals count your share */
+      part: parts.sales[s.id] || null, forTag: W.partTag(parts.sales[s.id], tagNames)
     });
   }).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
 
@@ -544,7 +651,9 @@ export function buildView(m, me, opts = {}) {
     list.sort((a, b) => b.at - a.at);
     days.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
     const first = list[0] || days[0];
-    const ev = events.find(e => list.some(x => x.eventKey === e.key) || days.some(d => d.eventKey === e.key)) || events.find(e => e.vgEventId === vgEventId) || null;
+    /* the event that links this viagogo event first (exact), else as stored */
+    const ev = events.find(e => (e.vgEventIds || []).includes(vgEventId))
+      || events.find(e => list.some(x => x.eventKey === e.key) || days.some(d => d.eventKey === e.key)) || events.find(e => e.vgEventId === vgEventId) || null;
     return {
       vgEventId, name: first.name || (ev ? ev.info.name : ''), start: first.start,
       eventKey: ev ? ev.key : null, eventNum: ev ? ev.num : null, time: ev ? ev.time : eventTime(first.start, now),
@@ -590,7 +699,7 @@ export function buildView(m, me, opts = {}) {
     events, purchases: purchases.concat(partnerLots), listings: listings.concat(partnerListings), sales: sales.concat(partnerSales),
     tickets: tickets.concat(Object.values(m.sharedTickets || {})), links: ticketLinks.concat(m.sharedLinks || []),
     reservations: reservations.concat(Object.values(m.sharedReservations || {})),
-    lekOf, rateNow, isPaid: SK.sales.isPaid, now, takeOff: vital.items
+    lekOf, rateNow, isPaid: SK.sales.isPaid, now, takeOff: vital.items, handed
   });
   for (const ev of events) ev.stock = inventory.byKey[ev.key] || null;
 
@@ -633,9 +742,112 @@ export function buildView(m, me, opts = {}) {
     if (r) { r.buy = buy; r.profit = l.money; }
   }
 
-  /* where each sale's money stands (core/stages.js) */
-  for (const s of sales) s.stage = SK.stages.saleStage(s, { eventAt: s.time, deposited: !!(s.money && s.money.depositId), now });
-  const pipeline = pipelineOf(sales);
+  /* a listing's money that is yours: per ticket the same, its tickets and total your share */
+  for (const l of listings) l.ownMoney = W.listingShare(l.money, l.part);
+
+  /* where each sale's money stands (core/stages.js); one all someone else's
+   * is To pass on once in your bank, until a handover covers it */
+  for (const s of sales) {
+    const held = s.part && !(s.part.own > 0) ? { forOther: true, handed: s.part.parts.every(x => W.isHanded(handed, 's:' + s.id, x.key)) } : null;
+    s.stage = SK.stages.saleStage(s, { eventAt: s.time, deposited: !!(s.money && s.money.depositId), now, held });
+  }
+
+  /* Money → Selling for others, one row per person: the money that is
+   * theirs, item by item (final once in the bank, else at today's rate; a
+   * sale outside viagogo at what it brought), what you handed over and what
+   * is still owed (SK.whose.owedOf); with the tickets you hold, list and sold for them */
+  const myHandovers = handovers.filter(h => h.userId === me);
+  const otherLek = e => (Number(e.price) > 0 ? lekOn(m, Number(e.price), e.currency || 'ALL', e.on, now) : null);
+  const forItems = W.itemsOf({ sales, lots: purchases, otherTickets: alloc.other, lekOf: otherLek });
+  const forRows = new Map(W.owedOf({ items: forItems, handovers: myHandovers }).map(r => [r.key, r]));
+  const heldN = {};
+  const count = (key, f, n) => { if (!key || !(n > 0)) return; const c = (heldN[key] = heldN[key] || { lots: 0, listed: 0, sold: 0 }); c[f] += n; };
+  for (const lot of Object.values(inventory.lotById)) if (lot.mine) for (const x of lot.forOthers || []) { count(x.key, 'lots', x.qty); count(x.key, 'sold', x.sold); }
+  for (const l of listings) for (const x of (l.part && l.part.parts) || []) count(x.key, 'listed', x.units);
+  const whoByKey = {};
+  for (const lot of Object.values(inventory.lotById)) for (const x of lot.forOthers || []) whoByKey[x.key] = whoByKey[x.key] || x.who;
+  for (const l of listings) for (const x of (l.part && l.part.parts) || []) whoByKey[x.key] = whoByKey[x.key] || x.who;
+  for (const key of Object.keys(heldN)) {
+    if (forRows.has(key)) continue;
+    forRows.set(key, { key, who: whoByKey[key], items: [], handovers: [], itemsL: 0, finalL: 0, estimateL: 0, unknown: 0, estimates: 0,
+      handedL: 0, feeL: 0, owedL: 0, final: true, open: [], status: 'settled' });
+  }
+  const forOthers = [...forRows.values()].map(r => Object.assign(r, {
+    label: W.labelOf(r.who, tagNames), outside: !!(r.who && !r.who.user),
+    tickets: heldN[r.key] || { lots: 0, listed: 0, sold: r.items.reduce((n, i) => n + (i.units || 0), 0) }
+  }));
+
+  /* What teammates sell for you (the read-only held_* views): their lots
+   * holding your tickets, those tickets, their listings and sales of them,
+   * your share of each (useNamed: a ticket they named that you cannot see
+   * is not yours). Counted in your totals (Listings, Sales, Spent), never in
+   * your own lists, your deposits or your bank's sales. Read-only: heldBy. */
+  const heldLots = Object.values(m.heldLots || {}).map(p => Object.assign({}, p, { held: true, heldBy: ownerName(p.userId) }));
+  const hx = { purchases: heldLots, tickets: Object.values(m.heldTickets || {}), links: m.heldLinks || [],
+    listings: Object.values(m.heldListings || {}), sales: Object.values(m.heldSales || {}), useNamed: true };
+  const hparts = W.partsAll(hx);
+  const hAlloc = W.allocate(hx);
+  const mineOf = part => (part && part.parts.find(x => x.key === String(me))) || null;
+  const evOf = x => m.events[x.eventKey] || null;
+  const heldSalesAll = hx.sales.map(s => {
+    const banked = Number(s.bankedAll) > 0 ? { lek: s.bankedAll, on: s.bankedOn } : null;
+    return Object.assign({}, s, { heldBy: ownerName(s.userId), time: evTimeOf(s),
+      money: Object.assign(SK.sales.saleMoney(s, null, live.rates, banked), { rateDay: banked ? banked.on : live.day, depositId: banked ? 'bank' : null }) });
+  });
+  const heldListingsAll = hx.listings.map(l => Object.assign({}, l, {
+    heldBy: ownerName(l.userId), statusKind: SK.viagogo.listingStatus(l.status), market: l.market || 'viagogo', url: '',
+    time: evTimeOf(l), money: moneyOf(m, l, null, now)
+  }));
+  const heldInv = lotsOf({
+    events, purchases: heldLots, listings: heldListingsAll, sales: heldSalesAll, tickets: hx.tickets, links: hx.links,
+    lekOf, rateNow, isPaid: SK.sales.isPaid, now, handed, ownKey: String(me), useNamed: true
+  });
+  const heldSales = heldSalesAll.map(s => {
+    const mine = mineOf(hparts.sales[s.id]);
+    if (!mine) return null;
+    const ev = evOf(s);
+    const lb = buyOfLots(heldInv.saleLots[s.id]);
+    const buy = lb ? { amount: lb.amount, currency: lb.currency, lek: lb.lek, source: 'their lot' } : null;
+    const banked = Number(s.bankedAll) > 0 ? { lek: s.bankedAll, on: s.bankedOn } : null;
+    const money = Object.assign(SK.sales.saleMoney(s, buy, live.rates, banked), { rateDay: banked ? banked.on : live.day, depositId: banked ? 'bank' : null });
+    const stage = SK.stages.saleStage(s, { eventAt: s.time, deposited: !!banked, now, held: { forOther: true, handed: W.isHanded(handed, 's:' + s.id, String(me)) } });
+    return Object.assign({}, s, {
+      readOnly: true, tickets: mine.units, wholeTickets: s.tickets, amount: Number(s.amount) > 0 ? Math.round(Number(s.amount) * mine.frac * 100) / 100 : s.amount,
+      buy, money: W.saleShare(money, mine.frac), share: mine.frac, part: null, forTag: '', stage, stageLabel: W.stageLabel(stage, s.heldBy),
+      eventKey: ev ? ev.key : s.eventKey || null, eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : ''
+    });
+  }).filter(Boolean).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
+  const heldListings = heldListingsAll.map(l => {
+    const mine = mineOf(hparts.listings[l.id]);
+    if (!mine) return null;
+    const ev = evOf(l);
+    const c = heldInv.cover[l.id];
+    const lb = c && c.lots.length ? buyOfLots(c.lots.map(x => ({ lot: x.lot, qty: x.listed || x.qty, tickets: x.tickets ? (x.listed ? x.listedTickets : x.tickets) : undefined }))) : null;
+    const money = lb ? moneyOf(m, m.heldListings[l.id], { amount: lb.amount, currency: lb.currency, lek: lb.lek }, now) : l.money;
+    return Object.assign({}, l, {
+      readOnly: true, tickets: mine.units, wholeTickets: l.tickets, money, ownMoney: W.listingShare(money, { own: mine.frac }), share: mine.frac,
+      code: l.section, eventKey: ev ? ev.key : l.eventKey || null, eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : ''
+    });
+  }).filter(Boolean);
+  /* Money → Others selling for you: per seller, your money they hold and what they handed you */
+  const toMe = handovers.filter(h => h.toUser === me);
+  const heldItems = W.itemsOf({ sales: heldSalesAll.map(s => Object.assign({}, s, { part: hparts.sales[s.id] || null })), lots: heldLots, otherTickets: hAlloc.other, lekOf: otherLek })
+    .filter(i => i.key === String(me));
+  const sellerOf = i => String((i.sale && i.sale.userId) || (i.lot && i.lot.userId) || '');
+  const sellers = [...new Set([...heldItems.map(sellerOf), ...toMe.map(h => String(h.userId)), ...heldLots.map(p => String(p.userId))])].filter(Boolean);
+  const forMe = sellers.map(u => {
+    const [row] = W.owedOf({ items: heldItems.filter(i => sellerOf(i) === u), handovers: toMe.filter(h => String(h.userId) === u) });
+    const lots = heldInv.groups.flatMap(g => g.lots).filter(l => String(l.p.userId) === u);
+    return Object.assign(row || { key: String(me), who: { user: String(me) }, items: [], handovers: [], itemsL: 0, finalL: 0, estimateL: 0, unknown: 0, estimates: 0,
+      handedL: 0, feeL: 0, owedL: 0, final: true, open: [], status: 'settled' }, {
+      seller: u, sellerName: ownerName(u),
+      tickets: { lots: lots.reduce((n, l) => n + l.qty, 0), listed: heldListings.filter(l => String(l.userId) === u).reduce((n, l) => n + l.tickets, 0),
+        sold: heldSales.filter(s => String(s.userId) === u).reduce((n, s) => n + s.tickets, 0) }
+    });
+  }).sort((a, b) => b.owedL - a.owedL || a.sellerName.localeCompare(b.sellerName));
+  const held = { purchases: heldLots, inventory: heldInv, listings: heldListings, sales: heldSales, forMe };
+
+  const pipeline = pipelineOf(sales.concat(heldSales));
 
   /* each share you are in, worked out (lib/shares.js): whose each sold
    * ticket is, and who owes whom; on its lot too (lot.shares), and on each
@@ -667,13 +879,30 @@ export function buildView(m, me, opts = {}) {
    * viagogo's paid sales in no deposit yet, by currency, worth what they are
    * at today's rate until they come. */
   const saleById = Object.fromEntries(sales.map(s => [s.id, s]));
+  /* each sale's money that is someone else's, by person ('s:<id>' -> [item]) */
+  const itemsBySale = {};
+  for (const i of forItems) if (i.kind === 'sale') (itemsBySale[i.ref] = itemsBySale[i.ref] || []).push(i);
   const bankDeposits = deposits.map(d => {
     const paid = depositSales.filter(k => k.depositId === d.id).map(k => saleById[k.saleId]).filter(Boolean)
       .sort((a, b) => String(a.soldOn).localeCompare(String(b.soldOn)));
     const salesAmount = Math.round(paid.reduce((n, s) => n + (Number(s.amount) || 0), 0) * 100) / 100;
+    /* of which is someone else's (sold for them): to pass on, until a handover covers it */
+    const by = new Map();
+    for (const s of paid) {
+      for (const i of itemsBySale['s:' + s.id] || []) {
+        if (!by.has(i.key)) by.set(i.key, { key: i.key, who: i.who, label: W.labelOf(i.who, tagNames), lek: 0, items: 0, handed: 0, handedOn: '' });
+        const o = by.get(i.key);
+        const h = handed[`${i.ref}|${i.key}`];
+        o.lek += Number(i.lek) || 0;
+        o.items++;
+        if (h) { o.handed++; if (String(h.givenOn) > o.handedOn) o.handedOn = String(h.givenOn); }
+      }
+    }
+    const others = [...by.values()].map(o => Object.assign(o, { lek: Math.round(o.lek * 100) / 100, done: o.handed === o.items }));
     return Object.assign({}, d, {
       sales: paid, salesAmount, fee: paid.length ? Math.round((salesAmount - (Number(d.amount) || 0)) * 100) / 100 : 0,
-      rate: Number(d.rate) > 0 ? Number(d.rate) : Number(d.amount) > 0 ? d.amountAll / d.amount : null
+      rate: Number(d.rate) > 0 ? Number(d.rate) : Number(d.amount) > 0 ? d.amountAll / d.amount : null,
+      others, othersL: others.reduce((n, o) => n + o.lek, 0)
     });
   }).sort((a, b) => String(b.receivedOn).localeCompare(String(a.receivedOn)) || (b.createdAt || 0) - (a.createdAt || 0));
   const waitingBy = {};
@@ -690,17 +919,42 @@ export function buildView(m, me, opts = {}) {
     waiting: Object.values(waitingBy).sort((a, b) => b.amount - a.amount),
     /* the bank account the last deposit went to, offered for the next */
     lastBank: (bankDeposits.find(d => d.bank) || {}).bank || '',
-    bankedL: bankDeposits.reduce((n, d) => n + (Number(d.amountAll) || 0), 0)
+    /* the money you passed on to others, and what teammates passed on to you (newest first) */
+    handedOut: myHandovers.map(h => Object.assign({}, h, { label: W.labelOf(W.whoOfHandover(h), tagNames), byOther: !!h.createdBy && h.createdBy !== me }))
+      .sort((a, b) => String(b.givenOn).localeCompare(String(a.givenOn)) || (b.createdAt || 0) - (a.createdAt || 0)),
+    received: toMe.map(h => Object.assign({}, h, { fromName: ownerName(h.userId), byMe: h.createdBy === me }))
+      .sort((a, b) => String(b.givenOn).localeCompare(String(a.givenOn)) || (b.createdAt || 0) - (a.createdAt || 0))
   };
+  /* in the bank: your deposits less the part that is someone else's, and what teammates handed you */
+  bank.othersL = bankDeposits.reduce((n, d) => n + d.othersL, 0);
+  bank.receivedL = bank.received.reduce((n, h) => n + (Number(h.amountAll) || 0), 0);
+  bank.bankedL = bankDeposits.reduce((n, d) => n + (Number(d.amountAll) || 0), 0) - bank.othersL + bank.receivedL;
 
   /* teammates' active listings: their price and tickets, never their payout */
   const teamListings = Object.values(m.teamPrices)
     .filter(t => t.userId !== me && ACTIVE_LISTING.test(t.status || 'active'))
     .map(t => Object.assign({}, t, { owner: ownerName(t.userId) }));
 
+  /* the team's venues, by name, each with how many events are at it */
+  const venues = Object.values(m.venues || {})
+    .map(v => Object.assign({}, v, { events: Object.values(m.events).filter(ev => ev.venueId === v.id).length }))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  /* Bought on, for a new lot: the seller of your newest lot that names one */
+  const lastSeller = (purchases.filter(p => p.boughtFrom)
+    .sort((a, b) => String(b.boughtOn).localeCompare(String(a.boughtOn)))[0] || {}).boughtFrom || '';
+
   return {
     me, settings, events, requests, listings, sales, lastSales, devices, team, teamListings, accounts, purchases, tickets, vgEvents, inventory, bank, pipeline,
-    open, attention, vital, shares,
+    open, attention, vital, shares, venues, lastSeller,
+    /* selling for someone else (SK.whose): your rows' marks are on the rows
+     * themselves; forOthers: Money's "Selling for others" rows; held: what
+     * teammates hold and sell for you (read-only); names: the team's, for the
+     * tags; namesUsed: the outside names typed before, offered again */
+    forOthers, held, handovers, names: tagNames,
+    /* lots handed over for good (lib/transfers.js): offers to you (in: the
+     * Inbox's Accept / Decline) and yours waiting (out: Take back) */
+    transfers: offersOf(m, me),
+    namesUsed: W.namesUsed([...purchases, ...tickets, ...ownListingRows, ...ownSaleRows]),
     /* lots teammates share tickets of with you (theirs: purchase.partner) */
     sharedPurchases: partnerLots,
     pcsOnline: devices.filter(d => d.online),

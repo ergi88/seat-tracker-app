@@ -30,6 +30,8 @@
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import EventPicker from '../ui/EventPicker.svelte';
+  import SellerField from '../ui/SellerField.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
@@ -38,7 +40,7 @@
   import { readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
   import { preTicksOf, matchPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
-  import { money, plural, fromToday } from '../lib/fmt.js';
+  import { money, plural } from '../lib/fmt.js';
 
   let { purchaseId = null } = $props();
   const P = SK.profit;
@@ -63,13 +65,11 @@
   let busy = $state(false);
 
   const today = () => new Date().toISOString().slice(0, 10);
-  const t0 = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); })();
-  /* events to pick from: tracked ones still to come, and viagogo ones you list or sold on */
-  const choices = $derived(!v || !inv ? [] : [
-    /* the one the PDF matched stays on the list, even when its day is gone */
-    ...v.events.filter(e => (!e.archived && (e.time === null || e.time >= t0)) || (f && e.key === f.gkey)).map(e => ({ key: e.key, name: e.info.name, num: e.num, time: e.time, site: e.siteLabel })),
-    ...Object.values(inv.byKey).filter(x => !x.tracked && x.key.startsWith('vg:') && !x.past).map(x => ({ key: x.key, name: x.name || 'viagogo event', num: null, time: x.time, site: 'viagogo' }))
-  ].sort((a, b) => (a.time ?? Infinity) - (b.time ?? Infinity) || a.name.localeCompare(b.name)));
+  /* events to pick from (ui/EventPicker.svelte: every event to come, past ones
+   * on asking, + New event), and the viagogo ones you list or sold on that
+   * nobody made an event of */
+  const vgGroups = $derived(!inv ? [] : Object.values(inv.byKey).filter(x => !x.tracked && x.key.startsWith('vg:'))
+    .map(x => ({ key: x.key, name: x.name, time: x.time, past: x.past })));
 
   const gkey = $derived(into ? (lot0 ? lot0.key : '') : f ? f.gkey : '');
   const ev = $derived(v && gkey ? v.events.find(e => e.key === gkey) || null : null);
@@ -197,7 +197,9 @@
       gkey: hit ? hit.key : '', sectorId: sec ? sec.id : '', section: hit ? '' : sectionGuess(x.sectorText), requestId: '',
       accountId: '', boughtOn: x.boughtOn || today(), orderRef: files.map(y => orderRefFromName(y.name)).find(Boolean) || '', notes: '',
       currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec,
-      spentAll: null, spentAuto: true
+      spentAll: null, spentAuto: true,
+      /* Bought on: the event's ticket site, else where you bought last */
+      boughtFrom: SK.events.sellerDefault(hit, v ? v.lastSeller : '')
     };
     want = kept.length;
     pickAccount();
@@ -267,6 +269,7 @@
     f.sectorId = '';
     f.requestId = '';
     const e = v.events.find(x => x.key === key);
+    f.boughtFrom = SK.events.sellerDefault(e, v.lastSeller);
     const first = kept[0] || pages[0];
     if (e && first) { const s = matchSector(first.sectorText, e.sectors); if (s) f.sectorId = s.id; }
     if (!e && first) f.section = sectionGuess(first.sectorText);
@@ -309,7 +312,7 @@
       } else {
         const p = await createTicketLot({
           eventKey: ev ? ev.key : null, vgEventId: vgId, eventTitle: evName, accountId: f.accountId, sectorId: f.sectorId,
-          section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, orderRef: f.orderRef, notes: f.notes, currency: f.currency,
+          section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, boughtFrom: f.boughtFrom, orderRef: f.orderRef, notes: f.notes, currency: f.currency,
           spentAll: f.spentAll, spentAuto: f.spentAuto
         }, list);
         store.toast(`Lot saved: ${plural(list.length, 'ticket')}, each with its PDF`);
@@ -347,16 +350,14 @@
       {#if leftOut.length}<p class="note">Left out: {leftOut.join('; ')}.</p>{/if}
 
       {#if !into}
-        <label class="field"><span>Event{f.matched ? ' · from the PDF' : ''}</span>
-          <select class="input" value={f.gkey} onchange={e => pickEvent(e.currentTarget.value)}>
-            <option value="">Pick the event</option>
-            {#each choices as c (c.key)}<option value={c.key}>{c.num ? `#${c.num} ` : ''}{c.name}{c.time !== null ? ` · ${fromToday(c.time)}` : ''} · {c.site}</option>{/each}
-          </select></label>
+        <div class="field"><span>Event{f.matched ? ' · from the PDF' : ''}</span>
+          <EventPicker compact value={f.gkey} extra={vgGroups} onpick={pickEvent} /></div>
         {#if !f.matched && (kept[0] || pages[0])}<p class="tiny muted pad">The PDF says "{(kept[0] || pages[0]).eventAt ? (kept[0] || pages[0]).eventAt.replace('T', ' ') : 'no date'}". Pick the event it is for.</p>{/if}
 
         {#if f.gkey}
           <div class="box">
-            {#if ev}
+            <!-- a hand-made event's sectors are its venue's sections; none: typed, as on viagogo -->
+            {#if ev && (ev.hasSite || ev.sectors.length)}
               <label class="line"><span>Sector{f.sectorMatched ? ' · from the PDF' : ''}</span>
                 <select class="input mini" bind:value={f.sectorId}>
                   <option value="">—</option>
@@ -391,9 +392,10 @@
           </div>
 
           <div class="two">
-            <label class="field"><span>Bought on</span><input class="input" type="date" bind:value={f.boughtOn} /></label>
+            <label class="field"><span>Day bought</span><input class="input" type="date" bind:value={f.boughtOn} /></label>
             <label class="field"><span>Order number</span><input class="input" bind:value={f.orderRef} autocomplete="off" placeholder="—" /></label>
           </div>
+          {#key f.gkey}<SellerField bind:value={f.boughtFrom} />{/key}
           <label class="field"><span>Notes</span><input class="input" bind:value={f.notes} autocomplete="off" placeholder="—" /></label>
         {/if}
       {/if}

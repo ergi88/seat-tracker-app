@@ -29,7 +29,13 @@
   import PurchaseSheet from './routes/PurchaseSheet.svelte';
   import NewLotSheet from './routes/NewLotSheet.svelte';
   import DepositSheet from './routes/DepositSheet.svelte';
+  import HandoverSheet from './routes/HandoverSheet.svelte';
+  import TransferSheet from './routes/TransferSheet.svelte';
   import PricesSheet from './routes/PricesSheet.svelte';
+  import EventSheet from './routes/EventSheet.svelte';
+  import VenueSheet from './routes/VenueSheet.svelte';
+  import MergeSheet from './routes/MergeSheet.svelte';
+  import Venues from './routes/Venues.svelte';
 
   const route = $derived(router.route);
   const sheet = $derived(router.sheet);
@@ -74,11 +80,12 @@
       {:else if route.name === 'inbox'}<Inbox />
       {:else if route.name === 'settings'}<Settings />
       {:else if route.name === 'accounts'}<Accounts />
+      {:else if route.name === 'venues'}<Venues />
       {:else if route.name === 'vg'}<VgScans id={route.arg} />
       {/if}
     {/key}
   </div>
-  {#if route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts'}<TabBar />{/if}
+  {#if route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts' && route.name !== 'venues'}<TabBar />{/if}
 
   {#if sheet}
     <div class="sheets" style:--safe-t={top}>
@@ -94,13 +101,18 @@
       {:else if sheet.kind === 'prices'}<PricesSheet eventKey={sheet?.eventKey} />
       {:else if sheet.kind === 'purchase'}<PurchaseSheet id={sheet?.id} eventKey={sheet?.eventKey} vgEventId={sheet?.vgEventId} requestId={sheet?.requestId} listingId={sheet?.listingId} saleId={sheet?.saleId} ticketId={sheet?.ticketId} />
       {:else if sheet.kind === 'newlot'}<NewLotSheet purchaseId={sheet?.purchaseId} />
+      {:else if sheet.kind === 'event'}<EventSheet eventKey={sheet?.eventKey} from={sheet?.from} purchases={sheet?.purchases} />
+      {:else if sheet.kind === 'venue'}<VenueSheet id={sheet?.id} />
+      {:else if sheet.kind === 'merge'}<MergeSheet from={sheet?.from} />
       {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
+      {:else if sheet.kind === 'handover'}<HandoverSheet key={sheet?.key} from={sheet?.from} id={sheet?.id} />
+      {:else if sheet.kind === 'transfer'}<TransferSheet id={sheet?.id} />
       {/if}
     {/key}
     </div>
   {/if}
 {/if}
-{#if store.ready && !sheet}<InstallPrompt tabbar={!!store.user && route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts'} />{/if}
+{#if store.ready && !sheet}<InstallPrompt tabbar={!!store.user && route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts' && route.name !== 'venues'} />{/if}
 <Toasts />
 
 <style>

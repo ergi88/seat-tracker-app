@@ -1,22 +1,24 @@
 {
-  "extensionVersion": "3.6.0",
+  "extensionVersion": "3.7.0",
   "files": {
-    "core/config.js": "083b96123d6a27f9104b614cc5f0a6ce88b60d1799f938c1795965da4bb347bb",
-    "core/util.js": "325485844f253532bdc501cce3d3a69cef83ab8b28af80fd592470ec6f9978d2",
+    "core/config.js": "3cc902a466fd572db8917a99414f27875d066f20e37392d98e264f4aa20592b5",
+    "core/util.js": "d7ee12bf64ae691692672686ab7bcdd18200bf178f18e8a0bf31f5e572f5ef8f",
+    "core/events.js": "e60b4364b0de6481f69f797842f14526a123a6e3ddfa4d5e3a9ca4bbae4929de",
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "2090e3186cd1e01d23c69b2c6d7d4c91be51968ca25a67f94a34984585d58fe4",
     "core/settings.js": "c3b55a8a3b03716d16d6965f43609d870e3b9c90c078cf20749b04c64a9c1e1f",
     "core/profit.js": "2526a0f523ade84930efeb572d5784fa6a1c1d104399e80424cf952a92d55b41",
-    "core/viagogo.js": "2f245cd8fa5935803651e5e3598852188da0c50a6d7dcd56107e5032c010d009",
+    "core/viagogo.js": "78a68db891524be139ab3df5aeaad185a35ff36138b6cb186c93ddea8de86059",
     "core/team.js": "cbd66f06310ebca395986f1af87f8b02b9e33119c8a4de3e0c975e9cabe94a21",
-    "core/sales.js": "d46ae89ec5d68cd8afeecb9cb579a79e14f1ad66548fd1f7cc13622a202e932e",
-    "core/lastsales.js": "4beeeb08552e6d60d49c393aaf1eb23eb2d011db0330f89f5ecee88ef5b908f0",
+    "core/sales.js": "0b278e5461ecf565001ece912448259dd1b919f3b4af44770b2e60aec01922cf",
+    "core/lastsales.js": "1957923eb95ee4f5bd599218a1118dfe3b7d3f79a8dac447a5503dc948fbf61b",
     "core/market.js": "4da4c3562fa2060925a898622f52f7ce91342a7c4501edec5b46e695daa07a3c",
-    "core/stages.js": "e17f8d30cbb7a8afa691b0821bef5144707d3dbc53906d85db52ea80e24c71b7",
+    "core/stages.js": "98ebb4be3196e47fc2be02e2e7e3eecbde3978ef480c759769a9f35292b119fd",
+    "core/whose.js": "384a3ff6c8460e61407a45255dd94ac2a87317bcaaa0548462a0d8c8f15fe985",
     "core/ticketalerts.js": "c8e0468176502fa97014c3ab8be1adeff56894b63366709eddb7eef4e4482a0d",
     "core/update.js": "c1753e656259a7dac8cc5242d8734f8f2acdf617373fcbacd776ee182314461d",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
-    "sites/posttick.js": "cf1a02b7970f73f67079aae62c24a3432489d79371bdc110809eae0bef17233d"
+    "sites/posttick.js": "98992513e2537c79ba46daebe8f5e7a6c3697cb830a0eea3da266ba35fbe28c2"
   }
 }

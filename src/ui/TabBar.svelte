@@ -16,11 +16,14 @@
   const attention = $derived(store.view ? store.view.attention.length : 0);
   /* tickets the double-sale alarm has: sold, still on another active listing */
   const atRisk = $derived(store.view && store.view.vital ? store.view.vital.tickets : 0);
+  /* alerts not seen yet, and lots a teammate hands you (waiting for Accept / Decline) */
   const unread = $derived.by(() => {
     const v = store.view;
-    if (!v || !v.alerts.length) return 0;
+    if (!v) return 0;
+    const offers = v.transfers ? v.transfers.in.length : 0;
+    if (!v.alerts.length) return offers;
     const seen = Number(store.deviceSettings.inboxSeen || 0);
-    return v.alerts.filter(a => a.id > seen).length;
+    return v.alerts.filter(a => a.id > seen).length + offers;
   });
 
   function pick(name) {

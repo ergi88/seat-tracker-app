@@ -7,12 +7,13 @@
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
+  import WhoseField from '../ui/WhoseField.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale,
     reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation,
-    soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing } from '../lib/actions.js';
+    soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing, setWhose } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day, soldDate } from '../lib/fmt.js';
 
@@ -489,6 +490,15 @@
             <button class="line add-buy" onclick={addLotFor}><Icon name="plus" size={18} /> {covLots.length ? 'Add another lot' : 'Add lot'}</button>
           </div>
           <p class="tiny muted pad">A lot's price is this listing's buy price for its tickets.</p>
+          <!-- selling for someone: a lot's mark says whose its tickets are; the listing's covers only what no lot does -->
+          {#if noLot || !covLots.length || l.forTag}
+            <div class="box whose">
+              <WhoseField label={covLots.length ? 'Whose the tickets with no lot are' : 'Whose this listing is'} who={SK.whose.whoOf(l)}
+                team={v.team} names={v.namesUsed || []} disabled={busy}
+                onpick={w => act(() => setWhose({ kind: 'listing', ids: [l.id], who: w }), w ? `Marked as ${SK.whose.labelOf(w, v.names)}'s: its money leaves your totals${w.user ? `, and ${SK.whose.labelOf(w, v.names)} hears it` : ''}` : 'Marked as yours')} />
+              <p class="tiny muted">{l.forTag ? `${l.forTag}: ${l.part ? `${l.part.total - l.part.ownUnits} of ${l.part.total}` : 'its'} tickets, so their money is not yours.` : 'Selling it for a teammate or someone outside the team? Mark it: its money leaves your totals.'}{covLots.length ? ' The mark on a lot comes first: set it on the lot.' : ''}</p>
+            </div>
+          {/if}
 
           <!-- StubHub: its sales are typed here, and it ends by hand -->
           {#if isSh}
@@ -906,6 +916,8 @@
   .lotline { display: grid; min-width: 0; text-align: left; }
   .lotline small { font-size: 12px; color: var(--muted); font-weight: 500; }
   .nolot b { color: var(--s-low); }
+  .box.whose { padding: 10px 14px 12px; }
+  .box.whose p { margin: 6px 0 0; }
   .linkish { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; text-align: left; }
   .lotline.linkish { flex: 1; color: inherit; }
   .iconx { flex: none; width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 10px; background: none; color: var(--muted); cursor: pointer; }

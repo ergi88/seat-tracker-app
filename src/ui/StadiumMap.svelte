@@ -259,8 +259,8 @@
 
   <path d={venue.outline} class="outline" />
 
-  {#if venue.stage}
-    {@const st = venue.stage}
+  <!-- one stage, or one per floor when the floors are drawn side by side -->
+  {#each [].concat(venue.stage || []) as st}
     <g class="stage">
       {#if st.points}
         <polygon points={st.points.map(q => q.join(',')).join(' ')} />
@@ -270,7 +270,11 @@
         <text x={st.x + st.w / 2} y={st.y + st.h / 2} font-size="34">{st.label}</text>
       {/if}
     </g>
-  {/if}
+  {/each}
+
+  {#each venue.texts || [] as t}
+    <text x={t.x} y={t.y} font-size={t.size || 34} class="floor">{t.text}</text>
+  {/each}
 
   {#if venue.pitch}
   <!-- the pitch -->
@@ -330,15 +334,19 @@
           transform={s.label.rotate ? `rotate(${s.label.rotate} ${s.label.x} ${s.label.y})` : null}>{i.free}</text>
       {/if}
       {#if i.dots.length && s.label.size >= 20}
-        {#each i.dots as color, k}
-          <circle cx={s.label.x + (k - (i.dots.length - 1) / 2) * s.label.size * 0.6} cy={s.label.y + s.label.size * 1.75}
-            r={s.label.size * 0.22} fill={color} class="pdot" />
-        {/each}
+        <!-- under the label, turned with it like the code and the count -->
+        <g transform={s.label.rotate ? `rotate(${s.label.rotate} ${s.label.x} ${s.label.y})` : null}>
+          {#each i.dots as color, k}
+            <circle cx={s.label.x + (k - (i.dots.length - 1) / 2) * s.label.size * 0.6} cy={s.label.y + s.label.size * 1.75}
+              r={s.label.size * 0.22} fill={color} class="pdot" />
+          {/each}
+        </g>
       {/if}
       {#if i.tickets}
         {@const big = s.shape === 'poly' && s.label.size >= 20}
-        {@const bx = s.shape === 'rect' || s.shape === 'grid' ? s.x + s.w - 10 : s.label.x + (big ? s.label.size * 1.4 : 14)}
-        {@const by = s.shape === 'rect' ? s.y + 10 : s.shape === 'grid' ? s.y - 10 : s.label.y - (big ? s.label.size : 14)}
+        <!-- a label can say where its badge goes (label.bx, label.by), as a turned one must -->
+        {@const bx = s.label.bx ?? (s.shape === 'rect' || s.shape === 'grid' ? s.x + s.w - 10 : s.label.x + (big ? s.label.size * 1.4 : 14))}
+        {@const by = s.label.by ?? (s.shape === 'rect' ? s.y + 10 : s.shape === 'grid' ? s.y - 10 : s.label.y - (big ? s.label.size : 14))}
         {@const bny = by - 3}
         {@const r = String(i.tickets).length > 2 ? 15 : 12}
         <circle cx={bx} cy={by} r={r} class="badge {i.badge}" class:held={i.held}><title>{i.tickets} tickets {i.ticketsOf}</title></circle>
@@ -404,6 +412,8 @@
   .table.ttaken rect { fill: var(--sec-zero); }
   .table.ttaken text { opacity: .55; }
   .stage text { fill: var(--map-stage-ink); font-weight: 700; letter-spacing: .04em; }
+  /* a floor's name over its half of the drawing */
+  .floor { fill: var(--muted); font-weight: 750; letter-spacing: .08em; }
   .pdot { stroke: var(--map-bg); stroke-width: 1.5; pointer-events: none; }
   .badge { fill: var(--map-listing); stroke: var(--map-bg); stroke-width: 2.5; }
   .badge.req { fill: var(--badge-req); }

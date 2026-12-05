@@ -186,3 +186,63 @@ test('Düsseldorf: every section and its label sit inside the drawing, the stage
   for (let i = 0; i < outline.length; i += 2) ring.push([outline[i], outline[i + 1]]);
   for (const s of DUS.sections) assert.ok(s.points.every(([px, py]) => within(ring, px, py)), `${s.code} inside the hall`);
 });
+
+/* Max Amini in Hamburg on Posttick (11 January 2027): the 11 sections as
+ * stored, on two floors; posttick's names are the codes as they are */
+const CCH = VENUES.find(v => v.id === 'cch-hamburg');
+const PARKETT = ['Parkett Links', 'Parkett Mitte', 'Parkett Rechts', 'Hochparkett Mitte', 'Hochparkett Links', 'Hochparkett Rechts'];
+const RANG = ['Seitenrang Rechts', 'Rang Rechts', 'Rang Mitte', 'Rang Links', 'Seitenrang Links'];
+const HAMBURG = [...PARKETT, ...RANG];
+
+test('Hamburg: every Max Amini section drawn exactly once', () => {
+  assert.equal(HAMBURG.length, 11);
+  assert.deepEqual(CCH.sections.map(s => s.code).sort(), [...HAMBURG].sort());
+  assert.equal(venueFor(Object.assign(event(HAMBURG), { site: 'posttick' })), CCH);
+  assert.equal(venueFor(Object.assign(event(HAMBURG), { site: 'ebileta' })), null, 'only on Posttick');
+  /* a few sections are not the hall; the venue's name with them is */
+  assert.equal(venueFor(Object.assign(event(['Rang Mitte', 'Rang Links']), { site: 'posttick' })), null);
+  assert.equal(venueFor(Object.assign(event(['Rang Mitte', 'Rang Links']), { site: 'posttick', info: { venue: 'CCH - Congress Center Hamburg' } })), CCH);
+  /* the team's venue naming the drawing decides */
+  assert.equal(venueFor({ venue: { mapId: 'cch-hamburg' }, sectors: [] }), CCH);
+});
+
+test('the four Posttick halls are never taken for each other', () => {
+  for (const [codes, hall] of [[HAMBURG, CCH], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG]]) {
+    assert.equal(venueFor(Object.assign(event(codes), { site: 'posttick' })), hall, hall.name);
+  }
+});
+
+test('Hamburg: Parkett on the left, Rang on the right, each inside its own hall and clear of its stage', () => {
+  sectionsInside(CCH);
+  const rings = CCH.outline.split('M').filter(s => s.trim()).map(sub => {
+    const n = sub.match(/-?\d+(\.\d+)?/g).map(Number);
+    const ring = [];
+    for (let i = 0; i < n.length; i += 2) ring.push([n[i], n[i + 1]]);
+    return ring;
+  });
+  assert.equal(rings.length, 2, 'one hall outline per floor');
+  assert.equal(CCH.stage.length, 2, 'one stage per floor');
+  const [vx, vy, vw, vh] = CCH.viewBox;
+  for (const [i, codes] of [PARKETT, RANG].entries()) {
+    const ring = rings[i];
+    const stage = CCH.stage[i];
+    assert.ok(within(stage.points, stage.lx, stage.ly), 'the stage word is on its stage');
+    assert.ok(stage.points.every(([px, py]) => within(ring, px, py)), 'the stage is inside its hall');
+    for (const code of codes) {
+      const s = CCH.sections.find(x => x.code === code);
+      assert.ok(s.points.every(([px, py]) => within(ring, px, py)), `${code} inside its floor's hall`);
+      /* each corner pulled a little toward the label, so a corner the section shares with the stage counts as outside it */
+      const inner = s.points.map(([px, py]) => [px + (s.label.x - px) * 0.1, py + (s.label.y - py) * 0.1]);
+      assert.ok(inner.every(([px, py]) => !within(stage.points, px, py)), `${code} clear of the stage`);
+      assert.ok(i === 0 ? s.label.x < CCH.stage[1].lx - 600 : s.label.x > CCH.stage[0].lx + 400, `${code} on its floor's side`);
+    }
+  }
+  /* the floor names sit above the drawing, each over its own floor */
+  assert.deepEqual(CCH.texts.map(t => t.text), ['PARKETT', 'RANG']);
+  for (const [i, t] of CCH.texts.entries()) {
+    assert.ok(t.x > vx && t.x < vx + vw && t.y > vy && t.y < vy + vh, `${t.text} inside the drawing`);
+    const xs = rings[i].map(p => p[0]);
+    assert.ok(t.x > Math.min(...xs) && t.x < Math.max(...xs), `${t.text} over its own floor`);
+    assert.ok(t.y < Math.min(...rings[i].map(p => p[1])), `${t.text} above the hall`);
+  }
+});

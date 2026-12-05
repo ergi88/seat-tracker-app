@@ -3,7 +3,10 @@
    * way. A deposit keeps both currencies (what came, and the lek the bank
    * credited), so its rate is the bank's own; the sales it paid count at
    * their share of it. Sales viagogo has paid that are in no deposit yet
-   * wait here, by currency, at today's rate, until you add the deposit. */
+   * wait here, by currency, at today's rate, until you add the deposit.
+   * Selling for someone else (SK.whose): the part of a deposit that is
+   * theirs is not yours ("of which 18,000 L is Ana's"), until handed over
+   * and after; what a teammate handed you is (Received from teammates). */
   import Icon from './Icon.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
@@ -17,11 +20,13 @@
   const longDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'; };
   const add = w => router.openSheet({ kind: 'deposit', currency: w ? w.currency : null, saleIds: w ? w.sales.map(s => s.id) : [] });
   const open = d => router.openSheet({ kind: 'deposit', id: d.id });
+  const openHand = h => router.openSheet({ kind: 'handover', id: h.id });
+  const othersText = o => `of which ${lek(o.lek)} is ${o.label}'s · ${o.done ? `handed over ${longDate(o.handedOn)}` : o.handed ? `${o.handed} of ${o.items} handed over` : 'to pass on'}`;
 </script>
 
 {#if bank}
   <div class="tiles">
-    <div><b class="num">{lek(bank.bankedL)}</b><span>in the bank · {plural(bank.deposits.length, 'deposit')}</span></div>
+    <div><b class="num">{lek(bank.bankedL)}</b><span>yours in the bank · {plural(bank.deposits.length, 'deposit')}{bank.othersL ? ` · ${lek(bank.othersL)} others'` : ''}{bank.receivedL ? ` · + ${lek(bank.receivedL)} handed to you` : ''}</span></div>
     <div class:warn={bank.waiting.length}><b class="num">{bank.waiting.length ? lek(waitingL) : '—'}</b><span>{bank.waiting.length ? 'on its way · at today\'s rate' : 'nothing on its way'}</span></div>
   </div>
 
@@ -52,6 +57,7 @@
           <span class="grow">
             <span class="title num">{money(d.amount, d.currency)} → {lek(d.amountAll)}</span>
             <span class="sub">{longDate(d.receivedOn)}{d.bank ? ` · ${d.bank}` : ''} · {plural(d.sales.length, 'sale')}{d.fee > 0 ? ` · ${money(d.fee, d.currency)} fee` : ''}</span>
+            {#each d.others || [] as o (o.key)}<span class="sub others" class:done={o.done}>{othersText(o)}</span>{/each}
           </span>
           <span class="right num">{SK.profit.rateText(d.amount, d.amountAll, d.currency).replace(' per ', '/')}<small>{d.allAuto ? 'day\'s rate' : 'bank\'s rate'}</small></span>
         </button>
@@ -59,6 +65,35 @@
     </div>
   {:else}
     <div class="empty"><div class="big">🏦</div><p>No deposit yet. When a viagogo payout reaches your bank, add it here with the lek the bank credited.</p></div>
+  {/if}
+
+  {#if bank.received.length}
+    <h2 class="section-title">Received from teammates · {bank.received.length}</h2>
+    <div class="group">
+      {#each bank.received as h (h.id)}
+        <button class="row" onclick={() => openHand(h)}>
+          <span class="grow">
+            <span class="title">{h.fromName} <span class="muted">· for your tickets</span></span>
+            <span class="sub">{longDate(h.givenOn)} · {plural(h.items.length, 'sale')}{h.byMe ? ' · noted by you' : ''}{h.notes ? ` · ${h.notes}` : ''}</span>
+          </span>
+          <span class="right num">{lek(h.amountAll)}{#if Number(h.feeAll) > 0}<small>{lek(h.feeAll)} fee kept</small>{/if}</span>
+        </button>
+      {/each}
+    </div>
+  {/if}
+  {#if bank.handedOut.length}
+    <h2 class="section-title">Handed over · {bank.handedOut.length}</h2>
+    <div class="group">
+      {#each bank.handedOut as h (h.id)}
+        <button class="row" onclick={() => openHand(h)}>
+          <span class="grow">
+            <span class="title">To {h.label}</span>
+            <span class="sub">{longDate(h.givenOn)} · {plural(h.items.length, 'sale')}{h.byOther ? ` · noted by ${h.label}` : ''}{h.notes ? ` · ${h.notes}` : ''}</span>
+          </span>
+          <span class="right num">{lek(h.amountAll)}{#if Number(h.feeAll) > 0}<small>{lek(h.feeAll)} fee kept</small>{/if}</span>
+        </button>
+      {/each}
+    </div>
   {/if}
 {/if}
 
@@ -78,4 +113,6 @@
   .static:active { background: none; }
   .right { display: grid; justify-items: end; font-weight: 700; font-size: 14px; flex: none; }
   .right small { font-weight: 500; font-size: 12px; color: var(--muted); }
+  .sub.others { color: var(--for); }
+  .sub.others.done { color: var(--muted); }
 </style>

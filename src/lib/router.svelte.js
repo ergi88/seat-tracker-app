@@ -8,6 +8,7 @@
  *   #/settings    Settings     #/accounts       your buying accounts
  *   #/vg          the team's viagogo scans    #/vg/<vg event id> one of them
  *   #/tickets     your tickets by status      #/tickets?status=<stage|purchased>&event=<key>
+ *   #/venues      the team's venues (from Settings)
  *
  * Changing route runs inside a view transition, sliding forward into a
  * detail page and back out of it, cross-fading between tabs. Sheets put
@@ -26,7 +27,7 @@
 import { flushSync } from 'svelte';
 
 export const TABS = ['now', 'events', 'inventory', 'money', 'inbox'];
-const DEPTH = { now: 0, events: 0, inventory: 0, money: 0, inbox: 0, settings: 1, event: 1, vg: 1, tickets: 1, add: 2, map: 2, accounts: 2 };
+const DEPTH = { now: 0, events: 0, inventory: 0, money: 0, inbox: 0, settings: 1, event: 1, vg: 1, tickets: 1, add: 2, map: 2, accounts: 2, venues: 2 };
 
 /* the same sheet, whatever tab it was on */
 const sameSheet = (a, b) => !!a && !!b && a.kind === b.kind && (a.id ?? null) === (b.id ?? null) &&
@@ -155,6 +156,7 @@ export const href = {
   add: key => '#/add' + (key ? '?event=' + encodeURIComponent(key) : ''),
   map: (key, view) => '#/map/' + encodeURIComponent(key) + (view ? '?view=' + view : ''),
   accounts: () => '#/accounts',
+  venues: () => '#/venues',
   inventory: () => '#/inventory',
   /* status: a stage or 'purchased'; event: an inventory group's key */
   tickets: (status, event) => {

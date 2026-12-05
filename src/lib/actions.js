@@ -18,14 +18,27 @@
  * claims that alert in handled_commands ("once:<them>:sharedsold:..."), the
  * very claim a PC makes, so no PC sends it again. That claim is the one
  * write the app makes to handled_commands.
+ *
+ * Selling for someone else (2026-12-05, SK.whose): whose a lot, a ticket,
+ * a listing or a sale of yours is (forUser / forName) is written here and
+ * nowhere else (setWhose), on your own rows only; the money passed on only
+ * through the database's save_handover / drop_handover. The team messages
+ * they send name the event, never an amount or a price.
+ *
+ * Events and venues (2026-12-04): New event, Edit event (both kinds) and
+ * the venues are written here and nowhere else, checked first as the
+ * database checks them (core/events.js). An event is deleted only through
+ * the database's delete_event, which refuses while anyone on the team has
+ * something on it.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, prune } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
+import { transferable, offerOn, strayFiles, inUseKept } from './transfers.js';
 
 const U = SK.util;
 const REQUEST_FIELDS = ['sec', 'qty', 'cats', 'client', 'listing', 'warn', 'opts', 'together', 'done', 'bought', 'buyPrice', 'buyCurrency'];
@@ -59,6 +72,7 @@ export async function addRequest(fields) {
   const userId = me();
   const ev = store.mirror.events[fields.eventKey];
   if (!ev) throw new Error('Pick an event first.');
+  if (!ev.site) throw new Error('This event has no ticket site to scan, so it takes no requests.');
   const hit = SK.resolveSector(ev.site, fields.sec, ev.sectors);
   if (hit.error) throw new Error(hit.error);
   const cfg = mySettings();
@@ -708,6 +722,493 @@ export async function messageTeam({ text, to, eventKey, section }) {
   return sent;
 }
 
+/* ---------------- selling for someone else ---------------------------
+ * (the extension's docs/plans/selling-for-others.md, SK.whose) A lot, a
+ * ticket, a listing or a sale of yours can be a teammate's or someone's
+ * outside the team: its money leaves your statistics, and a teammate's
+ * part counts in theirs. The most specific mark wins: a ticket's, else its
+ * lot's; a listing's or a sale's covers only what no lot is behind. The
+ * database refuses a mark on a shared ticket or lot, for someone not on
+ * the team, and any change once a handover covers its money (for_*). */
+
+function whoseErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/(for_user|for_name|save_handover|drop_handover|handover)/.test(msg) && /does not exist|schema cache|could not find/i.test(msg)) {
+    return new Error('Run schema.sql again in Supabase: this database does not know selling for someone yet.');
+  }
+  if (/for_shared/.test(msg)) return new Error('A shared ticket or lot cannot be marked: the share splits it its own way.');
+  if (/for_not_member/.test(msg)) return new Error('That teammate is not on the team any more.');
+  if (/for_self/.test(msg)) return new Error('It is yours already.');
+  if (/for_locked/.test(msg)) return new Error('Its money is in a handover: delete that handover first to change whose it is.');
+  if (/for_one/.test(msg)) return new Error('A teammate or a name, not both.');
+  if (/for_name/.test(msg)) return new Error(`A name is ${SK.whose.NAME_MAX} characters at most.`);
+  if (/handover_twice/.test(msg)) return new Error('Some of that money is in another handover already.');
+  if (/handover_amount/.test(msg)) return new Error('The amount and the fee are 0 or more.');
+  if (/handover_to/.test(msg)) return new Error('Hand it over to a teammate, or to someone by name (not to the seller).');
+  if (/handover_not_yours|handover_from/.test(msg)) return new Error('Only the seller, or the teammate it went to, records a handover.');
+  if (/handover_item/.test(msg)) return new Error('A sale ticked is not money held for them.');
+  if (/handover_id/.test(msg)) return new Error('That handover is gone.');
+  if (/not_member/.test(msg)) return new Error('Only the team sells for each other.');
+  return e instanceof Error ? e : new Error(msg);
+}
+
+/* a team message to the one it concerns: what and which event, never an
+ * amount or a price (D7); a message that cannot go never undoes the change */
+async function tellAbout(userId, text, eventKey) {
+  if (!userId || userId === me()) return null;
+  try { return await messageTeam({ text, to: [userId], eventKey: eventKey || null }); } catch (e) { return null; }
+}
+
+const WHOSE_KINDS = {
+  lot: { table: 'purchases', idCol: 'id', field: 'purchases', to: toPurchase },
+  ticket: { table: 'tickets', idCol: 'id', field: 'tickets', to: toTicket },
+  listing: { table: 'listings', idCol: 'listing_id', field: 'listings', to: toListing },
+  sale: { table: 'sales', idCol: 'sale_id', field: 'sales', to: toSale }
+};
+
+/* Mark rows of yours (kind: lot | ticket | listing | sale) as whose they
+ * are. who: null (yours), { user } (a teammate), { name } (someone outside
+ * the team); on a ticket, 'mine' says it is yours whatever its lot's mark.
+ * tell: a teammate hears it (the event and how many tickets, no amounts).
+ * -> how many rows were marked */
+export async function setWhose({ kind, ids, who = null, tell = true } = {}) {
+  const userId = me();
+  const k = WHOSE_KINDS[kind];
+  if (!k) throw new Error('Mark a lot, a ticket, a listing or a sale.');
+  const m = store.mirror;
+  const rows = [...new Set((ids || []).map(String))].map(id => (m[k.field] || {})[id]).filter(Boolean);
+  if (!rows.length) throw new Error('Nothing to mark: it is gone.');
+  if (rows.some(r => r.userId !== userId)) throw new Error('Only its owner says whose it is.');
+  if (who === 'mine' && kind !== 'ticket') who = null;
+  if (who && who !== 'mine' && who.user && String(who.user) === userId) who = kind === 'ticket' ? 'mine' : null;
+  if (who && who !== 'mine' && who.user) {
+    const team = new Set((m.members || []).map(x => x.userId).concat(Object.keys(m.profiles || {})));
+    if (!team.has(String(who.user))) throw new Error('That teammate is not on the team any more.');
+  }
+  if (who && who !== 'mine' && !who.user && !SK.whose.cleanName(who.name)) throw new Error('Type the name of who it is for.');
+  if (kind === 'ticket' && rows.some(t => t.shareId)) throw new Error('A shared ticket cannot be marked: the share splits it its own way.');
+  if (kind === 'lot' && rows.some(p => Object.values(m.shares || {}).some(sh => sh.purchaseId === p.id))) {
+    throw new Error('A shared lot cannot be marked: the share splits it its own way.');
+  }
+  const f = SK.whose.fieldsOf(who, userId);
+  const saved = await must(supa.from(k.table).update({ for_user: f.forUser, for_name: f.forName })
+    .in(k.idCol, rows.map(r => r.id)).eq('user_id', userId).select()).catch(e => { throw whoseErr(e); });
+  store.mutate(mm => { for (const r of saved || []) (mm[k.field] = mm[k.field] || {})[r[k.idCol]] = k.to(r); });
+  /* the teammate hears it: which event, how many tickets */
+  if (tell && who && who !== 'mine' && who.user) {
+    const lotOf = t => (m.purchases || {})[t.purchaseId] || {};
+    const n = kind === 'lot' ? rows.reduce((x, p) => x + (Object.values(m.tickets || {}).filter(t => t.purchaseId === p.id).length || Number(p.qty) || 0), 0)
+      : kind === 'ticket' ? rows.length : rows.reduce((x, r) => x + (Number(r.tickets) || 0), 0);
+    const eventKey = kind === 'ticket' ? lotOf(rows[0]).eventKey : rows[0].eventKey;
+    const what = kind === 'listing' ? 'listing' : kind === 'sale' ? 'sale' : 'tickets';
+    await tellAbout(String(who.user), `I am selling ${n ? U.plural(n, 'ticket') : 'a ' + what} for you: ${n === 1 ? 'it shows' : 'they show'} in your app, held by me.`, eventKey);
+  }
+  return (saved || []).length;
+}
+
+/* Money passed on (2.5): to a teammate or someone by name (to: { user } |
+ * { name }), the lek handed over, a fee you keep (bank or transfer costs),
+ * the day, notes and the items it covers (refs: 's:<sale id>' or
+ * 'o:<lot id>:<entry id>', with each one's lek). The seller records it, or
+ * the teammate it went to ("Ana gave me the money": from = the seller).
+ * id: the handover to change. -> its id */
+export async function saveHandover({ id = null, from = null, to, givenOn, amountAll, feeAll = 0, notes = '', refs, lek = {} } = {}) {
+  const userId = me();
+  const toUser = to && to.user ? String(to.user) : null;
+  const toName = toUser ? '' : SK.whose.cleanName(to && to.name);
+  if (!toUser && !toName) throw new Error('Hand it over to a teammate, or type their name.');
+  const seller = from ? String(from) : userId;
+  if (seller !== userId && toUser !== userId) throw new Error('Only the seller, or the teammate it went to, records a handover.');
+  const amount = Number(amountAll), fee = Number(feeAll || 0);
+  if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(fee) || fee < 0) throw new Error('The amount and the fee are 0 or more.');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(givenOn || ''))) throw new Error('Pick the day it was handed over.');
+  const list = [...new Set((refs || []).map(String).filter(Boolean))];
+  if (!list.length) throw new Error('Tick the sales it covers.');
+  const hid = id || U.newId('h');
+  const kept = Object.fromEntries(list.filter(r => Number.isFinite(Number(lek[r])) && lek[r] !== null && lek[r] !== '').map(r => [r, round2(Number(lek[r]))]));
+  const fields = { from: seller, to_user: toUser, to_name: toName, given_on: givenOn, amount_all: round2(amount), fee_all: round2(fee),
+    notes: String(notes || '').trim().slice(0, 200), lek: kept };
+  await must(supa.rpc('save_handover', { p_id: hid, p_fields: fields, p_refs: list })).catch(e => { throw whoseErr(e); });
+  const toKey = SK.whose.keyOf(toUser ? { user: toUser } : { name: toName });
+  store.mutate(mm => {
+    const before = (mm.handovers || {})[hid];
+    (mm.handovers = mm.handovers || {})[hid] = toHandover({ id: hid, user_id: seller, to_user: toUser, to_name: toName, given_on: givenOn,
+      amount_all: fields.amount_all, fee_all: fields.fee_all, notes: fields.notes, created_by: before ? before.createdBy : userId,
+      created_at: before ? new Date(before.createdAt).toISOString() : new Date().toISOString() });
+    mm.handoverItems = (mm.handoverItems || []).filter(i => i.handoverId !== hid)
+      .concat(list.map(ref => toHandoverItem({ handover_id: hid, user_id: seller, ref, to_key: toKey, lek: ref in kept ? kept[ref] : null })));
+  });
+  /* the other side hears it: handed over, never how much */
+  if (!id) await tellAbout(seller === userId ? toUser : seller, seller === userId ? 'I handed over the money of the tickets I sold for you: see Money in the app.'
+    : 'I noted that you handed over the money of the tickets you sold for me.', null);
+  return hid;
+}
+
+/* a handover deleted (by the seller or the teammate it went to): its items are owed again */
+export async function dropHandover(id) {
+  const h = ((store.mirror && store.mirror.handovers) || {})[id];
+  if (!h) throw new Error('That handover is gone already.');
+  const userId = me();
+  if (h.userId !== userId && h.toUser !== userId) throw new Error('Only the seller, or the teammate it went to, deletes it.');
+  await must(supa.rpc('drop_handover', { p_id: id })).catch(e => { throw whoseErr(e); });
+  store.mutate(mm => {
+    if (mm.handovers) delete mm.handovers[id];
+    mm.handoverItems = (mm.handoverItems || []).filter(i => i.handoverId !== id);
+  });
+}
+
+/* ---------------- transfer (selling for others, phase 2) -------------
+ * A lot of yours, or some of its tickets, handed to a teammate for good
+ * (lib/transfers.js). You offer it; they accept it with one of their own
+ * buying accounts (the database moves the lot, or makes a new one for the
+ * part: accept_transfer) or decline it; you can take it back while it
+ * waits. Its PDFs follow: the new owner's app moves each into their own
+ * folder (moveStrayPdfs). Written only through the database's
+ * offer_transfer, cancel_transfer, decline_transfer and accept_transfer.
+ * The messages name the event and how many tickets, never an amount (D7). */
+
+function transferErr(e) {
+  const msg = String((e && e.message) || e);
+  if (/(offer_transfer|cancel_transfer|decline_transfer|accept_transfer|transfer_offers|transfers)/.test(msg) && /does not exist|schema cache|could not find/i.test(msg)) {
+    return new Error('Run schema.sql again in Supabase: this database does not know transfers yet.');
+  }
+  if (/transfer_frozen/.test(msg)) return new Error('A frozen lot stays counted: it cannot be handed over.');
+  if (/transfer_shared/.test(msg)) return new Error('A shared lot cannot be handed over: the share splits it its own way.');
+  if (/transfer_busy/.test(msg)) return new Error('Some of those tickets are listed or sold now: hand over fewer.');
+  if (/transfer_listed/.test(msg)) return new Error('A ticket picked is on a listing that is up: take it off first (or sell it for them instead).');
+  if (/transfer_sold/.test(msg)) return new Error('A ticket picked is sold, reserved or shared now: only free tickets are handed over.');
+  if (/transfer_tickets|transfer_qty/.test(msg)) return new Error('That lot has changed since: open it again.');
+  if (/transfer_waiting/.test(msg)) return new Error('This lot has an offer waiting already: take that back first.');
+  if (/transfer_to/.test(msg)) return new Error('Hand it to a teammate who is on the team.');
+  if (/transfer_account/.test(msg)) return new Error('Pick one of your own buying accounts.');
+  if (/transfer_serial/.test(msg)) {
+    const no = /numbered (.+?) already/.exec(msg);
+    return new Error(`You have a ticket numbered ${no ? no[1] : 'the same'} already: one of the two is wrong, so it was not taken.`);
+  }
+  if (/transfer_lot/.test(msg)) return new Error('The new lot could not be made: try again.');
+  if (/transfer_not_yours/.test(msg)) return new Error('Only its owner hands a lot over.');
+  if (/transfer_gone/.test(msg)) return new Error('That offer is gone: taken back, or the lot was deleted.');
+  if (/not_member/.test(msg)) return new Error('Only the team hands tickets over.');
+  return e instanceof Error ? e : new Error(msg);
+}
+
+/* the offers, fresh: yours and the ones to you (transfer_offers) */
+async function refreshTransfers() {
+  const rows = await must(supa.from('transfer_offers').select('*'));
+  store.mutate(mm => { mm.transfers = Object.fromEntries((rows || []).map(r => [String(r.id), toTransfer(r)])); });
+}
+
+/* the event, as a message names it: the event the team knows, or the lot's own title */
+const offerWhere = x => (!x.eventKey && x.eventTitle ? ` (${x.eventTitle})` : '');
+
+/* Offer a lot of yours to a teammate (to: their user id): ticketIds, the
+ * tickets it hands over (a lot of tickets); qty, how many (a lot with no
+ * tickets). An offer already waiting on the lot is changed. -> its id */
+export async function offerTransfer({ lotId, to, ticketIds = [], qty = null } = {}) {
+  const userId = me();
+  const m = store.mirror;
+  const can = transferable(m, lotId, userId);
+  if (!can.ok) throw new Error(can.why);
+  const toUser = String(to || '');
+  if (!toUser) throw new Error('Pick the teammate it goes to.');
+  if (toUser === userId) throw new Error('It is yours already.');
+  const team = new Set((m.members || []).map(x => x.userId));
+  if (team.size && !team.has(toUser)) throw new Error('That teammate is not on the team any more.');
+  let pick = [], n;
+  if (can.counted) {
+    n = Math.round(Number(qty));
+    if (!(n >= 1 && n <= can.free)) throw new Error(`Hand over 1 to ${can.free} of its tickets: the rest are listed or sold.`);
+  } else {
+    const free = new Set(can.rows.filter(r => !r.busy).map(r => r.ticket.id));
+    pick = [...new Set((ticketIds || []).map(String).filter(Boolean))];
+    if (!pick.length) throw new Error('Tick the tickets it hands over.');
+    if (pick.some(id => !free.has(id))) throw new Error('Only free tickets are handed over: not sold, reserved, shared or listed.');
+    n = pick.length;
+  }
+  const before = offerOn(m, lotId);
+  const id = before ? before.id : U.newId('x');
+  await must(supa.rpc('offer_transfer', { p_id: id, p_purchase: lotId, p_to: toUser, p_tickets: pick, p_qty: can.counted ? n : null }))
+    .catch(e => { throw transferErr(e); });
+  await refreshTransfers().catch(() => {});
+  /* they hear it once: a changed offer to the same teammate is no news */
+  if (!before || before.toUser !== toUser) {
+    await tellAbout(toUser, `I am handing you ${U.plural(n, 'ticket')}${offerWhere(can.lot)}: accept ${n === 1 ? 'it' : 'them'} in the app's Inbox, with one of your buying accounts.`, can.lot.eventKey);
+  }
+  return id;
+}
+
+/* your offer taken back while it waits (no message: it never reached them as anything but an offer) */
+export async function cancelTransfer(id) {
+  const o = ((store.mirror && store.mirror.transfers) || {})[id];
+  if (!o) throw new Error('That offer is gone already.');
+  if (o.userId !== me()) throw new Error('Only who made the offer takes it back.');
+  await must(supa.rpc('cancel_transfer', { p_id: id })).catch(e => { throw transferErr(e); });
+  store.mutate(mm => { if (mm.transfers) delete mm.transfers[id]; });
+}
+
+/* an offer to you declined: the lot stays theirs */
+export async function declineTransfer(id) {
+  const o = ((store.mirror && store.mirror.transfers) || {})[id];
+  if (!o) throw new Error('That offer is gone already.');
+  if (o.toUser !== me()) throw new Error('That offer is not to you.');
+  await must(supa.rpc('decline_transfer', { p_id: id })).catch(e => { throw transferErr(e); });
+  store.mutate(mm => { if (mm.transfers) delete mm.transfers[id]; });
+  await tellAbout(o.userId, `I declined the ${U.plural(o.tickets, 'ticket')} you offered me${offerWhere(o)}: ${o.tickets === 1 ? 'it stays' : 'they stay'} yours.`, o.eventKey);
+}
+
+/* An offer to you accepted, with one of your buying accounts: the lot (or a
+ * new one for the part) is yours, with its tickets, its share of the cost
+ * and the order number; their notes stay with them. Its PDFs then move into
+ * your folder. -> the lot's id */
+export async function acceptTransfer(id, accountId) {
+  const userId = me();
+  const m = store.mirror;
+  const o = (m.transfers || {})[id];
+  if (!o) throw new Error('That offer is gone: taken back, or the lot was deleted.');
+  if (o.toUser !== userId) throw new Error('That offer is not to you.');
+  const acc = (m.accounts || {})[accountId];
+  if (!acc || acc.userId !== userId) throw new Error('Pick one of your own buying accounts.');
+  const lotId = await must(supa.rpc('accept_transfer', { p_id: id, p_account: accountId, p_new_lot: U.newId('p') }))
+    .catch(e => { throw transferErr(e); });
+  const [lot, tickets] = await Promise.all([
+    must(supa.from('purchases').select('*').eq('id', lotId).single()),
+    must(supa.from('tickets').select('*').eq('purchase_id', lotId))
+  ]);
+  store.mutate(mm => {
+    if (mm.transfers) delete mm.transfers[id];
+    (mm.purchases = mm.purchases || {})[lot.id] = toPurchase(lot);
+    for (const r of tickets || []) (mm.tickets = mm.tickets || {})[r.id] = toTicket(r);
+  });
+  await moveStrayPdfs().catch(() => 0);
+  await tellAbout(o.userId, `I accepted the ${U.plural(o.tickets, 'ticket')} you handed me${offerWhere(o)}: ${o.tickets === 1 ? 'it is' : 'they are'} mine now.`, o.eventKey);
+  await store.syncNow().catch(() => {});
+  return String(lotId);
+}
+
+/* ---------------- events and venues ----------------------------------
+ * As the extension's bg/events.js. An event made with New event has no
+ * ticket site: never scanned, never requested; lots, listings, sales and
+ * the price list work on it like on any event. */
+
+const E = SK.events;
+/* the database's refusals (link_taken, slot_taken, bad_venue…) in words */
+const said = e => {
+  if (e && e.network) throw e;
+  const err = new Error(E.readable(e && e.message));
+  err.code = e && e.code;
+  throw err;
+};
+const problems = res => new Error(res.errors.join(' '));
+/* what the form sends, as SK.events.check takes it */
+function eventFields(fields, site) {
+  const f = Object.assign({}, fields || {}, { site: site || null });
+  if (!Array.isArray(f.links)) f.links = E.formLinks(f);
+  return f;
+}
+/* a saved event row into the mirror; -> the event with its venue and sections */
+function putEvent(row) {
+  const ev = toEvent(row);
+  store.mutate(m => { m.events[ev.key] = ev; });
+  return store.mirror.events[ev.key];
+}
+
+/* Phase 2 (plan 2.7), as the extension's bg/events.js: before an event gets
+ * a viagogo event it did not have, Save asks what already carries it
+ * elsewhere (link_event_items, a dry run with the form's viagogo numbers).
+ * Anything there and not confirmed: nothing is written, the answer is
+ * { confirm: counts, text } and the form asks. Confirmed ("Link and save"):
+ * written, then everything moved onto the event in one step, and synced.
+ * opts.purchases: your own lots to move too (a group with only a typed
+ * title). A database before phase 2 has no link_event_items: nothing is
+ * asked and nothing moves. */
+const noLinkFn = e => /link_event_items|PGRST202|Could not find the function/i.test((e && e.message) || '');
+async function linkItems(key, apply, purchases, ids) {
+  const args = { p_key: key, p_apply: !!apply, p_purchases: purchases || [] };
+  if (ids) args.p_ids = ids;
+  try {
+    return await must(supa.rpc('link_event_items', args));
+  } catch (e) {
+    if (e && e.network) throw e;
+    if (noLinkFn(e)) return null;
+    return said(e);
+  }
+}
+async function wouldMove(key, ids, purchases) {
+  if (!ids.length && !purchases.length) return null;
+  const counts = await linkItems(key, false, purchases, ids);
+  return counts && counts.total > 0 ? counts : null;
+}
+async function moveOnto(key, purchases) {
+  const moved = await linkItems(key, true, purchases);
+  if (moved && moved.total > 0) await store.syncNow().catch(() => {});
+  return moved;
+}
+const purchaseIds = opts => ((opts && opts.purchases) || []).map(String).filter(Boolean).slice(0, 500);
+
+/* New event. fields as SK.events.formOf gives them; opts: { confirmed, purchases }.
+ * -> { event, warnings, moved } | { confirm, text } */
+export async function createEvent(fields, opts = {}) {
+  const userId = me();
+  await store.syncNow();     // checked against the newest; the database checks again
+  const m = store.mirror;
+  const f = eventFields(fields, null);
+  const res = E.check(f, { events: m.events, venues: m.venues, now: Date.now() });
+  if (res.errors.length) throw problems(res);
+  const key = E.newKey();
+  const purchases = purchaseIds(opts);
+  if (!opts.confirmed) {
+    const counts = await wouldMove(key, E.vgIdsOf({ links: res.links }), purchases);
+    if (counts) return { confirm: counts, text: E.linkText(counts, { title: res.title }) };
+  }
+  const venue = (m.venues || {})[f.venueId] || null;
+  const date = E.dateText({ startsOn: f.startsOn, startsTime: f.startsTime });
+  const row = Object.assign({
+    key, site: null, site_id: null, title: res.title, date, sectors: [], cats: {},
+    extra: { info: U.splitEventTitle(res.title, { date, venue: venue ? venue.name : '' }) }, created_by: userId
+  }, E.eventRow({
+    venueId: f.venueId, kind: f.kind, details: res.details, titleAuto: !!f.titleAuto, startsOn: f.startsOn,
+    startsTime: f.startsTime || '', status: res.status, links: res.links, ticketUrl: res.ticketUrl,
+    faceCurrency: res.faceCurrency, notes: f.notes || ''
+  }));
+  const saved = await must(supa.from('events').insert([row]).select().single()).catch(said);
+  const event = putEvent(saved);
+  const moved = opts.confirmed ? await moveOnto(key, purchases) : null;
+  return { event: moved && moved.total ? store.mirror.events[key] || event : event, warnings: res.warnings, moved };
+}
+
+/* Edit event (both kinds): a ticket-site event keeps the site's title, date
+ * and sectors (viagogo guessing and the phone commands read them); the rest
+ * is anyone's on the team to change. A viagogo link it did not have asks
+ * first, as createEvent does. -> { event, warnings, moved } | { confirm, text } */
+export async function updateEvent(key, fields, opts = {}) {
+  me();
+  await store.syncNow();
+  const m = store.mirror;
+  const ev = m.events[key];
+  if (!ev) throw new Error('That event no longer exists.');
+  const f = eventFields(fields, ev.site);
+  const res = E.check(f, { events: m.events, venues: m.venues, key, now: Date.now() });
+  if (res.errors.length) throw problems(res);
+  const purchases = purchaseIds(opts);
+  const ids = E.vgIdsOf({ links: res.links });
+  const linking = E.newVgIds(E.vgIdsOf(ev), ids).length > 0 || purchases.length > 0;
+  if (linking && !opts.confirmed) {
+    const counts = await wouldMove(key, ids, purchases);
+    if (counts) return { confirm: counts, text: E.linkText(counts, { num: ev.num, title: ev.site ? ev.title : res.title }) };
+  }
+  const changes = E.eventRow({
+    venueId: f.venueId || null, kind: f.kind, details: res.details, startsOn: f.startsOn || '',
+    startsTime: f.startsTime || '', status: res.status, links: res.links, ticketUrl: res.ticketUrl,
+    faceCurrency: res.faceCurrency, notes: f.notes || ''
+  });
+  if (!ev.site) {
+    const venue = (m.venues || {})[f.venueId] || null;
+    changes.title = res.title;
+    changes.title_auto = !!f.titleAuto;
+    changes.date = E.dateText({ startsOn: f.startsOn, startsTime: f.startsTime });
+    changes.extra = Object.assign({}, ev.extra, { info: U.splitEventTitle(res.title, { date: changes.date, venue: venue ? venue.name : '' }) });
+  }
+  const saved = await must(supa.from('events').update(changes).eq('key', key).select().maybeSingle()).catch(said);
+  if (!saved) throw new Error('That event no longer exists.');
+  const event = putEvent(saved);
+  const moved = linking && opts.confirmed ? await moveOnto(key, purchases) : null;
+  return { event: moved && moved.total ? store.mirror.events[key] || event : event, warnings: res.warnings, moved };
+}
+
+/* Delete an event nobody on the team has an open request, a lot, a listing
+ * or a sale on (schema.sql delete_event counts them all, teammates' too).
+ * -> { deleted: true } | delete_event's { deleted: false, reason: 'in_use',
+ *    counts, by } (SK.events.inUseText says it; offer Archive) */
+export async function deleteEvent(key) {
+  me();
+  if (!store.mirror.events[key]) throw new Error('That event no longer exists.');
+  const answer = (await must(supa.rpc('delete_event', { p_key: key })).catch(said)) || { deleted: true };
+  if (answer.deleted === false && answer.reason === 'in_use') return answer;
+  store.mutate(m => { delete m.events[key]; prune(m); });
+  return { deleted: true };
+}
+
+/* A ticket site on a hand-made event (phase 3, plan 6.4 in the extension):
+ * the hand-made event merged into a ticket-site event a PC has added (a
+ * phone cannot load a ticket site), through schema.sql merge_into_site_event
+ * alone. In one step everything on it moves there, everyone's; the site
+ * event's key stays, and its #number is the one people know unless the site
+ * event already has things of its own.
+ * mergePreview: the dry run in words, nothing merged -> { text, num }
+ * mergeEvents: -> { key, num, text } */
+const noMergeFn = e => /merge_into_site_event|PGRST202|Could not find the function/i.test((e && e.message) || '');
+async function mergeRpc(from, into, dry) {
+  me();
+  try {
+    return await must(supa.rpc('merge_into_site_event', { p_from: from, p_into: into, p_dry: !!dry }));
+  } catch (e) {
+    if (e && e.network) throw e;
+    if (noMergeFn(e)) throw new Error('The database cannot merge events yet: run the new supabase/schema.sql in Supabase first.');
+    return said(e);
+  }
+}
+export async function mergePreview(from, into) {
+  await store.syncNow();
+  const m = store.mirror;
+  const a = m.events[from], b = m.events[into];
+  if (!a || !b) throw new Error(E.mergeRefused({ reason: 'gone' }));
+  if (a.site) throw new Error(E.mergeRefused({ reason: 'not_hand_made' }));
+  if (!b.site) throw new Error(E.mergeRefused({ reason: 'no_site' }));
+  const dry = await mergeRpc(from, into, true);
+  if (!dry || dry.dry !== true) throw new Error(E.mergeRefused(dry));
+  return { text: E.mergeText(dry, a, b), num: dry.num };
+}
+export async function mergeEvents(from, into) {
+  const answer = await mergeRpc(from, into, false);
+  if (!answer || answer.merged !== true) throw new Error(E.mergeRefused(answer));
+  store.mutate(m => { delete m.events[from]; prune(m); });
+  /* full: the moved lots, listings, sales and prices, and the site event as it is now */
+  await store.syncNow({ full: true }).catch(() => {});
+  return { key: answer.key, num: answer.num, text: E.mergedText(answer, store.mirror.events[answer.key] || { key: answer.key }) };
+}
+
+/* New venue / Edit venue: fields left out stay as they are; sections from
+ * sectionsText (the editor's lines) or a list. -> { venue, warnings } */
+export async function saveVenue(fields) {
+  me();
+  await store.syncNow();
+  const m = store.mirror;
+  const f = Object.assign({}, fields || {});
+  const was = f.id ? (m.venues || {})[f.id] : null;
+  if (f.id && !was) throw new Error('That venue no longer exists.');
+  if (!f.tz) f.tz = was ? was.tz : E.DEFAULT_TZ;
+  const res = E.venueCheck(f, m.venues);
+  if (res.errors.length) throw problems(res);
+  const withSections = f.sections !== undefined || typeof f.sectionsText === 'string';
+  const row = E.venueRow(Object.assign({}, f, {
+    name: res.name, city: res.city, country: res.country, tz: res.tz, sections: withSections ? res.sections : undefined
+  }));
+  const saved = was
+    ? await must(supa.from('venues').update(row).eq('id', was.id).select().maybeSingle()).catch(said)
+    : await must(supa.from('venues').insert([Object.assign({ id: U.newId('v') }, row)]).select().single()).catch(said);
+  if (!saved) throw new Error('That venue no longer exists.');
+  const venue = toVenue(saved);
+  store.mutate(mm => { (mm.venues = mm.venues || {})[venue.id] = venue; });
+  return { venue, warnings: res.warnings };
+}
+
+/* only while no event is at it (the database refuses too) */
+export async function deleteVenue(id) {
+  me();
+  await store.syncNow();
+  const m = store.mirror;
+  const v = (m.venues || {})[id];
+  if (!v) throw new Error('That venue no longer exists.');
+  const at = Object.values(m.events).filter(e => e.venueId === id).sort((a, b) => (a.num || 0) - (b.num || 0));
+  if (at.length) {
+    const names = at.slice(0, 5).map(e => `#${e.num} ${e.title || e.key}`).join(', ') + (at.length > 5 ? ` +${at.length - 5}` : '');
+    throw new Error(`${U.plural(at.length, 'event')} ${at.length === 1 ? 'is' : 'are'} at ${v.name}: ${names}. Move ${at.length === 1 ? 'it' : 'them'} to another venue first.`);
+  }
+  await must(supa.from('venues').delete().eq('id', id)).catch(said);
+  store.mutate(mm => { if (mm.venues) delete mm.venues[id]; });
+  return { deleted: true };
+}
+
 /* ---------------- buy tracker ------------------------------------------
  * Your ticket-site accounts and what each bought: yours alone (the database
  * shows them to nobody else). Limits are team settings, as they are the
@@ -786,6 +1287,7 @@ export async function setSectorPrice(eventKey, sectorId, amount, currency) {
 
 /* the database before the inventory's columns: say what to do, not PostgREST's words */
 const needSchema = e => {
+  if (/bought_from/i.test(String(e && e.message))) throw new Error('Run schema.sql again in Supabase: this database has no "Bought on" yet (2026-12-04).');
   if (/assigned|vg_event_id|event_title|'section'|purchases_event_check|event_key.*null/i.test(String(e && e.message))) {
     throw new Error('Run schema.sql again in Supabase: this database has no inventory lots yet.');
   }
@@ -862,6 +1364,16 @@ function cleanAssigned(a, qty) {
   return out;
 }
 
+/* Bought on: what the sheet says; a new lot without it, the event's ticket
+ * site, else the seller of your newest lot that names one */
+function boughtFromOf(fields, ev, userId) {
+  if (fields.boughtFrom !== undefined) return { bought_from: String(fields.boughtFrom || '').trim().slice(0, 60) };
+  if (fields.id) return {};
+  const mine = Object.values(store.mirror.purchases || {}).filter(p => p.userId === userId && p.boughtFrom)
+    .sort((a, b) => String(b.boughtOn).localeCompare(String(a.boughtOn)));
+  return { bought_from: E.sellerDefault(ev, mine.length ? mine[0].boughtFrom : '') };
+}
+
 const ticketsOfLot = id => Object.values((store.mirror && store.mirror.tickets) || {}).filter(t => t.purchaseId === id);
 
 /* a lot's row, from the sheet's fields; tickets: its tickets (or PDF pages),
@@ -892,7 +1404,7 @@ function purchaseRow(fields, userId, tickets) {
     order_ref: String(fields.orderRef || '').trim(),
     notes: String(fields.notes || '').trim(),
     assigned: cleanAssigned(fields.assigned, qty)
-  }, spentOf(fields, { price, currency, qty, boughtOn }, tickets));
+  }, boughtFromOf(fields, fields.eventKey ? store.mirror.events[fields.eventKey] : null, userId), spentOf(fields, { price, currency, qty, boughtOn }, tickets));
 }
 
 /* after a lot is saved: the price list learns its price, its request follows it */
@@ -1708,9 +2220,11 @@ export async function ticketFile(id) {
  * Your own data only, and safe to run again: a sale whose Seats name its
  * tickets marks them, and so does a reservation; a confirmed reservation
  * that only one sale can be joins it (as the database would); a status set
- * by hand whose facts have changed since is cleared; PDFs 7 days past their event go (the ticket stays, with "PDF
+ * by hand whose facts have changed since is cleared; the PDFs of tickets
+ * handed to you move into your folder; PDFs 7 days past their event go (the ticket stays, with "PDF
  * deleted after the event"); once a day, files no ticket points at any
- * more go too (a lot deleted with its event on a PC, say). */
+ * more go too (a lot deleted with its event on a PC, say; never one a
+ * ticket you handed over still points at, until its new owner moves it). */
 
 const SWEEP_KEY = 'st:pdf-sweep';
 let tidying = null;
@@ -1718,7 +2232,7 @@ let tidying = null;
 export function afterSync() {
   if (tidying || !store.user || store.demo || !store.mirror || !store.mirror.fingerprints || store.mirror.fingerprints.tickets === undefined) return tidying;
   tidying = (async () => {
-    for (const [what, run] of [['match sales', autoSell], ['match reservations', autoReserve], ['join reservations', autoJoin], ['stale pins', clearStalePins], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
+    for (const [what, run] of [['match sales', autoSell], ['match reservations', autoReserve], ['join reservations', autoJoin], ['stale pins', clearStalePins], ['moved PDFs', moveStrayPdfs], ['old PDFs', dropOldPdfs], ['orphan PDFs', sweepPdfs]]) {
       try { await run(); } catch (e) { console.warn('[seat-tracker] ' + what + ':', e.message); }
     }
   })().finally(() => { tidying = null; });
@@ -1777,6 +2291,29 @@ async function clearStalePins() {
   return ids.length;
 }
 
+/* Tickets handed to you (acceptTransfer) whose PDF is still in the folder
+ * of who handed them over: each one moved into yours (download, upload,
+ * point the ticket at it, delete the old one; the database lets whoever
+ * holds the ticket now read and delete its file: holds_file). One that
+ * fails stays where it is, still readable, and moves next time; an old copy
+ * left behind goes with its first owner's sweep. -> how many moved */
+async function moveStrayPdfs() {
+  const userId = me();
+  let n = 0;
+  for (const t of strayFiles(Object.values(store.mirror.tickets || {}), userId)) {
+    try {
+      const blob = await must(supa.storage.from('tickets').download(t.filePath));
+      const path = ticketPath(userId, t.id);
+      await must(supa.storage.from('tickets').upload(path, blob, { contentType: 'application/pdf', upsert: true }));
+      const row = await must(supa.from('tickets').update({ file_path: path }).eq('id', t.id).eq('user_id', userId).select().single());
+      store.mutate(m => { m.tickets[row.id] = toTicket(row); });
+      await supa.storage.from('tickets').remove([t.filePath]).catch(() => null);
+      n++;
+    } catch (e) { console.warn('[seat-tracker] moving a PDF:', e.message); }
+  }
+  return n;
+}
+
 async function dropOldPdfs(now = Date.now()) {
   const userId = me();
   const v = store.view;
@@ -1802,7 +2339,16 @@ async function sweepPdfs(now = Date.now()) {
   const count = Number(String(store.mirror.fingerprints.tickets || '').split('|').pop());
   if (!Number.isFinite(count) || count !== mine.length) return 0;
   const files = await must(supa.storage.from('tickets').list(userId, { limit: 1000 }));
-  const gone = orphanFiles({ files, tickets: mine, now });
+  let gone = orphanFiles({ files, tickets: mine, now });
+  if (gone.length) {
+    /* a ticket you handed over keeps its file here until its new owner's app
+     * moves it: the database says which still have a ticket (a database
+     * without file_in_use yet has no transfers either) */
+    const used = await must(supa.rpc('file_in_use', { p_names: gone.map(f => `${userId}/${f.name}`) }))
+      .catch(e => (/file_in_use|PGRST202|Could not find the function/i.test(String(e && e.message)) ? [] : null));
+    if (used === null) return 0;
+    gone = inUseKept(gone, used, userId);
+  }
   if (gone.length) await must(supa.storage.from('tickets').remove(gone.map(f => `${userId}/${f.name}`)));
   try { localStorage.setItem(key, String(now)); } catch (e) { /* private mode */ }
   return gone.length;

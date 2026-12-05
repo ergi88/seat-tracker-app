@@ -476,7 +476,7 @@ test('the view: each sale\'s stage, and the money pipeline', () => {
   const total = SK.stages.MONEY.reduce((n, k) => n + v.pipeline[k].sales, 0);
   assert.equal(total, v.sales.length);
   assert.deepEqual(pipelineOf([{ stage: 'done', tickets: 2, money: { payoutL: 100 } }, { stage: 'done', tickets: 1, money: {} }, { stage: 'x' }]).done,
-    { key: 'done', sales: 2, tickets: 3, lek: 100, noLek: 1 });
+    { key: 'done', sales: 2, tickets: 3, lek: 100, noLek: 1, others: { sales: 0, tickets: 0, lek: 0 } });
 });
 
 /* ---------------- tickets before their PDF ---------------- */
@@ -577,4 +577,56 @@ test('a confirmed reservation whose sale is read is that sale: no lot behind it 
   const inv = run({ listings: [listing('L1', 2)], sales: [s], reservations: [res('R1', 'L1', 2, { confirmedAt: NOW })] });
   assert.deepEqual(inv.toBuy.map(e => [e.sold, e.listed, e.reserved, e.qty]), [[2, 2, 0, 4]]);
   assert.deepEqual(inv.reservations.map(x => [x.r.id, x.sales.length, x.noLot]), [['R1', 1, 0]]);
+});
+
+/* ---------------- selling for someone else (SK.whose) ---------------- */
+
+test('the same split on a PC and here: SK.whose.allocate takes the very tickets and lots lots.js does', () => {
+  const old = lot(3, 1000, { listings: { L1: 3 } });
+  const p = lot(4, 2575, {});
+  const q = lot(2, 1500, { sales: { S9: 1 } });
+  const t = tix(p.id, 4, i => (i === 1 ? { saleId: 'S2' } : i === 3 ? { reservationId: 'R1' } : {}));
+  const rows = {
+    purchases: [p, old, q], tickets: t, links: on('L1', ...t.map(x => x.id)),
+    listings: [listing('L1', 2), listing('L2', 3, { statusKind: 'deactivated' })],
+    sales: [sale('S1', 2, 9000, { listingId: 'L1', soldOn: '2026-11-08' }), sale('S2', 2, 9000, { listingId: 'L1', soldOn: '2026-11-09' }),
+      sale('S3', 3, 9000, { listingId: 'L1', soldOn: '2026-11-10' }), sale('S9', 2, 4000, { soldOn: '2026-11-11' })],
+    reservations: [res('R1', 'L1', 1)]
+  };
+  const inv = run(rows);
+  const a = SK.whose.allocate(rows);
+  const app = Object.fromEntries(Object.entries(inv.saleLots).map(([id, list]) => [id,
+    list.flatMap(x => (x.tickets ? x.tickets.map(e => e.ticket.id) : [`${x.lot.id}x${x.qty}`])).sort()]));
+  const pc = Object.fromEntries(Object.entries(a.sales).filter(([, o]) => o.tickets.length || o.lots.length)
+    .map(([id, o]) => [id, [...o.tickets.map(x => x.id), ...o.lots.map(z => `${z.lot.id}x${z.qty}`)].sort()]));
+  assert.deepEqual(pc, app, 'every sale took the same tickets and lots');
+  const listedApp = inv.cover.L1.lots.flatMap(x => (x.tickets ? x.listedTickets.map(e => e.ticket.id) : x.listed ? [`${x.lot.id}x${x.listed}`] : [])).sort();
+  const listedPc = [...a.listings.L1.tickets.map(x => x.id), ...a.listings.L1.lots.map(z => `${z.lot.id}x${z.qty}`)].sort();
+  assert.deepEqual(listedPc, listedApp, 'and the listing lists the same');
+  assert.equal(a.sales.S9.rest, inv.toBuy.find(e => e.kind === 'sale').qty, 'what no lot covers is the same too');
+});
+
+test('whose each ticket is: the lot\'s mark, "mine" over it; To pass on until handed over; the totals count your own', () => {
+  const p = lot(4, 2000, {}, { forUser: 'u-ana', spentAll: 8000 });
+  const t = tix(p.id, 4, i => (i === 0 ? { saleId: 'S1' } : i === 3 ? { saleId: 'S1', forUser: 'u-me', userId: 'u-me' } : {}));
+  const deposited = { listingId: 'L1', money: { payoutL: 18000, depositId: 'd1' } };
+  const x = { purchases: [Object.assign({ userId: 'u-me' }, p)], tickets: t, links: on('L1', t[1].id, t[2].id), listings: [listing('L1', 2)],
+    sales: [sale('S1', 2, 18000, deposited)] };
+  const inv = run(x);
+  const l = inv.lotById[p.id];
+  assert.deepEqual(l.tickets.map(e => (e.who ? e.who.user : 'own')), ['u-ana', 'u-ana', 'u-ana', 'own']);
+  assert.deepEqual(l.tickets.map(e => e.status.key), ['to_pass_on', 'listed', 'listed', 'done'], 'Ana\'s sold one: in your bank, hers to pass on');
+  assert.deepEqual(l.forOthers.map(o => [o.key, o.qty, o.sold]), [['u-ana', 3, 1]]);
+  assert.deepEqual([l.own.qty, l.own.sold, l.own.costL, l.own.payoutL], [1, 1, 2000, 9000], 'your own ticket: its cost and what it brought');
+  const g = inv.groups[0].total;
+  assert.deepEqual([g.bought, g.sold, g.listed, g.spentL, g.payoutL], [1, 1, 0, 2000, 9000], 'the event\'s totals: yours only');
+  /* handed over: done */
+  const h = { id: 'h1', toUser: 'u-ana', items: [{ ref: 's:S1', toKey: 'u-ana' }] };
+  const after = run(Object.assign({}, x, { handed: SK.whose.coverOf([h]) }));
+  assert.equal(after.lotById[p.id].tickets[0].status.key, 'done');
+  /* a counted lot for someone outside the team, sold elsewhere: to pass on, and in nobody's totals */
+  const c = lot(2, 1000, { other: [{ id: 'o1', qty: 2, lek: 5000, on: '2026-11-10' }] }, { forName: 'Uncle Tom' });
+  const inv2 = run({ purchases: [c] });
+  assert.deepEqual(inv2.lotById[c.id].statuses, { to_pass_on: 2 });
+  assert.deepEqual([inv2.groups[0].total.bought, inv2.groups[0].total.payoutL, inv2.groups[0].total.lots], [0, 0, 0]);
 });

@@ -13,7 +13,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { setArchived } from '../lib/actions.js';
+  import { setArchived, deleteEvent } from '../lib/actions.js';
   import { ago, clock, plural, fromToday, longDay, when } from '../lib/fmt.js';
 
   let { key } = $props();
@@ -22,6 +22,8 @@
 
   const v = $derived(store.view);
   const ev = $derived(v ? v.events.find(e => e.key === key) : null);
+  /* made with New event: no ticket site, so no requests and no scans */
+  const hand = $derived(!!ev && !ev.hasSite);
   const mine = $derived(v ? v.requests.filter(r => r.eventKey === key) : []);
   const open = $derived(mine.filter(r => !r.done));
   const done = $derived(mine.filter(r => r.done));
@@ -53,9 +55,24 @@
     try { localStorage.setItem(TAB_KEY, k); } catch (e) { /* this visit only */ }
     if (stuck && sc && anchor) requestAnimationFrame(() => { sc.scrollTop += anchor.getBoundingClientRect().top - stuckAt; });
   }
+  /* the tab shown: an event with no ticket site has no Requests tab */
+  const cur = $derived(hand && tab === 'requests' ? 'buy' : tab);
+  const TABS = $derived(ev ? [['requests', 'Requests', open.length], ['buy', 'Buy', ev.buys.total], ['sectors', 'Sectors', ev.sectors.length], ['sold', 'Sold', ev.lastSales.length]]
+    .filter(([k]) => !(hand && k === 'requests')) : []);
   /* a filter whose last request went away falls back to all */
   $effect(() => { if (only !== 'all' && !tally[only]) only = 'all'; });
   const venue = $derived(venueFor(ev));
+  /* phase 3: a ticket-site event this hand-made one looks like (the same
+   * venue and day, or the same viagogo event), said on its page */
+  const twin = $derived.by(() => {
+    if (!v || !ev || !hand) return null;
+    for (const e of v.events) {
+      if (!e.hasSite || e.archived) continue;
+      const hit = SK.events.lookAlikes(e, [ev])[0];
+      if (hit) return SK.events.lookAlikeText(e, ev, hit.why);
+    }
+    return null;
+  });
 
   /* the Sold tab: a period, the map of what sold where in it, then the list */
   let soldPeriod = $state('all');                 // all | today | week
@@ -73,7 +90,7 @@
     const needle = SK.util.normKey(q);
     let list = ev.sectors;
     if (needle) list = list.filter(s => SK.util.normKey(`${s.code} ${s.name}`).includes(needle));
-    else if (!showAllSectors) list = list.filter(s => s.wanted || (s.summary && s.summary.available > 0));
+    else if (!showAllSectors && !hand) list = list.filter(s => s.wanted || (s.summary && s.summary.available > 0));
     return list.slice().sort((a, b) => (b.wanted - a.wanted) || ((b.summary?.available || 0) - (a.summary?.available || 0)) || String(a.code).localeCompare(String(b.code), 'en', { numeric: true }));
   });
 
@@ -83,6 +100,24 @@
       store.toast(ev.archived ? 'Event archived' : 'Event back in the list');
     } catch (e) { store.toast(e.message, { tone: 'bad' }); }
   }
+
+  /* Delete: only while nobody on the team has an open request, a lot, a
+   * listing or a sale on it (schema.sql delete_event); else it says what is
+   * there and offers Archive (for you only) */
+  let inUse = $state('');
+  let deleting = $state(false);
+  async function remove() {
+    if (!confirm(`Delete #${ev.num} ${ev.info.name} for the whole team?`)) return;
+    deleting = true;
+    inUse = '';
+    try {
+      const name = `#${ev.num} ${ev.info.name}`;
+      const res = await deleteEvent(key);
+      if (res.deleted === false) { inUse = SK.events.inUseText(res); return; }
+      store.toast(`${name} deleted`);
+      router.back('#/events');
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { deleting = false; }
+  }
 </script>
 
 <Page title={ev ? ev.info.name : 'Event'} subtitle={ev ? `[${ev.num}] · ${ev.siteLabel}` : ''}
@@ -90,7 +125,8 @@
   {#snippet actions()}
     {#if ev}
       {#if ev.url}<a class="icon-btn" href={ev.url} target="_blank" rel="noopener" aria-label="Open on {ev.siteLabel}"><Icon name="external" /></a>{/if}
-      <button class="icon-btn" onclick={() => router.go(href.add(key))} aria-label="Add a request"><Icon name="plus" /></button>
+      <button class="icon-btn" onclick={() => router.openSheet({ kind: 'event', eventKey: key })} aria-label="Edit event"><Icon name="edit" /></button>
+      {#if !hand}<button class="icon-btn" onclick={() => router.go(href.add(key))} aria-label="Add a request"><Icon name="plus" /></button>{/if}
     {/if}
   {/snippet}
 
@@ -112,17 +148,34 @@
             {#if ev.time !== null}<span class="rel" class:past={/ago|yesterday/.test(fromToday(ev.time))}>{fromToday(ev.time)}</span>{/if}
           </span>
         {/if}
+        {#if ev.tba && !ev.info.time}<span class="line"><Icon name="clock" size={15} />time TBA</span>{/if}
         {#if ev.info.venue}<span class="line venue"><Icon name="pin" size={15} /><span>{ev.info.venue}</span></span>{/if}
+        {#if ev.venue && ev.venue.tz !== SK.events.DEFAULT_TZ}<span class="muted small">local time, {ev.venue.tz}</span>{/if}
+        {#if ev.status !== 'scheduled'}<span><span class="pill bad">{ev.statusLabel}</span></span>{/if}
       </div>
     </div>
 
     <div class="chips">
       {#if ev.vgEventId}<a class="chip sell" href={'https://www.viagogo.com/E-' + ev.vgEventId} target="_blank" rel="noopener" title="This event's page on viagogo">viagogo event <Icon name="external" size={14} /></a>{/if}
       {#if ev.sellUrl}<a class="chip sell" href={ev.sellUrl} target="_blank" rel="noopener" title="viagogo's own Sell page for this event">Sell on viagogo <Icon name="external" size={14} /></a>{/if}
-      <span class="chip"><Icon name="refresh" size={14} /> {ev.lastScanAt ? `scanned ${ago(ev.lastScanAt)}` : 'never scanned'}{ev.lastScanBy ? ` by ${ev.lastScanBy}` : ''}</span>
-      <span class="chip">{ev.autoEvery ? `auto-check every ${ev.autoEvery} min` : 'auto-check off'}</span>
-      {#if ev.scanner}<span class="chip accent">{ev.scanner} is scanning</span>{/if}
+      {#each ev.links.filter(l => l.href && !(l.market === 'viagogo' && l.id === ev.vgEventId)) as l (l.market + l.id + l.url)}
+        <a class="chip" href={l.href} target="_blank" rel="noopener">{SK.events.MARKETS[l.market]}{l.id ? ` ${l.id}` : ''} <Icon name="external" size={14} /></a>
+      {/each}
+      {#if ev.ticketUrl}<a class="chip" href={ev.ticketUrl} target="_blank" rel="noopener" title="Where the tickets are sold first">Original tickets <Icon name="external" size={14} /></a>{/if}
+      {#if hand}
+        <span class="chip">{ev.kindLabel} · no ticket site</span>
+      {:else}
+        <span class="chip"><Icon name="refresh" size={14} /> {ev.lastScanAt ? `scanned ${ago(ev.lastScanAt)}` : 'never scanned'}{ev.lastScanBy ? ` by ${ev.lastScanBy}` : ''}</span>
+        <span class="chip">{ev.autoEvery ? `auto-check every ${ev.autoEvery} min` : 'auto-check off'}</span>
+        {#if ev.scanner}<span class="chip accent">{ev.scanner} is scanning</span>{/if}
+      {/if}
     </div>
+
+    {#if ev.warnings.length}
+      <div class="banner low"><span>{#each ev.warnings as w}<span class="warn-line">{w}</span>{/each}
+        <button class="btn small" onclick={() => router.openSheet({ kind: 'event', eventKey: key })}>Edit event</button></span></div>
+    {/if}
+    {#if ev.notes}<p class="notes">{ev.notes}</p>{/if}
 
     {#if venue}
       <a class="stadium" href={href.map(key)} aria-label="Open the {venue.name} map">
@@ -148,12 +201,12 @@
 
     <div class="tab-anchor" bind:this={anchor}></div>
     <div class="tabs" bind:this={strip} role="tablist" aria-label="Event sections">
-      {#each [['requests', 'Requests', open.length], ['buy', 'Buy', ev.buys.total], ['sectors', 'Sectors', ev.sectors.length], ['sold', 'Sold', ev.lastSales.length]] as [k, label, n] (k)}
-        <button role="tab" aria-selected={tab === k} class:on={tab === k} onclick={() => pick(k)}>{label}{#if n}<span class="num">{n}</span>{/if}</button>
+      {#each TABS as [k, label, n] (k)}
+        <button role="tab" aria-selected={cur === k} class:on={cur === k} onclick={() => pick(k)}>{label}{#if n}<span class="num">{n}</span>{/if}</button>
       {/each}
     </div>
 
-    {#if tab === 'requests'}
+    {#if cur === 'requests'}
       {#if present.length > 1}
         <div class="filters" role="group" aria-label="Show requests by status">
           <button class:on={only === 'all'} onclick={() => (only = 'all')}>All <span class="num">{open.length}</span></button>
@@ -175,7 +228,7 @@
         <h2 class="section-title">Done · {done.length}</h2>
         {#each done as r (r.id)}<RequestCard {r} />{/each}
       {/if}
-    {:else if tab === 'buy'}
+    {:else if cur === 'buy'}
       <StockCard {ev} />
       <BuysCard {ev} />
 
@@ -187,7 +240,7 @@
           <Icon name="chev" size={18} />
         </button>
       </div>
-    {:else if tab === 'sold'}
+    {:else if cur === 'sold'}
       <!-- viagogo's "just sold" toasts for this event, saved by the extension on its sell pages -->
       <h2 class="section-title">Last sales on viagogo{ev.lastSales.length ? ` · ${ev.lastSales.length}` : ''}</h2>
       {#if ev.lastSales.length}
@@ -231,10 +284,10 @@
               </span>
             </button>
           {:else}
-            <div class="row muted small">{q ? 'No sector matches.' : 'No sector with free seats in the last scans.'}</div>
+            <div class="row muted small">{q ? 'No sector matches.' : hand ? 'Its venue has no sections yet: add them under Settings → Venues.' : 'No sector with free seats in the last scans.'}</div>
           {/each}
         </div>
-        {#if !q}
+        {#if !q && !hand}
           <button class="btn small linkish" onclick={() => (showAllSectors = !showAllSectors)}>
             {showAllSectors ? 'Only sectors with seats' : `Show all ${ev.sectors.length} sectors`}
           </button>
@@ -242,7 +295,14 @@
       </div>
     {/if}
 
+    {#if hand}
+      <!-- phase 3: merge it into the ticket-site event a PC has added -->
+      {#if twin}<div class="banner low twin"><span>{twin}</span></div>{/if}
+      <button class="btn block merge" onclick={() => router.openSheet({ kind: 'merge', from: key })}><Icon name="ticket" size={18} /> Same as a tracked event…</button>
+    {/if}
+    {#if inUse}<div class="banner low in-use"><span>{inUse}</span></div>{/if}
     <button class="btn block archive" onclick={archive}><Icon name="archive" size={18} /> {ev.archived ? 'Unarchive' : 'Archive for me'}</button>
+    <button class="btn block danger remove" onclick={remove} disabled={deleting}><Icon name="trash" size={18} /> {deleting ? 'Deleting…' : 'Delete event'}</button>
   {/if}
 </Page>
 
@@ -270,6 +330,15 @@
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); box-shadow: 0 1px 0 var(--line); }
   .chip.accent { background: var(--accent-soft); color: var(--accent); }
+  .warn-line { display: block; }
+  .warn-line + .btn, .warn-line:last-of-type + .btn { margin-top: 8px; }
+  .notes { margin: 12px 4px 0; white-space: pre-wrap; color: var(--muted); font-size: 14px; }
+  .in-use { margin-top: 18px; }
+  .twin { margin-top: 28px; }
+  .merge { margin-top: 28px; }
+  .twin + .merge { margin-top: 8px; }
+  .merge + .in-use, .merge + .archive { margin-top: 8px; }
+  .remove { margin-top: 8px; }
   .chip.sell { background: var(--accent); color: var(--bg); font-weight: 650; box-shadow: none; }
   .chip.sell:active { filter: brightness(.92); }
   /* the tabs under the map: stuck under the top bar while the page scrolls */
