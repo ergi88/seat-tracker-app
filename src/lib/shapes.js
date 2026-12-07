@@ -214,7 +214,7 @@ function assignedFrom(a) {
 }
 
 export const toSectorPrice = r => ({
-  amount: Number(r.amount), currency: r.currency || 'ALL', updatedBy: r.updated_by || null, updatedAt: time(r.updated_at)
+  amount: Number(r.amount), currency: r.currency || 'ALL', source: r.source || 'typed', updatedBy: r.updated_by || null, updatedAt: time(r.updated_at)
 });
 
 /* viagogo's "just sold" toast, as a sell page showed it (the team's) */
@@ -266,8 +266,14 @@ export const SPECS = [
     put: (m, r) => { m.sales[r.sale_id] = toSale(r); } },
   { name: 'teamPrices', table: 'team_prices', ts: 'seen_at', clear: m => { m.teamPrices = {}; },
     put: (m, r) => { m.teamPrices[r.listing_id] = toTeamPrice(r); } },
-  { name: 'fx', table: 'fx_rates', ts: 'updated_at', clear: m => { m.fx = {}; },
-    put: (m, r) => { m.fx[String(r.day).slice(0, 10)] = r.lek_per || {}; } },
+  /* fxAt: where each day's rates came from, when the source last changed them and when the team read them
+   * (iliria98.com every 12 hours since 2026-12-06; a day keeps its latest reading) */
+  { name: 'fx', table: 'fx_rates', ts: 'updated_at', clear: m => { m.fx = {}; m.fxAt = {}; },
+    put: (m, r) => {
+      const day = String(r.day).slice(0, 10);
+      m.fx[day] = r.lek_per || {};
+      (m.fxAt = m.fxAt || {})[day] = { source: r.source || '', ratesAt: r.rates_at ? Date.parse(r.rates_at) : 0, fetchedAt: r.updated_at ? Date.parse(r.updated_at) : 0 };
+    } },
   /* optional: a database without the buy tracker yet still syncs everything else */
   { name: 'accounts', table: 'buy_accounts', ts: 'updated_at', optional: true, clear: m => { m.accounts = {}; },
     put: (m, r) => { m.accounts[r.id] = toAccount(r); } },
@@ -285,7 +291,7 @@ export const SPECS = [
    * which needs its field: without it, every pull after a scan was stored
    * failed until a full one) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', field: 'vgScans', optional: true,
-    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at',
+    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at,summary',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
   /* the daily records of viagogo events: a day's scans, rolled up once the
@@ -368,7 +374,7 @@ export const specOf = name => SPECS.find(s => s.name === name);
 export function emptyMirror() {
   return {
     team: {}, profiles: {}, venues: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
-    listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
+    listings: {}, sales: {}, teamPrices: {}, fx: {}, fxAt: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
     handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {},

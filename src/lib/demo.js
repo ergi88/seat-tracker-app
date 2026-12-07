@@ -197,6 +197,9 @@ export function demoMirror(now = Date.now()) {
   m.teamPrices = {
     20000000003: { id: '20000000003', userId: MATE, eventKey: 'ebileta:2160', sectorId: '12', section: 'E106', row: '', status: 'Active', currency: 'USD', price: 79, tickets: 4, seenAt: now - 60 * min }
   };
+  /* the team's price list: E102's face value typed by hand (the listing score reads it before the
+   * site's); a section nobody holds, so what the lots and listings cost stays the site's price */
+  m.sectorPrices = { 'ebileta:2160': { 109: { eventKey: 'ebileta:2160', sectorId: '109', amount: 3500, currency: 'ALL', source: 'typed', updatedBy: ME, updatedAt: now - 3 * 86400000 } } };
   /* my viagogo sales: two events, a few sections, some with a buy price, some not paid yet */
   /* soldAt: viagogo's sale time, as it writes it (no time zone) */
   const sale = (id, sectorId, section, tickets, amount, daysAgo, extra) => ({ id, userId: ME, eventKey: 'ebileta:2160', sectorId, vgEventId: '161613530', listingId: null,
@@ -227,6 +230,7 @@ export function demoMirror(now = Date.now()) {
     l0: ls('l0', '12', 'E106', 3, 120, 30 * 3600000, 1)
   };
   m.fx = { [day]: { USD: 83.36, EUR: 96.5, RSD: 0.82, GBP: 111.2 } };
+  m.fxAt = { [day]: { source: 'iliria98.com', ratesAt: now - 2 * 3600000 } };
   m.devices = [
     { id: 'pc1', userId: ME, name: 'Office PC', lastSeen: now - 20000, version: '3.0.0' },
     { id: 'pc2', userId: MATE, name: "Alex's laptop", lastSeen: now - 3 * 3600000, version: '3.0.0' }
@@ -416,12 +420,23 @@ export function demoVgScans(now) {
   /* a day before the older one: a little dearer, and a few listings not up yet */
   const oldest = older.filter((r, i) => r.mine || i % 9 !== 5).map(r => (r.mine ? r : Object.assign({}, r, { price: r.price + 4 })));
   const ks = rows.filter((r, i) => i % 4 === 0).map(r => Object.assign({}, r, { k: 'T' + (r.price % 3), label: ['Tribuna Lindore', 'Tribuna Perëndimore', 'VIP'][r.price % 3] }));
-  return (lastVg = [
+  const list = [
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t1, newer, 'vg2'),
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0, older, 'vg1', 'Ana\'s PC'),
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0 - 24 * 3600000, oldest, 'vg0'),
     scan('161600003', null, 'Kosovo vs Sweden', 'Tue 17 Nov 2026 20:45', now - 26 * 3600000, ks, 'vg3', 'Ana\'s PC')
-  ]);
+  ];
+  /* each stored with its summary, against the one before it, as a PC stores them */
+  const M = SK.market;
+  list[2].summary = M.scanSummary(list[2], null);
+  list[1].summary = M.scanSummary(list[1], list[2]);
+  list[0].summary = M.scanSummary(list[0], list[1]);
+  /* Kosovo vs Sweden, tracked by no event: its score as Ana's PC had it (face values linked there) */
+  list[3].summary = Object.assign(M.scanSummary(list[3], null), { score: {
+    v: 1, score: 71.4, plus: false, state: 'scored', priced: 2, of: 3, margin: { pct: 0.15, from: 'default', n: 0, at: null },
+    sections: { T0: { score: 86.2, mult: 2.31, face: 4000, faceCur: 'ALL' }, T1: { score: 58.9, mult: 1.37, face: 6000, faceCur: 'ALL' } }
+  } });
+  return (lastVg = list);
 }
 
 /* The daily records of older days, as a PC rolls them up (core/market.js

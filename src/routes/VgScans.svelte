@@ -14,12 +14,14 @@
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { money, plural, when, day, fromToday } from '../lib/fmt.js';
-  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable } from '../lib/vgview.js';
+  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable,
+    scoreOf, teamListingsFor, listScore, sortGroups } from '../lib/vgview.js';
+  import { SK } from '../lib/sk.js';
 
   let { id = '' } = $props();
 
   const KEY = 'st:vgView';
-  const DEFAULTS = { layout: 'sections', onlyMine: false, instant: false, sort: 'section', qty: 0, price: 0, stands: [], kind: 'all', onlyChanged: true };
+  const DEFAULTS = { layout: 'sections', onlyMine: false, instant: false, sort: 'section', qty: 0, price: 0, stands: [], kind: 'all', onlyChanged: true, minScore: 0, listSort: 'recent' };
   const read = () => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } };
   let opts = $state(read());
   function set(changes) {
@@ -73,7 +75,11 @@
   const compared = $derived(pickedIds.map(k => rowsById[k]).filter(Boolean).sort((a, b) => a.at - b.at));
   const ready = $derived(pickedIds.length > 1 && compared.length === pickedIds.length);
   const cur = $derived(currencyOf(scan || compared[compared.length - 1]));
-  const L = $derived(scan ? listingsOf(scan, Object.assign({}, opts, { q }), { ev, bought }) : null);
+  /* the listing score (docs/plans/listing-score.md), as the drawer shows it: worked out from
+   * the tracked event's price list; with no tracked event, the score stored with the scan */
+  const S = $derived(scan && v ? scoreOf(scan, { ev, rates: (v.fx || {}).rates || {}, settings: v.settings.vgScore,
+    teamListings: teamListingsFor(v, id, ev), scans, lastSales: ev ? ev.lastSales : null }) : null);
+  const L = $derived(scan ? listingsOf(scan, Object.assign({}, opts, { q }), { ev, bought, score: S }) : null);
   const D = $derived(ready && compared.length === 2 ? changesOf(compared[0], compared[1], opts, { ev }) : null);
   const TL = $derived(ready && compared.length > 2 ? timelineOf(compared, opts, { ev }) : null);
   const short = ts => new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -86,6 +92,15 @@
     return `${Math.round(min / 1440)} days`;
   };
   const signed = (n, f) => (n > 0 ? '+' : n < 0 ? '−' : '±') + (f ? f(Math.abs(n)) : String(Math.abs(n)));
+  /* the score's words and colours, the drawer's */
+  const SCORE_MINS = [0, 50, 80, 90];
+  const scoreText = (n, plus) => SK.score.text(n, plus);
+  const band = n => (n === null || n === undefined ? '' : 'sc-' + SK.score.band(n));
+  const secScore = s => (S && S.sections[s.key]) || null;
+  const lstScore = r => (S && S.listings && S.listings[String(r.id)]) || null;
+  const plusOf = g => !!(g.latest && g.latest.summary && g.latest.summary.score && g.latest.summary.score.plus);
+  let scoreWhy = $state(false);
+  const groupsShown = $derived(v ? sortGroups(v.vgEvents, opts.listSort) : []);
   const price = n => money(n, cur);
   /* "12 → 10", or "12" when it did not move */
   const mv = (a, b, f = String) => { const t = x => (x === null || x === undefined ? '—' : f(x)); return a === b ? t(b) : `${t(a)} → ${t(b)}`; };
@@ -129,11 +144,18 @@
     {:else if !v.vgEvents.length}
       <div class="empty"><div class="big">🎟️</div><p>No stored scan yet. On a PC, open the event on viagogo with its filters off: the Seat Tracker drawer scans it and stores the scan for the team by itself, at most once an hour (or press Scan, then Save scan). The team's stored scans of each event show here, and older days as daily records.</p></div>
     {:else}
+      <div class="filters">
+        <select class="sort" value={opts.listSort || 'recent'} onchange={e => set({ listSort: e.currentTarget.value })} aria-label="Sort the events">
+          <option value="recent">Sort: Newest scan</option>
+          <option value="score">Sort: Best score</option>
+        </select>
+      </div>
       <div class="group list">
-        {#each v.vgEvents as g (g.vgEventId)}
+        {#each groupsShown as g (g.vgEventId)}
+          {@const gs = listScore(g)}
           <a class="row" href={href.vg(g.vgEventId)}>
             <span class="grow">
-              <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || 'viagogo ' + g.vgEventId}</span>
+              <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || 'viagogo ' + g.vgEventId}{#if gs !== null}<span class="score {band(gs)}" title="The score stored with its newest scan">Score {scoreText(gs, plusOf(g))}</span>{/if}</span>
               <span class="sub">{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{#if g.latest}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{:else}daily records only{/if}{g.days.length ? ` · ${plural(g.days.length, 'day')}` : ''}</span>
             </span>
             <Icon name="chev" size={18} />
@@ -202,6 +224,26 @@
           <div class:good={L.totals.withMine && L.totals.cheapestFor === L.totals.withMine}><b class="num">{L.totals.cheapestFor} / {L.totals.withMine}</b><span>cheapest where you list</span></div>
         </div>
 
+        {#if S && scan.complete}
+          <div class="score-block">
+            {#if S.state === 'review'}
+              <p class="score-line"><span><b class="sc-review">Under review</b> <span class="muted">no listings on viagogo</span></span></p>
+            {:else}
+              <p class="score-line">
+                <span>{#if S.state === 'unpriced'}<b>No score yet</b>{:else}<button class="score-btn {band(S.score)}" onclick={() => (scoreWhy = !scoreWhy)} title="How the event's score is made">Score {scoreText(S.score, S.plus)}</button>{#if S.best.length} · best {S.best.map(k => `${S.sections[k].label || k} ${scoreText(S.sections[k].score, S.sections[k].plus)}`).join(' · ')}{/if}{/if}</span>
+                <span class="muted">{S.priced} of {S.of} {S.of === 1 ? 'section' : 'sections'} priced{#if ev && S.priced < S.of && !S.snapshot} · <a href={href.event(ev.key)} title="Face values go on the event's price list">Add prices</a>{/if}</span>
+              </p>
+              {#if S.margin}<p class="small muted">{SK.score.marginLine(S.margin, v.settings.vgScore)}</p>{/if}
+              {#if S.snapshot}<p class="small muted">The score stored with this scan: no event here tracks this viagogo event, so its face values were the ones linked on the PC that stored it.</p>{/if}
+              {#if scoreWhy && S.state === 'scored'}
+                <p class="small score-why"><span class="muted">The sections' scores, weighted by the tickets listed in each; sections with no face value are left out.</span>
+                  {#each Object.entries(S.sections).filter(([, x]) => x.score !== null).sort(([, a], [, b]) => b.score - a.score) as [k, x] (k)}<span class={band(x.score)}>{x.label || k} {scoreText(x.score, x.plus)}{x.tickets ? ` · ${plural(x.tickets, 'ticket')}` : ''}</span>{/each}
+                </p>
+              {/if}
+            {/if}
+          </div>
+        {/if}
+
         <div class="seg" role="radiogroup" aria-label="Show the listings">
           <button role="radio" aria-checked={opts.layout !== 'price'} class:on={opts.layout !== 'price'} onclick={() => set({ layout: 'sections' })}>By section</button>
           <button role="radio" aria-checked={opts.layout === 'price'} class:on={opts.layout === 'price'} onclick={() => set({ layout: 'price' })}>By price</button>
@@ -235,6 +277,15 @@
           </div>
         {/if}
 
+        {#if S && S.state === 'scored' && (opts.layout !== 'price' || S.listings)}
+          <div class="filters">
+            <span class="lab">Score</span>
+            {#each SCORE_MINS as n (n)}
+              <button class:on={(L.minScore || 0) === n} onclick={() => set({ minScore: n })} title={n ? `Only ${opts.layout === 'price' ? 'listings' : 'sections'} scoring ${n} or more` : 'Every score, and sections with none'}>{n ? `${n}+` : 'Any'}</button>
+            {/each}
+          </div>
+        {/if}
+
         {#if opts.layout === 'price'}
           <div class="filters">
             <span class="lab">Tickets</span>
@@ -253,17 +304,18 @@
           {#if L.found.length}
             <div class="group">
               {#each L.found.slice(0, 300) as r, i (r.id + ':' + i)}
+                {@const lx = lstScore(r)}
                 <div class="lst" class:mine={r.mine}>
                   <span class="n num">{i + 1}</span>
                   <span class="grow">
-                    <span class="l1"><b class="num">{price(r.price)}</b> · {r.label}{r.row ? ` · Row ${r.row}` : ''}</span>
+                    <span class="l1"><b class="num">{price(r.price)}</b>{#if S && S.listings} <span class="mult {lx ? band(lx.score) : ''}" title="Its sell price (after the margin and viagogo's cut) over the section's face value">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if} · {r.label}{r.row ? ` · Row ${r.row}` : ''}</span>
                     <span class="l2">{qtyText(r)} {r.qtyMax === 1 ? 'ticket' : 'tickets'}{[r.mine ? 'yours' : '', ...(r.features || []), ...(r.tags || [])].filter(Boolean).map(x => ' · ' + x).join('')}</span>
                   </span>
                 </div>
               {/each}
             </div>
           {:else}
-            <p class="empty-line muted">No listing {opts.qty ? qtyWords(opts.qty) : 'for sale here'}{opts.instant ? ' with instant download' : ''}{L.group ? ' at this sector price' : ''}.</p>
+            <p class="empty-line muted">{L.minScore ? `No listing scores ${L.minScore}+ yet.` : `No listing ${opts.qty ? qtyWords(opts.qty) : 'for sale here'}${opts.instant ? ' with instant download' : ''}${L.group ? ' at this sector price' : ''}.`}</p>
           {/if}
         {:else}
           {#if q.trim() && L.sections.length !== L.matched.length}<p class="small muted line">{plural(L.sections.length, 'section')} match "{q.trim()}".</p>{/if}
@@ -273,10 +325,11 @@
                 {@const sum = s.sum}
                 {@const best = sum.mine[0]}
                 {@const f = free(s)}
+                {@const sx = secScore(s)}
                 <button class="sec k-{sum.kind}" class:open={open.has(s.key)} onclick={() => toggle(s.key)} aria-expanded={open.has(s.key)}>
                   <span class="caret">›</span>
                   <span class="grow">
-                    <span class="l1"><b>{s.label}</b>{#if sum.verdict}<span class="pill">{sum.verdict}</span>{/if}</span>
+                    <span class="l1"><b>{s.label}</b>{#if sx}<span class="score {band(sx.score)}" title={sx.score === null ? (sx.noRate ? 'No exchange rate for its face value' : 'No face value') : sx.lowData ? 'Under 3 listings: low data' : 'Its score'}>{sx.score === null ? '—' : scoreText(sx.score, sx.plus)}{sx.lowData && sx.score !== null ? ' · low data' : ''}</span>{/if}{#if sum.verdict}<span class="pill">{sum.verdict}</span>{/if}</span>
                     <span class="l2">{sum.mine.length ? `${sum.mine.length}/${sum.listings} listings` : plural(sum.listings, 'listing')} · {plural(sum.tickets, 'ticket')}{sum.myTickets ? ` (${sum.myTickets} yours)` : ''}{best ? ` · you ${ordinal(best.rank)} of ${sum.listings}` : ''}{f !== null ? ` · ${f} free on ${ev.siteLabel}` : ''}</span>
                   </span>
                   <b class="num cheap">{sum.cheapest !== null ? price(sum.cheapest) : '—'}</b>
@@ -284,8 +337,9 @@
                 {#if open.has(s.key)}
                   <div class="ladder">
                     {#each s.rows.filter(r => !r.sold && r.price > 0).sort((a, b) => a.price - b.price) as r, i (r.id + ':' + i)}
+                      {@const lx = lstScore(r)}
                       <div class="lr" class:mine={r.mine}>
-                        <b class="num">{price(r.price)}</b>
+                        <b class="num">{price(r.price)}</b>{#if S && S.listings}<span class="mult {lx ? band(lx.score) : ''}">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if}
                         <span class="grow">{qtyText(r)} {r.qtyMax === 1 ? 'ticket' : 'tickets'}{r.row ? ` · Row ${r.row}` : ''}{[r.mine ? 'yours' : '', ...(r.features || []), ...(r.tags || [])].filter(Boolean).map(x => ' · ' + x).join('')}</span>
                       </div>
                     {/each}
@@ -294,7 +348,7 @@
               {/each}
             </div>
           {:else}
-            <p class="empty-line muted">{q.trim() ? `No section matches "${q.trim()}".` : opts.instant ? 'No listing here has instant download, and none of yours is bought.' : opts.onlyMine ? 'No section has one of your listings.' : 'No section in the stands picked.'}</p>
+            <p class="empty-line muted">{L.minScore ? `No section scores ${L.minScore}+ yet.` : q.trim() ? `No section matches "${q.trim()}".` : opts.instant ? 'No listing here has instant download, and none of yours is bought.' : opts.onlyMine ? 'No section has one of your listings.' : 'No section in the stands picked.'}</p>
           {/if}
         {/if}
 
@@ -453,6 +507,18 @@
 
 <style>
   .note { margin: 6px 4px 14px; }
+  /* the listing score: the drawer's words and colours */
+  .sc-bad { color: var(--bad); }
+  .sc-ok { color: var(--low); }
+  .sc-good { color: var(--ok); }
+  .sc-review { color: var(--low); }
+  .score-block { margin: 4px 4px 12px; display: grid; gap: 2px; }
+  .score-line { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin: 0; font-size: 14px; }
+  .score-btn { font: inherit; font-weight: 700; padding: 1px 9px; border-radius: 999px; border: 1px solid currentColor; background: transparent; cursor: pointer; }
+  .score-why { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 4px 8px; margin: 2px 0 4px; border-left: 3px solid var(--line); }
+  .score-why .muted { width: 100%; }
+  .score { margin-left: 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .mult { margin: 0 6px; font-size: 12px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .scans .pickline { display: flex; align-items: stretch; }
   .scans .pickline .pick { flex: 1; min-width: 0; }
   .scans .del { flex: none; border: 0; background: none; font: inherit; font-size: 20px; color: var(--muted); padding: 0 14px; cursor: pointer; }

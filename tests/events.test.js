@@ -4,7 +4,7 @@
  * (core/events.js withVenues, startsAt). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toEvent, toVenue, toPurchase, placeVenues } from '../src/lib/shapes.js';
+import { toEvent, toVenue, toPurchase, toTeamPrice, placeVenues } from '../src/lib/shapes.js';
 import { buildView, eventCurrencyOf, spentBySeller } from '../src/lib/model.js';
 import { groupKeyer } from '../src/lib/lots.js';
 import { startText } from '../src/lib/fmt.js';
@@ -230,4 +230,20 @@ test('phase 3: the question before Merge, in words, from the database\'s dry run
   const text = SK.events.mergeText({ dry: true, num: 9, own: false, counts: { lots: 2, listings: 0, sales: 1 } }, from, into);
   assert.equal(text, `Make #9 Max Amini · Live the eBileta event ${into.title}? Everything on it stays with it: 2 lots and 1 sale (the whole team's). It keeps #9. Then it can have requests and seat scans.`);
   assert.match(SK.events.mergeText({ num: into.num, own: true, counts: {} }, from, into), new RegExp(`It becomes #${into.num}, the eBileta event's number`));
+});
+
+/* Passed / Undo passed (listing-score.md 7): what actions.setStagePin writes,
+ * from the app's own shapes — the team's listings on the event's viagogo event */
+test('Passed: the pin over Listed or Under review, from the app\'s rows', () => {
+  const ev = toEvent(Object.assign({}, handRow, { links: [{ market: 'viagogo', id: '161613999', url: '' }] }));
+  const listing = toTeamPrice({ listing_id: 'l9', user_id: 'u2', event_key: null, vg_event_id: '161613999', status: 'active', price: 90, currency: 'USD', tickets: 2 });
+  const E = SK.events;
+  assert.deepEqual(E.pinRow(ev, { listed: E.listedOf(ev, []) }, true), { stage_pin: 'passed', pinned_over: 'review' });
+  assert.deepEqual(E.pinRow(ev, { listed: E.listedOf(ev, [listing]) }, true), { stage_pin: 'passed', pinned_over: 'listed' });
+  assert.deepEqual(E.pinRow(ev, {}, false), { stage_pin: null, pinned_over: null });
+  assert.throws(() => E.pinRow(toEvent(Object.assign({}, handRow, { key: 'ebileta:1', site: 'ebileta', site_id: '1' })), {}, true), /can't be passed/);
+  /* and the pin comes back on the event as the mirror reads it */
+  const pinned = toEvent(Object.assign({}, handRow, { stage_pin: 'passed', pinned_over: 'review' }));
+  assert.equal(pinned.stagePin, 'passed');
+  assert.equal(pinned.pinnedOver, 'review');
 });

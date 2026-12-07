@@ -27,7 +27,7 @@
     const needle = q.trim().toLowerCase();
     return ev.sectors.filter(s => (!needle || `${s.code} ${s.name}`.toLowerCase().includes(needle)) && (!onlyMissing || !s.price));
   });
-  const SOURCE = { list: 'typed', site: 'site', paid: 'you paid' };
+  const SOURCE = { list: 'typed', learned: 'you paid', site: 'site', paid: 'you paid' };
   /* "2,000–5,000 L": a range keeps one currency sign */
   const siteText = pr => (pr.range ? `${Number(pr.range[0]).toLocaleString('en')}–${money(pr.range[1], pr.currency)}` : money(pr.amount, pr.currency));
 

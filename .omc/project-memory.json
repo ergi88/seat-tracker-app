@@ -1,0 +1,172 @@
+{
+  "version": "1.0.0",
+  "lastScanned": 1796576760455,
+  "projectRoot": "/Users/apple/APPS/seat-tracker/seat-tracker-app",
+  "techStack": {
+    "languages": [
+      {
+        "name": "JavaScript/TypeScript",
+        "version": null,
+        "confidence": "high",
+        "markers": [
+          "package.json"
+        ]
+      }
+    ],
+    "frameworks": [
+      {
+        "name": "svelte",
+        "version": "5.57.2",
+        "category": "frontend"
+      },
+      {
+        "name": "vite",
+        "version": "8.3.4",
+        "category": "build"
+      }
+    ],
+    "packageManager": "npm",
+    "runtime": null
+  },
+  "build": {
+    "buildCommand": "npm run build",
+    "testCommand": "npm test",
+    "lintCommand": null,
+    "devCommand": "npm run dev",
+    "scripts": {
+      "dev": "vite",
+      "build": "node scripts/sync-core.mjs --check && vite build",
+      "preview": "vite preview",
+      "sync-core": "node scripts/sync-core.mjs",
+      "icons": "node scripts/icons.mjs",
+      "test": "node scripts/sync-core.mjs --check && node --test tests/*.test.js"
+    }
+  },
+  "conventions": {
+    "namingStyle": null,
+    "importStyle": null,
+    "testPattern": null,
+    "fileOrganization": null
+  },
+  "structure": {
+    "isMonorepo": false,
+    "workspaces": [],
+    "mainDirectories": [
+      "public",
+      "scripts",
+      "src",
+      "tests"
+    ],
+    "gitBranches": {
+      "defaultBranch": "main",
+      "branchingStrategy": null
+    }
+  },
+  "customNotes": [],
+  "directoryMap": {
+    "dist": {
+      "path": "dist",
+      "purpose": "Distribution/build output",
+      "fileCount": 5,
+      "lastAccessed": 1796576760445,
+      "keyFiles": [
+        "index.html",
+        "manifest.webmanifest",
+        "notify-sw.js",
+        "sw.js",
+        "workbox-2fbc6a65.js"
+      ]
+    },
+    "graphify-out": {
+      "path": "graphify-out",
+      "purpose": null,
+      "fileCount": 12,
+      "lastAccessed": 1796576760446,
+      "keyFiles": [
+        "GRAPH_REPORT.md",
+        "cost.json",
+        "graph.html",
+        "graph.json",
+        "manifest.json"
+      ]
+    },
+    "public": {
+      "path": "public",
+      "purpose": "Public files",
+      "fileCount": 1,
+      "lastAccessed": 1796576760447,
+      "keyFiles": [
+        "notify-sw.js"
+      ]
+    },
+    "scripts": {
+      "path": "scripts",
+      "purpose": "Build/utility scripts",
+      "fileCount": 2,
+      "lastAccessed": 1796576760448,
+      "keyFiles": [
+        "icons.mjs",
+        "sync-core.mjs"
+      ]
+    },
+    "src": {
+      "path": "src",
+      "purpose": "Source code",
+      "fileCount": 3,
+      "lastAccessed": 1796576760448,
+      "keyFiles": [
+        "App.svelte",
+        "app.css",
+        "main.js"
+      ]
+    },
+    "tests": {
+      "path": "tests",
+      "purpose": "Test files",
+      "fileCount": 15,
+      "lastAccessed": 1796576760448,
+      "keyFiles": [
+        "boundary.test.js",
+        "events.test.js",
+        "features.test.js",
+        "fmt.test.js",
+        "lots.test.js"
+      ]
+    },
+    "dist/assets": {
+      "path": "dist/assets",
+      "purpose": "Static assets",
+      "fileCount": 5,
+      "lastAccessed": 1796576760448,
+      "keyFiles": [
+        "index-CP5xTCNF.css",
+        "index-Ci3aNK26.js",
+        "pdf.worker.min-B5Yc7dP4.mjs"
+      ]
+    },
+    "src/lib": {
+      "path": "src/lib",
+      "purpose": "Library code",
+      "fileCount": 24,
+      "lastAccessed": 1796576760448,
+      "keyFiles": [
+        "actions.js",
+        "alarm.js",
+        "badge.js"
+      ]
+    },
+    "src/routes": {
+      "path": "src/routes",
+      "purpose": "Route handlers",
+      "fileCount": 32,
+      "lastAccessed": 1796576760449,
+      "keyFiles": [
+        "AccountSheet.svelte",
+        "Accounts.svelte",
+        "AddRequest.svelte"
+      ]
+    }
+  },
+  "hotPaths": [],
+  "userDirectives": []
+}

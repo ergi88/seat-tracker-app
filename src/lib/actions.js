@@ -1017,6 +1017,22 @@ function putEvent(row) {
   return store.mirror.events[ev.key];
 }
 
+/* Passed / Undo passed (docs/plans/listing-score.md 7), as the extension's
+ * bg/events.js setStagePin: the team's pin on a hand-made event, over what
+ * the whole team sees of it (Listed or Under review); it stops counting once
+ * that changes. Not on a tracked event. -> the event */
+export async function setStagePin(eventKey, passed) {
+  me();
+  const m = store.mirror;
+  const ev = (m.events || {})[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const E = SK.events;
+  const row = E.pinRow(ev, { listed: E.listedOf(ev, Object.values(m.teamPrices || {})) }, !!passed);
+  const saved = await must(supa.from('events').update(row).eq('key', eventKey).select().maybeSingle()).catch(said);
+  if (!saved) throw new Error('That event no longer exists.');
+  return putEvent(saved);
+}
+
 /* Phase 2 (plan 2.7), as the extension's bg/events.js: before an event gets
  * a viagogo event it did not have, Save asks what already carries it
  * elsewhere (link_event_items, a dry run with the form's viagogo numbers).
@@ -1352,7 +1368,8 @@ async function followRequest(requestId, purchase) {
 
 /* The event's price list: one sector's price, shared with the team. An empty
  * amount takes it off the list (the site's own price shows again). */
-export async function setSectorPrice(eventKey, sectorId, amount, currency) {
+/* source: 'typed' (someone typed it) or 'learned' (afterPurchase, from a lot) */
+export async function setSectorPrice(eventKey, sectorId, amount, currency, source = 'typed') {
   me();
   const n = Math.round(Number(amount) * 100) / 100;
   const sid = String(sectorId);
@@ -1363,7 +1380,8 @@ export async function setSectorPrice(eventKey, sectorId, amount, currency) {
   }
   const row = await must(supa.from('sector_prices').upsert([{
     event_key: eventKey, sector_id: sid, amount: n,
-    currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'ALL', updated_by: me()
+    currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'ALL', updated_by: me(),
+    source: source === 'learned' ? 'learned' : 'typed'
   }]).select().single());
   const price = toSectorPrice(row);
   store.mutate(m => { ((m.sectorPrices = m.sectorPrices || {})[eventKey] = m.sectorPrices[eventKey] || {})[sid] = price; });
@@ -1499,7 +1517,7 @@ async function afterPurchase(p, before) {
     const sec = ev && (ev.sectors || []).find(s => String(s.id) === p.sectorId);
     const summary = ((store.mirror.scanMeta[p.eventKey] || {})[p.sectorId] || {}).summary;
     if (sec && !SK.profit.buyPriceOf({ site: ev.site, event: ev, sector: sec, summary })) {
-      await setSectorPrice(p.eventKey, p.sectorId, p.price, p.currency).catch(() => {});
+      await setSectorPrice(p.eventKey, p.sectorId, p.price, p.currency, 'learned').catch(() => {});
     }
   }
   await followRequest(p.requestId, p);

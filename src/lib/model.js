@@ -274,13 +274,21 @@ export function eventCurrencyOf(ev) {
 /* A sector's ticket price, for the price list and a new purchase: the one the
  * team typed, else the site's (Posttick's categories, eFinity's sector price,
  * the range an eBileta scan read), else what you last paid there.
- * -> { amount, currency, source: 'list' | 'site' | 'paid', range } or null */
+ * 'learned': a price-list row filled from what a lot cost (afterPurchase), not a face value.
+ * -> { amount, currency, source: 'list' | 'learned' | 'site' | 'paid', range, site (learned only:
+ *    the site's own price, or null) } or null */
 export function sectorPriceOf(m, ev, sec, purchases) {
   const typed = ((m.sectorPrices || {})[ev.key] || {})[String(sec.id)];
-  if (typed && typed.amount > 0) return { amount: typed.amount, currency: typed.currency, source: 'list', range: null };
-  const summary = ((m.scanMeta[ev.key] || {})[String(sec.id)] || {}).summary;
-  const site = SK.profit.buyPriceOf({ site: ev.site, event: ev, sector: sec, summary });
-  if (site) return { amount: site.amount, currency: site.currency, source: 'site', range: site.range || null };
+  const summary = (((m.scanMeta || {})[ev.key] || {})[String(sec.id)] || {}).summary;
+  const read = SK.profit.buyPriceOf({ site: ev.site, event: ev, sector: sec, summary });
+  const site = read ? { amount: read.amount, currency: read.currency, source: 'site', range: read.range || null } : null;
+  /* a learned row is what a lot cost: the site's own price rides beside it, the face value (SK.score.faceOfPrice) */
+  if (typed && typed.amount > 0) {
+    return typed.source === 'learned'
+      ? { amount: typed.amount, currency: typed.currency, source: 'learned', range: null, site }
+      : { amount: typed.amount, currency: typed.currency, source: 'list', range: null };
+  }
+  if (site) return site;
   const paid = (purchases || []).filter(p => p.eventKey === ev.key && String(p.sectorId) === String(sec.id) && p.price > 0)
     .sort((a, b) => String(b.boughtOn).localeCompare(String(a.boughtOn)))[0];
   return paid ? { amount: paid.price, currency: paid.currency, source: 'paid', range: null } : null;
@@ -495,6 +503,8 @@ export function buildView(m, me, opts = {}) {
       whenText: ev.startsOn ? E.whenText(ev) : '', over: !!(ev.startsOn && E.isOver(ev, undefined, now)),
       links: E.linksOf(ev).map(l => Object.assign({}, l, { href: E.linkUrl(l) })),
       ticketUrl: ev.ticketUrl || '', faceCurrency: ev.faceCurrency || '', notes: ev.notes || '',
+      /* the team's Passed pin (listing-score.md 7); lane and laneLabel come below */
+      stagePin: ev.stagePin || null, pinnedOver: ev.pinnedOver || null,
       /* what the form would warn about (no viagogo link…), on hand-made events */
       warnings: ev.site ? [] : E.check(Object.assign(E.formOf(ev), { links: E.linksOf(ev) }), { events: m.events, venues: m.venues, key: ev.key, now }).warnings,
       search: E.searchText(ev),
@@ -716,6 +726,22 @@ export function buildView(m, me, opts = {}) {
     };
   }).sort((a, b) => b.newestAt - a.newestAt);
   for (const ev of events) ev.vgScans = vgEvents.find(g => g.eventKey === ev.key) || null;
+
+  /* the stage of each event (docs/plans/listing-score.md 7), as you see it,
+   * from the facts the drawer uses too (SK.events.stageFactsOf): Tracked (a
+   * ticket site), Listed (a live team viagogo listing on it — team_prices,
+   * yours in it too — or one of your own on any market, StubHub's
+   * included, which only you see), Holding (a lot of yours on it, by its key,
+   * or kept only by one of its viagogo events), Under review; Passed, pinned
+   * by hand for the team, while the team still sees what it was pinned over */
+  const stageTeam = Object.values(m.teamPrices || {});
+  const stageOwn = Object.values(m.listings || {}).filter(l => l.userId === me).map(l => ({ market: l.market, eventKey: l.eventKey, vgEventId: l.vgEventId, status: l.status }));
+  for (const ev of events) {
+    const facts = SK.events.stageFactsOf(ev, { teamPrices: stageTeam, listings: stageOwn, purchases });
+    ev.lane = SK.events.laneOf(ev, facts);
+    ev.laneLabel = SK.events.laneLabel(ev.lane);
+    ev.pinned = SK.events.pinnedOf(ev, facts);
+  }
 
   /* what you hold for each event, bought against listed and sold */
   /* a price in lek at the rate of its day (the manual rates only for today) */
@@ -1019,7 +1045,7 @@ export function buildView(m, me, opts = {}) {
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,
     displayName: ownerName(me),
     alerts: m.alerts || [],
-    fx: { day: today.day, rates: today.rates, manual: today.manual },
+    fx: Object.assign({ day: today.day, rates: today.rates, manual: today.manual }, SK.profit.fxSource(today.day && (m.fxAt || {})[today.day])),
     pulledAt: m.pulledAt || 0
   };
 }

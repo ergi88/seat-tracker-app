@@ -123,6 +123,16 @@ test('manual rates are today\'s rate only: a lot bought on another day keeps tha
   assert.equal(Math.round(s1.money.payoutL), Math.round(151.2 * 90), 'a payout not in the bank yet is live');
 });
 
+test('the day\'s rates name their source and when it last updated them (Iliria\'98)', () => {
+  const v = view();
+  assert.equal(v.fx.source, "Iliria'98");
+  assert.equal(v.fx.ratesAt, NOW - 2 * 3600000);
+  const m = demoMirror(NOW);
+  m.fxAt = {};                                       // a day read before 2026-12-06: no source, no time
+  const old = buildView(m, ME, { now: NOW }).fx;
+  assert.deepEqual([old.source, old.ratesAt], ['', 0]);
+});
+
 test('events: nearest date first, like the viagogo listings page', () => {
   assert.deepEqual(view().events.map(e => e.num), [3, 1, 2]);
 });
@@ -356,4 +366,84 @@ test('a required update: the PCs on an older version are marked, the others not 
   v = buildView(m, ME, { now: NOW });
   assert.equal(v.requiredUpdate, null);
   assert.ok(v.devices.every(d => !d.blocked), 'nothing shared: nobody stopped');
+});
+
+test('a price the app learned from a lot is not a face value', () => {
+  const m = demoMirror(NOW);
+  const sec = m.events['ebileta:2160'].sectors.find(s => s.code === 'E106') || m.events['ebileta:2160'].sectors[0];
+  m.sectorPrices = { 'ebileta:2160': { [sec.id]: { amount: 3000, currency: 'ALL', source: 'learned' } } };
+  const ev = buildView(m, ME, { now: NOW }).events.find(e => e.key === 'ebileta:2160');
+  assert.equal(ev.sectors.find(s => s.id === sec.id).price.source, 'learned');
+  assert.equal(ev.sectors.find(s => s.id === sec.id).price.amount, 3000);
+  m.sectorPrices['ebileta:2160'][sec.id].source = 'typed';
+  const typed = buildView(m, ME, { now: NOW }).events.find(e => e.key === 'ebileta:2160');
+  assert.equal(typed.sectors.find(s => s.id === sec.id).price.source, 'list');
+});
+
+test('a price row keeps where it came from; rows from before the column are typed', async () => {
+  const { toSectorPrice } = await import('../src/lib/shapes.js');
+  assert.equal(toSectorPrice({ amount: '3000', currency: 'ALL', source: 'learned' }).source, 'learned');
+  assert.equal(toSectorPrice({ amount: '3000', currency: 'ALL' }).source, 'typed');
+});
+
+/* ---------------- the stage (docs/plans/listing-score.md 7) ---------------- */
+import { toEvent, toVenue, placeVenues, toTeamPrice } from '../src/lib/shapes.js';
+import { MATE } from '../src/lib/demo.js';
+
+const handWorld = extra => {
+  const m = demoMirror(NOW);
+  m.venues = { v1: toVenue({ id: 'v1', name: 'Arena Kombëtare', city: 'Tirana', country: 'AL', tz: 'Europe/Tirane', kind: 'arena', sections: [] }) };
+  m.events['ev:h1'] = toEvent(Object.assign({ key: 'ev:h1', num: 20, site: null, site_id: null, title: 'Dua Lipa', date: '', sectors: [], extra: {}, cats: {},
+    venue_id: 'v1', kind: 'concert', details: { artist: 'Dua Lipa' }, title_auto: true, starts_on: '2027-06-01', starts_time: '21:00:00',
+    status: 'scheduled', links: [{ market: 'viagogo', id: '161677777', url: '' }] }, extra || {}));
+  return placeVenues(m);
+};
+const handIn = (m, who) => buildView(m, who, { now: NOW }).events.find(e => e.key === 'ev:h1');
+const mateListing = () => toTeamPrice({ listing_id: 't9', user_id: MATE, event_key: null, vg_event_id: '161677777', status: 'Active', price: 90, currency: 'USD', tickets: 2 });
+
+test('stage: Listed when the team has a live listing on the event\'s viagogo event', () => {
+  const m = handWorld();
+  assert.equal(handIn(m, ME).lane, 'review', 'nothing on it yet: Under review');
+  m.teamPrices.t9 = mateListing();
+  const ev = handIn(m, ME);
+  assert.equal(ev.lane, 'listed');
+  assert.equal(ev.laneLabel, 'Listed');
+  assert.equal(handIn(m, MATE).lane, 'listed', 'the whole team sees it Listed');
+  m.teamPrices.t9 = Object.assign(mateListing(), { status: 'Sold' });
+  assert.equal(handIn(m, ME).lane, 'review', 'sold out: no longer Listed');
+});
+
+test('stage: your lot makes it Holding for you, Under review for a teammate', () => {
+  const m = handWorld();
+  const p = Object.values(m.purchases).find(x => x.userId === ME);
+  m.purchases.ph = Object.assign({}, p, { id: 'ph', eventKey: 'ev:h1', sectorId: null, requestId: null });
+  assert.equal(handIn(m, ME).lane, 'holding');
+  assert.equal(handIn(m, MATE).lane, 'review', 'Holding is yours alone');
+  /* a lot kept only by its viagogo event (no event tracked it when it was bought) */
+  const m2 = handWorld();
+  m2.purchases.pv = Object.assign({}, p, { id: 'pv', eventKey: null, vgEventId: '161677777', sectorId: null, requestId: null });
+  assert.equal(handIn(m2, ME).lane, 'holding');
+});
+
+test('stage: Passed while the team sees what it was pinned over; a ticket-site event is Tracked', () => {
+  const m = handWorld({ stage_pin: 'passed', pinned_over: 'review' });
+  const ev = handIn(m, ME);
+  assert.equal(ev.lane, 'passed');
+  assert.equal(ev.laneLabel, 'Passed');
+  assert.equal(ev.pinned, true);
+  m.teamPrices.t9 = mateListing();
+  const moved = handIn(m, ME);
+  assert.equal(moved.lane, 'listed', 'a team listing appeared: the pin no longer counts');
+  assert.equal(moved.pinned, false);
+  assert.equal(buildView(m, ME, { now: NOW }).events.find(e => e.key === 'ebileta:2160').lane, 'tracked');
+});
+
+test('stage: your own StubHub listing is Listed for you, and Passed and Undo passed still work for you', () => {
+  const m = handWorld({ stage_pin: 'passed', pinned_over: 'review' });
+  const l = Object.values(m.listings).find(x => x.userId === ME);
+  m.listings['sh:1'] = Object.assign({}, l, { id: 'sh:1', market: 'stubhub', eventKey: 'ev:h1', vgEventId: '', status: 'Active' });
+  const ev = handIn(m, ME);
+  assert.equal(ev.lane, 'listed', 'your own listing shows over the pin, for you');
+  assert.equal(ev.pinned, true, 'the pin was set over what the team sees (Under review), so Undo passed is offered');
+  assert.equal(handIn(m, MATE).lane, 'passed', 'a teammate does not see your StubHub listing: Passed');
 });
