@@ -279,6 +279,14 @@ export function demoMirror(now = Date.now()) {
   for (const [user, key, features] of [[ME, 'ebileta:2160', { seats: true, sectorsOpen: true, inSummary: true }], [MATE, 'ebileta:2160', { sectorsOpen: true }]]) {
     m.eventFeatures[SK.features.rowKey(user, key)] = SK.features.normalize({ userId: user, eventKey: key, features });
   }
+  /* section names (core/names.js) on Albania – Serbia, which has no venue: a
+   * tribune, one not mapped yet, and one that is not a section */
+  m.sectionNames = {};
+  for (const r of [
+    { id: 1, event_key: 'ebileta:2160', label: 'East Lower', codes: ['E105', 'E106'], how: 'picked' },
+    { id: 2, event_key: 'ebileta:2160', label: 'Lower Tier Corner', codes: [], how: 'auto' },
+    { id: 3, event_key: 'ebileta:2160', label: 'Car Park', codes: [], how: 'off' }
+  ]) { const x = SK.names.fromRow(r); m.sectionNames[x.id] = x; }
   m.fingerprints = { demo: '1' };
   m.pulledAt = now;
   return m;

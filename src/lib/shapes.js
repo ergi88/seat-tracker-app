@@ -48,6 +48,9 @@ export const toListing = r => ({
   uploaded: r.uploaded === true ? true : r.uploaded === false ? false : null,
   /* which market it is on: viagogo, or StubHub (its IDs start "sh:") */
   market: r.market === 'stubhub' ? 'stubhub' : 'viagogo',
+  /* StubHub's event number, once a PC read the listing on StubHub's My
+   * listings page (docs/plans/stubhub.md phase 4); '' when typed in the app */
+  shEventId: r.sh_event_id || '',
   ...forOf(r)
 });
 
@@ -61,8 +64,12 @@ export const toSale = r => ({
    * wrote it; '' for StubHub orders and sales read before it was kept */
   soldAt: r.sold_at ? String(r.sold_at) : '',
   buyPrice: numOr(r.buy_price), buyCurrency: r.buy_currency || 'ALL', seenAt: time(r.seen_at),
-  /* which market it sold on: viagogo (read by a PC), or StubHub (recorded by hand, ID "sh:<order>") */
+  /* the PC that read it, or 'app' when typed with Sold on StubHub… */
+  seenBy: r.seen_by || '',
+  /* which market it sold on: viagogo, or StubHub (ID "sh:<order>"): read on
+   * StubHub's My sales page by a PC, or typed with Sold on StubHub… */
   market: r.market === 'stubhub' ? 'stubhub' : 'viagogo',
+  shEventId: r.sh_event_id || '',
   /* a teammate's sale of shared tickets (shared_sales): the lek the bank
    * credited for it once its payout came (null: not yet), and how many
    * tickets it names, theirs you do not see too */
@@ -83,7 +90,9 @@ export const toTeamPrice = r => ({
   id: r.listing_id, userId: r.user_id, eventKey: r.event_key || null, sectorId: r.sector_id || null, section: r.section || '',
   row: r.row_label || '', status: r.status || '', currency: r.currency || '', price: numOr(r.price), tickets: numOr(r.tickets),
   seenAt: time(r.seen_at),
-  vgEventId: r.vg_event_id || '', title: r.title || '', when: r.event_when || ''
+  vgEventId: r.vg_event_id || '', title: r.title || '', when: r.event_when || '',
+  /* viagogo's, or a StubHub listing a PC read (docs/plans/stubhub.md phase 4, F8) */
+  market: r.market === 'stubhub' ? 'stubhub' : 'viagogo', shEventId: r.sh_event_id || ''
 });
 
 export const toState = r => ({
@@ -233,6 +242,10 @@ export const toFeatureRow = r => {
   return x.userId && x.eventKey ? x : null;
 };
 
+/* one of the team's section names (core/names.js): a viagogo or StubHub name
+ * and what it is on the map; keyed by its id */
+export const toSectionName = r => SK.names.fromRow(r);
+
 export const toAlert = r => ({
   id: Number(r.id), userId: r.user_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   type: r.type, title: r.title || '', message: r.message || '', click: r.click || '', createdAt: time(r.created_at)
@@ -285,15 +298,15 @@ export const SPECS = [
    * which needs its field: without it, every pull after a scan was stored
    * failed until a full one) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', field: 'vgScans', optional: true,
-    select: 'id,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at',
+    select: 'id,market,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
-  /* the daily records of viagogo events: a day's scans, rolled up once the
+  /* the daily records of viagogo and StubHub events: a day's scans, rolled up once the
    * day is 7 days old (compact_vg_day, on a PC); kept until further notice.
    * Optional: a database without the table syncs everything else */
   { name: 'vgDays', table: 'vg_scan_days', ts: 'created_at', optional: true, select: '*',
     clear: m => { m.vgDays = {}; },
-    put: (m, r) => { (m.vgDays = m.vgDays || {})[`${r.vg_event_id}|${r.day}`] = SK.market.dayFromRow(r); } },
+    put: (m, r) => { (m.vgDays = m.vgDays || {})[`${r.market === 'stubhub' ? 'sh-' : ''}${r.vg_event_id}|${r.day}`] = SK.market.dayFromRow(r); } },
   /* your tickets (a ticket deleted from a lot goes: idCol), and which listings
    * they are on (small: fetched whole); optional, like the buy tracker */
   { name: 'tickets', table: 'tickets', ts: 'updated_at', idCol: 'id', field: 'tickets', optional: true, clear: m => { m.tickets = {}; },
@@ -348,7 +361,14 @@ export const SPECS = [
     replace: (m, rows) => {
       m.eventFeatures = {};
       for (const r of rows || []) { const x = toFeatureRow(r); if (x) m.eventFeatures[SK.features.rowKey(x.userId, x.eventKey)] = x; }
-    } }
+    } },
+  /* the team's section names (2026-12-05, the extension's docs/plans/stubhub.md
+   * phase 1, core/names.js): per venue, or per event (an override, or an event
+   * with no venue). A deleted one goes (idCol). Optional: a database before
+   * it syncs the rest */
+  { name: 'sectionNames', table: 'section_names', ts: 'updated_at', idCol: 'id', field: 'sectionNames', optional: true,
+    clear: m => { m.sectionNames = {}; },
+    put: (m, r) => { const x = toSectionName(r); if (x.id) (m.sectionNames = m.sectionNames || {})[x.id] = x; } }
 ];
 
 /* what teammates sell for you, as lib/model.js works it out (theirs: read-only) */
@@ -371,7 +391,7 @@ export function emptyMirror() {
     listings: {}, sales: {}, teamPrices: {}, fx: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
-    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {},
+    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {}, sectionNames: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
@@ -403,14 +423,21 @@ export function prune(m) {
   if (m.handoverItems) m.handoverItems = m.handoverItems.filter(i => (m.handovers || {})[i.handoverId]);
   /* Features ticks go with their event */
   for (const [k, r] of Object.entries(m.eventFeatures || {})) if (!m.events[r.eventKey]) delete m.eventFeatures[k];
+  /* section names go with their event or venue (delete cascades) */
+  for (const [id, n] of Object.entries(m.sectionNames || {}))
+    if ((n.eventKey && !m.events[n.eventKey]) || (n.venueId && !(m.venues || {})[n.venueId])) delete m.sectionNames[id];
   placeVenues(m);
 }
 
-/* Each event gets its venue (ev.venue), and one made with New event its
- * venue's sections as its sectors (SK.events.withVenues, as the extension's
- * model() does). After every pull and every local edit (store.mutate), on
+/* Each event gets its venue (ev.venue), one made with New event its venue's
+ * sections as its sectors (SK.events.withVenues, as the extension's model()
+ * does), and the section names that apply to it (ev.names: its venue's and
+ * its own, SK.names.attach). After every pull and every local edit (store.mutate), on
  * the fresh copy: a venue edited alone reaches its events too. */
 export function placeVenues(m) {
-  if (m && m.events) SK.events.withVenues(m.events, m.venues || {});
+  if (m && m.events) {
+    SK.events.withVenues(m.events, m.venues || {});
+    SK.names.attach(m.events, m.sectionNames || {});
+  }
   return m;
 }

@@ -70,14 +70,14 @@
       <div class="calm"><Icon name="check" size={28} /><span>Every open request can be filled.</span></div>
     {/if}
 
-    <!-- Features: your Scan reminders whose viagogo event has no stored scan in 3 hours -->
+    <!-- Features: your Scan reminders whose viagogo or StubHub event has no stored scan in 3 hours -->
     {#if v.stale && v.stale.length}
       <h2 class="section-title">Not scanned lately</h2>
       <div class="stale">
-        {#each v.stale as r (r.eventKey + r.vgEventId)}
+        {#each v.stale as r (r.eventKey + r.market + r.vgEventId)}
           <div class="stale-row">
             <span class="stale-text">{r.text}</span>
-            <a class="btn small" href={r.url} target="_blank" rel="noopener" title="On a PC, the drawer scans it by itself if its auto scan is on and nobody stored one in the last hour">Open on viagogo <Icon name="external" size={14} /></a>
+            <a class="btn small" href={r.url} target="_blank" rel="noopener" title="On a PC, the drawer scans it by itself if its auto scan is on and nobody stored one in the last hour">Open on {r.market === 'stubhub' ? 'StubHub' : 'viagogo'} <Icon name="external" size={14} /></a>
           </div>
         {/each}
       </div>

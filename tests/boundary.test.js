@@ -32,7 +32,11 @@
  * transfers and the transfer_offers view are never written straight.
  * Features per event (2026-12-05): your own checklist row per event
  * (event_features) is written in lib/actions.js alone, and never deleted:
- * a row goes only with its event. */
+ * a row goes only with its event.
+ * Section names (2026-12-05, the extension's docs/plans/stubhub.md phase 1):
+ * section_names is never written straight; only map_section_name,
+ * drop_section_name and add_section_names, from lib/actions.js, which read
+ * again what a name covers; the rematch functions are never called. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -54,7 +58,7 @@ const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'd
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
   'vg_scans', 'vg_scan_days',
   'handovers', 'handover_items', 'held_lots', 'held_tickets', 'held_links', 'held_listings', 'held_sales',
-  'transfers', 'transfer_offers'];
+  'transfers', 'transfer_offers', 'section_names'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -164,6 +168,14 @@ test('transfer: a lot moves only through offer / cancel / decline / accept_trans
     const rpc = files.filter(f => readFileSync(f, 'utf8').includes(`.rpc('${fn}'`));
     assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
   }
+});
+
+test('section names: only through map / drop / add_section_names, from lib/actions.js alone; never a rematch function', () => {
+  for (const fn of ['map_section_name', 'drop_section_name', 'add_section_names']) {
+    const rpc = files.filter(f => readFileSync(f, 'utf8').includes(`.rpc('${fn}'`));
+    assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
+  }
+  assert.deepEqual(files.filter(f => /\.rpc\(\s*['"`]rematch_/.test(readFileSync(f, 'utf8'))), [], 'no file calls a rematch function');
 });
 
 test('features per event: your own row, written by lib/actions.js alone, never deleted', () => {

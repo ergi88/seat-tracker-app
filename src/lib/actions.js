@@ -39,7 +39,7 @@
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, prune } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
@@ -261,6 +261,12 @@ export async function setArchived(key, archived) {
 
 /* ---------------- listings ------------------------------------------ */
 
+/* Is it one of the team's prices? As schema.sql's team_prices view says:
+ * viagogo's, or a StubHub listing a PC read on StubHub's My listings page
+ * (docs/plans/stubhub.md phase 4, F8). One typed here is not: nobody reads
+ * it again. */
+const teamPriceOf = row => row.market !== 'stubhub' || !['', 'app'].includes(String(row.seen_by || ''));
+
 export async function setListingBuy(id, price, currency) {
   const l = store.mirror.listings[String(id)];
   if (!l) throw new Error('That listing is not saved yet: read your viagogo listings page on a PC first.');
@@ -271,8 +277,7 @@ export async function setListingBuy(id, price, currency) {
     buy_currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'ALL'
   };
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).select().maybeSingle());
-  /* the team's prices are viagogo's (schema.sql team_prices) */
-  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); if (l.market !== 'stubhub') m.teamPrices[row.listing_id] = toTeamPrice(row); });
+  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); if (teamPriceOf(row)) m.teamPrices[row.listing_id] = toTeamPrice(row); });
 }
 
 /* Your saved copy of one listing, gone: hidden at once, deleted once the
@@ -332,13 +337,15 @@ export async function editListing(id, fields) {
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).eq('user_id', l.userId).select().maybeSingle());
   if (!row) throw new Error('That listing is no longer saved.');
   const after = toListing(row);
-  /* the team's prices are viagogo's (schema.sql team_prices) */
-  store.mutate(m => { m.listings[row.listing_id] = after; if (!stubhub) m.teamPrices[row.listing_id] = toTeamPrice(row); });
+  store.mutate(m => { m.listings[row.listing_id] = after; if (teamPriceOf(row)) m.teamPrices[row.listing_id] = toTeamPrice(row); });
   return { before: l, after };
 }
 
 /* ---------------- StubHub, by hand ----------------------------------
- * Nothing reads StubHub: a StubHub listing and its sales are typed here.
+ * A StubHub listing and its sales can be typed here. Since phase 4
+ * (docs/plans/stubhub.md) a PC also reads them on StubHub's My listings and
+ * My sales pages, with the same IDs: a read takes over the typed one (its
+ * tickets stay linked; Paid set here stays). Typing stays as the fallback.
  * A listing is "sh:<StubHub's listing number>", a sale "sh:<order number>"
  * (schema.sql holds both to it). A ticket on a StubHub listing can be on a
  * viagogo one at the same time: that is the point, and why the double-sale
@@ -365,7 +372,7 @@ function ownStubhubSale(id) {
   const s = (store.mirror.sales || {})[String(id)];
   if (!s) throw new Error('That sale is no longer saved.');
   if (s.userId !== me()) throw new Error('That sale belongs to someone else.');
-  if (s.market !== 'stubhub') throw new Error('Only a StubHub sale is typed by hand: viagogo\'s are read on a PC.');
+  if (s.market !== 'stubhub') throw new Error('Only a StubHub sale is changed here: viagogo\'s are read on a PC.');
   return s;
 }
 /* a StubHub listing's count or status, changed here (its history notes it) */
@@ -377,7 +384,7 @@ async function patchStubhubListing(l, next) {
     at: Date.now(), price: l.price, tickets: body.tickets ?? l.tickets, status: body.status ?? l.status, by: 'app'
   }]).slice(-30);
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).eq('user_id', l.userId).select().maybeSingle()).catch(e => { throw shErr(e); });
-  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); });
+  if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); if (teamPriceOf(row)) m.teamPrices[row.listing_id] = toTeamPrice(row); });
   return row ? toListing(row) : null;
 }
 
@@ -446,7 +453,8 @@ export async function soldOnStubhub(listingId, { order, ticketIds, amount, curre
 }
 
 /* A StubHub sale, filled in or corrected: amount, currency, sold on; paid:
- * StubHub's money came ('Complete', as viagogo says it; nothing reads StubHub) */
+ * StubHub's money came ('Complete', as viagogo says it). A read of My sales
+ * writes StubHub's amount and date over these, never Paid. */
 export async function editStubhubSale(id, fields = {}) {
   const s = ownStubhubSale(id);
   const body = {};
@@ -1292,6 +1300,96 @@ export async function deleteVenue(id) {
   await must(supa.from('venues').delete().eq('id', id)).catch(said);
   store.mutate(mm => { if (mm.venues) delete mm.venues[id]; });
   return { deleted: true };
+}
+
+/* ---------------- section names ----------------------------------------
+ * The team's list per venue (the extension's docs/plans/stubhub.md phase 1,
+ * core/names.js): what each viagogo (later StubHub) name is on the map. It
+ * is written through the database's functions alone (map_section_name,
+ * drop_section_name, add_section_names), each of which reads again every
+ * saved listing, sale and last sale the name covers, everyone's; the next
+ * sync brings those here. As the extension's bg/names.js. */
+const NM = () => SK.names;
+const putName = row => {
+  const x = toSectionName(row);
+  if (x.id) store.mutate(mm => { (mm.sectionNames = mm.sectionNames || {})[x.id] = x; });
+  return x;
+};
+const eventIn = key => {
+  const ev = store.mirror.events[key];
+  if (!ev) throw new Error('That event no longer exists.');
+  return ev;
+};
+
+/* Map one name on an event: codes (one sector, or a tribune's), how
+ * 'picked' | 'off' (Not a section) | 'auto' (codes [] = not mapped again).
+ * opts.only: the event's own name, not its venue's. -> { row, rematched } */
+export async function mapName(eventKey, label, codes, how = 'picked', opts = {}) {
+  me();
+  const ev = eventIn(eventKey);
+  const market = opts.market || 'viagogo';
+  const name = String(label || '').trim();
+  if (!NM().keyOf(name)) throw new Error('That name has no letters or digits.');
+  const kind = ['picked', 'off', 'auto'].includes(how) ? how : 'picked';
+  /* each code as the event writes it; one it does not have is refused */
+  const list = [];
+  for (const c of kind === 'off' ? [] : (codes || [])) {
+    const s = (ev.sectors || []).find(x => U.normKey(x.code) === U.normKey(c));
+    if (!s) throw new Error(`${c} is not a sector of this event.`);
+    if (!list.includes(s.code)) list.push(s.code);
+  }
+  if (kind === 'picked' && !list.length) throw new Error('Pick at least one sector, or mark it Not a section.');
+  if (list.length > NM().MAX_CODES) throw new Error(`A name covers ${NM().MAX_CODES} sectors at most.`);
+  const scope = opts.only || !ev.venueId ? { venueId: null, eventKey: ev.key } : NM().scopeOf(ev);
+  const was = NM().find(ev, name, market);
+  const r = await must(supa.rpc('map_section_name', {
+    p_venue: scope.venueId, p_event: scope.eventKey, p_market: market, p_label: name, p_codes: list, p_how: kind,
+    p_platform: opts.platformId || (was && was.platformId) || ''
+  })).catch(said);
+  const row = r && r.row ? putName(r.row) : null;
+  await store.syncNow().catch(() => {});      // the listings, sales and last sales read again
+  return { row, rematched: (r && r.rematched) || null };
+}
+
+/* Accept: a name's suggestion (the Sections check's), as a picked name */
+export const acceptName = (eventKey, x) => mapName(eventKey, x.label, x.suggestion ? x.suggestion.codes : [], 'picked', { market: x.market });
+
+/* Delete a name from the list (a later scan that sees it brings it back, not mapped) */
+export async function deleteName(id) {
+  me();
+  if (!(store.mirror.sectionNames || {})[String(id)]) throw new Error('That name is no longer in the list.');
+  const r = await must(supa.rpc('drop_section_name', { p_id: Number(id) })).catch(said);
+  store.mutate(mm => { if (mm.sectionNames) delete mm.sectionNames[String(id)]; });
+  await store.syncNow().catch(() => {});
+  return r || { deleted: false };
+}
+
+/* D9: a hand-made event at a venue with no sections takes its names as the
+ * venue's sections (asked first, on the page); then each name not mapped
+ * that is now one of them is filled (and what it covers read again).
+ * sections: [{ code, name }] (SK.names.sectionsFromNames). -> { sections, filled } */
+export async function useAsVenueSections(eventKey, sections) {
+  me();
+  const ev = eventIn(eventKey);
+  if (ev.site) throw new Error('This event takes its sectors from its ticket site.');
+  const venue = ev.venueId && (store.mirror.venues || {})[ev.venueId];
+  if (!venue) throw new Error('Give the event its venue first.');
+  if ((venue.sections || []).length) throw new Error(`${venue.name} has its sections already.`);
+  const list = (sections || []).map(s => ({ code: String(s.code || '').trim(), name: String(s.name || '').trim() })).filter(s => s.code);
+  if (!list.length) throw new Error('No names to use yet: the extension adds them when it stores a viagogo scan.');
+  await saveVenue({ id: venue.id, name: venue.name, city: venue.city, country: venue.country, tz: venue.tz, kind: venue.kind, sections: list });
+  const fresh = eventIn(eventKey);
+  const rows = Object.values(NM().listFor(fresh, undefined, 'viagogo'))
+    .filter(r => r.how === 'auto' && !r.codes.length)
+    .map(r => ({ r, hit: NM().match(r.label, fresh.sectors, fresh.site) }))
+    .filter(x => x.hit.how === 'matched')
+    .map(x => ({ label: x.r.label, platform_id: x.r.platformId, codes: x.hit.codes }));
+  const scope = NM().scopeOf(fresh);
+  const r = rows.length
+    ? await must(supa.rpc('add_section_names', { p_venue: scope.venueId, p_event: scope.eventKey, p_market: 'viagogo', p_names: rows })).catch(said)
+    : null;
+  await store.syncNow().catch(() => {});
+  return { sections: list.length, filled: (r && Number(r.filled)) || 0 };
 }
 
 /* ---------------- buy tracker ------------------------------------------

@@ -16,6 +16,7 @@
     soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing, setWhose } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day, soldDate } from '../lib/fmt.js';
+  import MarketChip from '../ui/MarketChip.svelte';
 
   let { requestId = null, listingId = null, tab: firstTab = null } = $props();
   const P = SK.profit;
@@ -41,8 +42,11 @@
   const team = $derived((r ? r.teamPrices : l ? l.teamPrices : null) || []);
   const viagogoUrl = $derived(l ? l.url : r && r.listingUrl ? r.listingUrl : '');
   const sectorUrl = $derived(r ? r.sectorUrl : l ? l.sectorUrl : '');
-  /* a StubHub listing: typed by hand, sold by hand (nothing reads StubHub) */
+  /* a StubHub listing: typed in the app, or read on StubHub's My listings
+   * page by a PC (docs/plans/stubhub.md phase 4); its sales likewise */
   const isSh = $derived(!!l && l.market === 'stubhub');
+  const readOn = x => !!x && !!x.seenBy && x.seenBy !== 'app';
+  const shRead = $derived(isSh && readOn(l));
   const canTrack = $derived(!!(l && !r && l.eventKey && l.sectorId && !isSh));
   /* its sector's sheet, over this one: closing it brings this deal back on the same tab */
   const sectorId = $derived(r ? String(r.sec) : l && l.sectorId ? String(l.sectorId) : '');
@@ -297,6 +301,7 @@
           {#if r}<span class="no">#{r.num}</span>{/if}
           <span class="code">{code}</span>
           <span class="qty num">×{r ? r.qty : count}</span>
+          {#if l}<MarketChip market={l.market || 'viagogo'} />{/if}
           {#if r && r.done}<span class="pill none">DONE</span>{/if}
           {#if hasSector}<button class="to-sector" onclick={openSector}><Icon name="map" size={16} />Sector</button>{/if}
         </div>
@@ -320,9 +325,9 @@
             <span class="s num">{bought ? 'not tracked' : `${r.free ?? '—'} free · ${r.options} opt.`}</span>
           </div>
         {:else if isSh}
-          <!-- a StubHub listing watches no seats: it is typed by hand -->
+          <!-- a StubHub listing watches no seats: typed in the app, or read on StubHub -->
           <div class="cell">
-            <span class="k">Market</span><b class="big">StubHub</b><span class="s">typed by hand</span>
+            <span class="k">Market</span><b class="big">StubHub</b><span class="s">{shRead ? `read ${ago(l.seenAt)}` : 'typed in the app'}</span>
           </div>
         {:else}
           <button class="cell add" onclick={() => (tab = 'seats')}>
@@ -426,7 +431,7 @@
       {#each team as t}
         <button class="mate" onclick={() => tell([t.userId])}>
           <span class="avatar">{(t.owner || '?').slice(0, 1).toUpperCase()}</span>
-          <span class="grow"><b>{t.owner}{t.tickets ? ` · ${t.tickets} at ` : ' · '}{money(t.price, t.currency)}</b><span class="muted tiny">Tap to message {t.owner}</span></span>
+          <span class="grow"><b>{t.owner}{t.tickets ? ` · ${t.tickets} at ` : ' · '}{money(t.price, t.currency)}</b>{#if t.market === 'stubhub'} <MarketChip market="stubhub" />{/if}<span class="muted tiny">Tap to message {t.owner}</span></span>
           <Icon name="send" size={18} />
         </button>
       {:else}
@@ -470,7 +475,7 @@
             <div class="confirm" role="alert">
               <b>Save these changes?</b>
               {#each diffs as d (d.label)}<div class="kv"><span>{d.label}</span><b class="num"><s>{d.from}</s> → {d.to}</b></div>{/each}
-              <p class="tiny muted">{isSh ? 'Change it on StubHub too: nothing reads StubHub, so this is all Seat Tracker knows of it.' : 'Only the app\'s copy changes. Change it on viagogo too: the next read of your listings page on a PC writes viagogo\'s numbers over these.'}</p>
+              <p class="tiny muted">{isSh ? (shRead ? 'Change it on StubHub too: the next read of your StubHub My listings page on a PC writes StubHub\'s numbers over these.' : 'Change it on StubHub too: until a PC reads your StubHub My listings page, this is all Seat Tracker knows of it.') : 'Only the app\'s copy changes. Change it on viagogo too: the next read of your listings page on a PC writes viagogo\'s numbers over these.'}</p>
             </div>
           {/if}
           <h3 class="section-title">Lots{cov ? ` · ${covLots.reduce((n, x) => n + x.sold + x.listed, 0)} of ${covLots.reduce((n, x) => n + x.sold + x.listed, 0) + noLot} tickets covered` : ''}</h3>
@@ -500,13 +505,14 @@
             </div>
           {/if}
 
-          <!-- StubHub: its sales are typed here, and it ends by hand -->
+          <!-- StubHub: its sales, read on StubHub's My sales page or typed here; it ends here too -->
           {#if isSh}
             <h3 class="section-title">Sold on StubHub{shSales.length ? ` · ${shSales.reduce((n, s) => n + (Number(s.tickets) || 0), 0)}` : ''}</h3>
             {#each shSales as s (s.id)}
               {@const paid = SK.sales.isPaid(s)}
               <div class="pick shsale" class:rsv-ok={paid}>
                 <b>Order {String(s.id).slice(3)} · {plural(s.tickets || 0, 'ticket')}{s.seats ? ` · seats ${s.seats}` : ''}</b>
+                <span class="tiny muted">{readOn(s) ? `Read on StubHub ${ago(s.seenAt)}${s.status && !paid ? ` · ${s.status}` : ''}: a new read writes StubHub's amount and date over these, never Paid.` : 'Typed in the app.'}</span>
                 <div class="shrow">
                   <label class="field"><span>You get</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" value={s.amount ?? ''} placeholder="—"
                     onchange={e => shField(s, 'amount', e.currentTarget.value)} disabled={busy} /></label>
@@ -654,7 +660,7 @@
             {#if !isSh || l.payout !== null}<div class="kv row"><span>You'll get</span><b class="num">{money(l.payout, l.currency)}{l.tickets ? ` · ${money(l.payout / l.tickets, l.currency)} a ticket` : ''}</b></div>{/if}
             <div class="kv row"><span>Listing</span><b class="num">{isSh ? `StubHub ${String(l.id).slice(3)}` : l.id}</b></div>
           </div>
-          <p class="tiny muted pad">{isSh ? `Added by hand ${ago(l.seenAt)}: nothing reads StubHub, so change it here when you change it there.` : `Read on viagogo ${ago(l.seenAt)}.`}</p>
+          <p class="tiny muted pad">{isSh ? (shRead ? `Read on StubHub ${ago(l.seenAt)} (${l.seenBy}).` : `Typed in the app ${ago(l.seenAt)}: change it here when you change it there, or open your StubHub My listings page on a PC to read it.`) : `Read on viagogo ${ago(l.seenAt)}.`}</p>
         {/if}
       {:else if r && r.listing}
         <div class="empty-card">

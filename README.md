@@ -10,7 +10,7 @@ says so loudly when no PC is online. Phone alerts keep coming through **ntfy**, 
 | Tab | What it shows |
 |---|---|
 | **Now** | the requests that need you (LOW, SPLIT, SHORT), "Not scanned lately" (your Scan reminders), your events (a request of yours or a Features box ticked), "Just sold on viagogo" (the last 48 h), "No PC online" |
-| **Events** | every tracked event, nearest date first; open one for its requests, buying, sectors and last sales. At the bottom: **viagogo scans** |
+| **Events** | every tracked event, nearest date first; open one for its requests, buying, sectors and last sales. At the bottom: **Market scans** (viagogo's and StubHub's) |
 | **Inventory** | the lots you bought, across all events: sold, listed, not listed yet, and the money. See [Inventory](#inventory) |
 | **Money** | your viagogo listings and sales with profit in lek, worked out exactly as in the extension, and the price calculator |
 | **Inbox** | the alerts sent to you this week, and team messages; send one with ✈ |
@@ -40,7 +40,7 @@ There are two kinds of event, in one list:
   scanned and they take requests.
 - **Events with no ticket site**: made with **New event** (the square + on Events, or **+ New event**
   wherever a lot picks its event). They are never scanned and take no requests; they have lots,
-  tickets, listings, sales, viagogo scans, last sales, the price list and the money like any event.
+  tickets, listings, sales, market scans, last sales, the price list and the money like any event.
 
 **The New event form:** **Type** (Football, Basketball, Other sport, Concert, Festival, Theatre /
 comedy, Other) and its fields (home and away team and competition; artist and tour; lineup), the
@@ -108,12 +108,19 @@ auto-check.
   the free seats for the prices you pick; when an open request here watches other prices,
   **Watch these prices** saves the picked ones to it, and **Request here** starts a new request with
   them (and the ticket count). The map has a second mode, **Sales**: viagogo's last sales,
-  tickets sold per section; tap a section to see only its sales, with All / Today / 7 days.
-- **viagogo listings**: shown when you have saved a scan of the event's viagogo page. See
-  [viagogo scans](#viagogo-scans).
+  tickets sold per section; tap a section to see only its sales, with All / Today / 7 days. The third,
+  **Market**: the event's newest stored viagogo and StubHub scans, each section coloured by its
+  cheapest listing in dollars by quartile of the event's sections (cheap red → dear green, grey: no
+  listing) and labelled with its listings count, with an **All / viagogo / StubHub** switch; tap a
+  section for its listings (platform chip, dollars, row, rank on its platform, cheapest anywhere).
+  Names with no sector are chips under the map.
+- **viagogo listings** / **StubHub listings**: shown when the team has stored a scan of the event's
+  viagogo or StubHub page. See [Market scans](#market-scans). A linked StubHub event also gives a
+  **Sell on StubHub** chip (StubHub's own Sell page).
 - **Requests**: your open requests with status chips to filter them, then the done ones.
 - **Buy**: the stock card, your lots per account, and the price list. See [Buying](#buying).
-- **Sectors**: every sector with its free seats.
+- **Sectors**: on top, the event's **section names** (see below); then every sector with its free
+  seats.
 - **Sold**: what viagogo's "just sold" toast showed for this event (saved by the extension, for the
   whole team), grouped by day, with All / Today / 7 days and a small map that opens the map's Sales
   mode. Every sale is in dollars and shows once, however many PCs or sell pages read it (see the
@@ -135,6 +142,31 @@ to go (viagogo, the section on the ticket site, Tell team) and Seats / Listed / 
 
 A listing nobody tracks gets **Track**, which makes a request for it.
 
+**Section names.** viagogo (and, later, StubHub) names a section its own way: "Parkett Links",
+"Shortside Lower 016", "Longside Lower". Each venue has the team's list of these names, saying what
+each is on the map: **one sector**, **several** (a tribune: "Parkett" over Parkett Links, Mitte and
+Rechts), **not mapped** yet, or **Not a section** (parking, a package). An event with no venue has
+its own list; an event can have its own name over the venue's. The extension adds the names a stored
+viagogo scan saw, matched when the rules are certain; a listing, sale or last sale takes its sector
+from the list before any other rule.
+
+- The top of the **Sectors** tab is the check: the names **not mapped** (**Accept** takes a suggestion,
+  **Map…** opens the name's sheet), the **tribunes** and what each covers, the map sectors with their
+  names (tap one to change it), the names marked **Not a section** (**Undo**) and the sectors no
+  platform sells. Listings per name come from the newest stored viagogo scan, else the newest daily
+  record.
+- A name's sheet: tick the sector it is, several for a tribune; **Only for this event** keeps it off
+  the venue's list; **Not a section**; the bin deletes it (a later scan brings it back, not mapped).
+  Saving reads again, in the database, every saved listing, sale and last sale with that name on the
+  venue's events, the whole team's.
+- "**2 viagogo names not mapped**" shows on the event's page until they are (**Map them** opens the
+  Sectors tab).
+- On the map, listings on a tribune name are drawn on its group: its sections outlined together, the
+  name and the tickets on them. The Sales mode does the same for sales on a tribune name, which are
+  then no "not on the map" chip.
+- An event with no sectors anywhere (a hand-made one at a venue with no sections) offers **Use these
+  as the venue's sections**, after asking.
+
 ### Features per event
 
 Each person ticks, per event, what they want from it: the **Features** chip on the event's page (next
@@ -148,13 +180,16 @@ runs for the whole team (a PC does it), the alerts come only to the people who t
 | **Sectors on sale** | pushes you when a sector that had no free seat has some |
 | **Scan failing** | pushes you when the event's scans keep failing, and when they work again |
 | **In my summary** | a line for the event in your daily summary |
-| **Scan reminder** | lists each linked viagogo event with no stored scan in 3 hours under **Not scanned lately** on Now, and pushes you once when it turns stale |
-| **Last sale** | pushes you each last sale read for the event |
-| **Estimated sales** (from N tickets) | pushes you when a newly stored scan shows that many tickets or more gone |
+| **Scan reminder** | lists each linked viagogo or StubHub event with no stored scan in 3 hours under **Not scanned lately** on Now (with **Open on viagogo** / **Open on StubHub**), and pushes you once when it turns stale |
+| **Last sale** | pushes you each last sale read for the event (viagogo only) |
+| **Estimated sales** (from N tickets) | pushes you when a newly stored scan shows that many tickets or more gone (on StubHub: "removed") |
 | **Cheapest moved** (from N %) | pushes you when a section's cheapest listing moved that much, down or up |
 
-The first four need a ticket site, the last four a viagogo link. Each box says whether it runs and
-why not, with the fix: **Same as a tracked event…** (no ticket site), **Edit event** (no viagogo link),
+The first four (**Seats on the ticket site**) need a ticket site. The last four are **Marketplace**
+boxes: Scan reminder, Estimated sales and Cheapest moved need a viagogo or a StubHub link and work
+on each one the event links, each push naming its platform; Last sale needs a viagogo link (the
+extension's `docs/plans/stubhub.md` phase 5). Each box says whether it runs and
+why not, with the fix: **Same as a tracked event…** (no ticket site), **Edit event** (no marketplace link),
 **Sweep: Default** (the event's own sweep is Off), **Put it back** (left out of the last-sales scan).
 It also says who else has each one on, and under Watch seats what the team's sweeping costs. The
 event's page shows the event's `Features: Watch seats — you, Ana · Last sale — Aldo` line, and an event
@@ -178,6 +213,8 @@ it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has
   venues with no city or country, as the duplicate check reads the city.
 - A venue can be deleted only while no event is at it.
 - A ticket-site event gets its venue by itself, from the site's venue text (name or another spelling).
+- **Show its section names** lists the venue's [section names](#events) and what each is on the map;
+  they are mapped from an event's Sectors tab.
 
 ## Inventory
 
@@ -244,7 +281,7 @@ date the lot was bought is **Day bought**.
   instead) are on the row; tap the ticket for its details: its status (which you can set by hand),
   row, seat, number, price, sector (all editable), **Save PDF**, **Replace PDF** and delete.
 - **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left,
-  or **a new StubHub listing**: see [StubHub](#stubhub-by-hand)), **Take off** a listing, mark them
+  or **a new StubHub listing**: see [StubHub](#stubhub-read-on-a-pc-or-typed-here)), **Take off** a listing, mark them
   **Sold in a sale** (this event's viagogo sales) or **Not sold**. **Add sale** records the ticked
   tickets as sold outside viagogo.
 - **A ticket goes on one active listing per market**: on viagogo and on StubHub at once, never on two
@@ -276,10 +313,16 @@ date the lot was bought is **Day bought**.
   fewer drops only tickets with nothing on them (no PDF, not come, on no listing, not sold), the last
   first.
 
-### StubHub, by hand
+### StubHub: read on a PC, or typed here
 
-Nothing reads StubHub, so a StubHub listing and its sales are typed in the app. The same tickets can
-be on viagogo and on StubHub at once (never on two listings of one market).
+A PC with StubHub turned on reads your StubHub listings and sales when you open StubHub's **My
+listings** or **My sales** page (the extension's README, "StubHub My listings and My sales"): status,
+price, payout, tickets, section and row; order number, tickets, payout, status and date; nothing of
+the buyer. They are saved with the same IDs as the ones typed here (`sh:<number>`), so a read takes
+over a typed one: its tickets stay on it, and **Paid** ticked here stays. The listing and its sales
+say **read on StubHub 5 min ago** or **typed in the app**. Typing here stays for when no PC has read
+them yet. The same tickets can be on viagogo and on StubHub at once (never on two listings of one
+market).
 
 - **Add one:** in a lot, tick its tickets → **Put on listing** → **Or a new StubHub listing**: StubHub's
   listing number (needed: it is how the alarm names the listing to take down), and its price a ticket
@@ -294,9 +337,13 @@ be on viagogo and on StubHub at once (never on two listings of one market).
   deposit as any sale. In Money it shows as **StubHub order …**.
 - **Changing it:** lower its tickets or set it **Off** on the listing's editor when you change it on
   StubHub, or **Taken down on StubHub: end it**. A sale typed by mistake: the bin on the sale puts
-  its tickets back (unsold, and on the listing's count).
-- An active StubHub listing is never deleted on its own (a viagogo one not seen for 120 days is); an
-  ended one goes 120 days after it ended. StubHub listings are not team prices.
+  its tickets back (unsold, and on the listing's count). On a read one, the next read writes
+  StubHub's numbers over yours (never Paid); a listing StubHub's list no longer has is only reported
+  on the PC: end it here.
+- A read StubHub listing goes 120 days after a PC last saw it, like viagogo's. A typed one: an active
+  one is never deleted on its own; an ended one goes 120 days after it ended.
+- **Team prices:** a StubHub listing a PC read is one of the team's prices, with the **SH** chip
+  beside the teammate's name; one only typed here is not (nobody reads it again).
 
 ### Double sale risk
 
@@ -319,7 +366,8 @@ Seat Tracker has:
   an alarm sound, on every PC where you are signed in.
 - **It stops** when you take the tickets down on that market and tap **Done** (in the app or the popup:
   the tickets come off that listing in Seat Tracker), when a PC reads the viagogo listing as ended, or
-  when you end or lower the StubHub listing here.
+  when the StubHub listing is ended or lowered (here, or by a PC reading StubHub's My listings) to no
+  more than its tickets still unsold.
 - **Shared tickets** ring for **every partner**: your own listing says *Take it off*, a partner's says
   *Call Aldo: … must come off Aldo's viagogo listing* (no link: it opens only on their account). Any
   partner can tap **Done** once it is down, and it stops for everyone.
@@ -647,10 +695,28 @@ site price.
 The search box finds a section, a listing or sale number, or an event; the totals then count only
 what matches.
 
-## viagogo scans
+## Market scans
 
-Scans of a viagogo event page are made **on a PC**, in the drawer at the bottom of the event page,
-and **stored for the whole team** (`vg_scans`): viagogo cannot be read from a phone.
+Scans of a viagogo or StubHub event page are made **on a PC**, in the drawer at the bottom of the event
+page, and **stored for the whole team** (`vg_scans`, its `market` says whose): neither can be read
+from a phone. StubHub's drawer works once StubHub is turned on on that PC (the extension's popup →
+Settings → On-site panels → **Turn on StubHub**); everything below holds for it too, with these
+differences:
+
+- **StubHub's scans are their own list**: **Events → Market scans** has an **All / viagogo / StubHub**
+  switch once there is one, and an event's StubHub page (`#/vg/sh-<number>`) is never mixed with a
+  viagogo event of the same number.
+- StubHub's prices are **without estimated fees**, in the event's currency (everyone sees the same
+  price; signed in only marks your own, "My Listing").
+- A listing gone or with fewer tickets is **removed**, never sold: the daily records say **est.
+  removed**. No Instant download filter.
+- **Both**: an event with stored scans on both platforms gets a **Both** tab: the scan shown and the
+  other platform's newest, one list by map sector, in dollars, with **vg** / **SH** chips, an **All /
+  viagogo / StubHub** switch, each platform's cheapest and your rank on it, and the cheapest anywhere. A
+  listing on both (same section and row, same quantities, within 2%) counts once. A scan older than 24
+  hours is greyed.
+- **Chips everywhere**: a StubHub listing or sale shows **SH** in Money, Inventory and its sheet; Money
+  gets an **All / viagogo / StubHub** switch once there is one.
 
 - **By itself, at most once an hour per event.** With the PC's **Scan and store viagogo event pages by
   themselves (once an hour for the team)** on (the extension's popup → Settings → On-site panels, on
@@ -660,8 +726,8 @@ and **stored for the whole team** (`vg_scans`): viagogo cannot be read from a ph
   currency): it is stored unless almost nothing changed; one a day is always stored.
 - **By hand**: **Save scan** in the drawer. Almost the same as the latest stored scan, it warns and
   asks twice; with a scan stored, it asks whether to **replace the latest** or **add** this one.
-- **Events → viagogo scans** lists every event with a stored scan or a daily record; an event's page
-  links its own as **viagogo listings**. An event's page lists the team's stored scans of the last 7
+- **Events → Market scans** lists every event with a stored scan or a daily record; an event's page
+  links its own as **viagogo listings** (and **StubHub listings**). An event's page lists the team's stored scans of the last 7
   days, newest first (the newest 8, or **Show all**), with the PC that stored each. Only the scans
   shown or ticked are downloaded with their listings, once each.
 - **Listings** shows the scan you tap in the list, with the drawer's filters: By section or By price,
@@ -717,7 +783,9 @@ the listings they are on and their PDFs (Storage: the private `tickets` bucket, 
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits (team settings), your own Features row
 per event (`event_features`, never deleted: it goes with its event) and its two fixes (an event's own
-sweep setting back to the default; the team's last-sales scan list), and it can delete an
+sweep setting back to the default; the team's last-sales scan list), the team's section names (only
+through `map_section_name`, `drop_section_name` and `add_section_names`, which read again what a
+name covers; `section_names` is never written straight), and it can delete an
 event's newest stored viagogo scan (through `delete_vg_scan` alone) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
 rates, members, or the team's stored viagogo scans and their daily records (`vg_scans`,
 `vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`): those belong to the PCs that scan. The only write to `request_state` is the
@@ -756,7 +824,7 @@ changed since the last copy. Line ends don't count: a Windows checkout (CRLF) is
 npm install
 npm run dev                # http://localhost:5173
                            # http://localhost:5173/?demo  a made-up team, no sign-in, nothing sent
-npm test                   # view model, sync, the write boundary, stock, viagogo scans
+npm test                   # view model, sync, the write boundary, stock, market scans (viagogo and StubHub)
 npm run build              # production build in dist/
 npm run icons              # redraws public/icons (needs Chrome)
 ```

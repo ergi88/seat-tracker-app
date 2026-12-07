@@ -8,6 +8,8 @@
   import BuysCard from '../ui/BuysCard.svelte';
   import StockCard from '../ui/StockCard.svelte';
   import LastSales from '../ui/LastSales.svelte';
+  import NamesCheck from '../ui/NamesCheck.svelte';
+  import { tribunesOf, onTribune } from '../lib/names.js';
   import { venueFor } from '../lib/venues.js';
   import { PERIODS, inPeriod, bySection, offMap as soldOffMap } from '../lib/sold.js';
   import { SK } from '../lib/sk.js';
@@ -55,6 +57,13 @@
     try { localStorage.setItem(TAB_KEY, k); } catch (e) { /* this visit only */ }
     if (stuck && sc && anchor) requestAnimationFrame(() => { sc.scrollTop += anchor.getBoundingClientRect().top - stuckAt; });
   }
+  /* bring the tabs to the top, stuck under the bar (Map them) */
+  function toTabs() {
+    const sc = strip && strip.closest('.scroll');
+    if (!sc || !anchor) return;
+    const stuckAt = parseFloat(getComputedStyle(strip).top) + sc.getBoundingClientRect().top;
+    sc.scrollTo({ top: sc.scrollTop + anchor.getBoundingClientRect().top - stuckAt, behavior: 'smooth' });
+  }
   /* the tab shown: an event with no ticket site has no Requests tab */
   const cur = $derived(hand && tab === 'requests' ? 'buy' : tab);
   const TABS = $derived(ev ? [['requests', 'Requests', open.length], ['buy', 'Buy', ev.buys.total], ['sectors', 'Sectors', ev.sectors.length], ['sold', 'Sold', ev.lastSales.length]]
@@ -80,9 +89,12 @@
   /* tickets and sales per section: the tracked sector's code, else viagogo's own name */
   const soldBySection = $derived(bySection(soldList));
   const soldTickets = $derived(soldList.reduce((n, s) => n + (Number(s.tickets) || 0), 0));
-  /* sold in a section the map does not draw */
-  const offMap = $derived(soldOffMap(soldList, venue).length);
+  /* sold in a section the map does not draw (a tribune name is drawn on its group) */
+  const offMap = $derived(soldOffMap(soldList, venue).filter(s => !onTribune(ev, s)).length);
   const myListings = $derived(v ? v.listings.filter(l => l.eventKey === key) : []);
+  /* tribune names (several sectors, core/names.js): your listings and the sales on each, drawn on its group */
+  const listedGroups = $derived(tribunesOf(ev, myListings));
+  const soldGroups = $derived(tribunesOf(ev, soldList));
 
   /* sectors: the searched ones, else the ones with free seats or wanted */
   const sectors = $derived.by(() => {
@@ -158,6 +170,7 @@
     <div class="chips">
       {#if ev.vgEventId}<a class="chip sell" href={'https://www.viagogo.com/E-' + ev.vgEventId} target="_blank" rel="noopener" title="This event's page on viagogo">viagogo event <Icon name="external" size={14} /></a>{/if}
       {#if ev.sellUrl}<a class="chip sell" href={ev.sellUrl} target="_blank" rel="noopener" title="viagogo's own Sell page for this event">Sell on viagogo <Icon name="external" size={14} /></a>{/if}
+      {#if ev.shSellUrl}<a class="chip sell" href={ev.shSellUrl} target="_blank" rel="noopener" title="StubHub's own Sell page for this event">Sell on StubHub <Icon name="external" size={14} /></a>{/if}
       <!-- Features per event: your checklist (watch seats, alerts, viagogo reminder and pushes) -->
       <button class="chip feat" class:on={ev.features && ev.features.any} type="button" onclick={() => router.openSheet({ kind: 'features', eventKey: key })}
         title="Your features on this event: watch its seats, its alerts, the viagogo reminder and pushes">{#if ev.features && ev.features.any}<Icon name="check" size={14} />{/if} Features</button>
@@ -179,23 +192,30 @@
       <div class="banner low"><span>{#each ev.warnings as w}<span class="warn-line">{w}</span>{/each}
         <button class="btn small" onclick={() => router.openSheet({ kind: 'event', eventKey: key })}>Edit event</button></span></div>
     {/if}
+    {#if ev.namesWarning}
+      <!-- the team's section names: viagogo names no sector is known for (the Sectors tab maps them) -->
+      <div class="banner low names-warn"><span>{ev.namesWarning}: their listings count in no sector.
+        <button class="btn small" onclick={() => { pick('sectors'); requestAnimationFrame(toTabs); }}>Map them</button></span></div>
+    {/if}
     {#if ev.notes}<p class="notes">{ev.notes}</p>{/if}
 
     {#if venue}
       <a class="stadium" href={href.map(key)} aria-label="Open the {venue.name} map">
-        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} interactive={false} /></div>
+        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} groups={listedGroups} interactive={false} /></div>
         <div class="cap"><span><b>{venue.name}</b><span class="muted small">Free seats, your requests and listings by section</span></span><span class="open">Open map <Icon name="chev" size={16} /></span></div>
       </a>
     {/if}
 
-    <!-- the team's stored scans of its viagogo page (from the PC drawers), and its daily records -->
-    {#if ev.vgScans}
+    <!-- the team's stored scans of its viagogo and StubHub pages (from the PC drawers), and their daily records -->
+    {#if ev.vgScans || ev.shScans}
       <div class="group vgscans">
-        <a class="row" href={href.vg(ev.vgScans.vgEventId)}>
-          <span class="grow"><span class="title">viagogo listings</span>
-            <span class="sub">{#if ev.vgScans.latest}stored {when(ev.vgScans.latest.at)} · {plural(ev.vgScans.latest.listings, 'listing')}{ev.vgScans.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(ev.vgScans.days.length, 'daily record')}{/if}</span></span>
-          <Icon name="chev" size={18} />
-        </a>
+        {#each [ev.vgScans, ev.shScans].filter(Boolean) as g (g.key)}
+          <a class="row" href={href.vg(g.key)}>
+            <span class="grow"><span class="title">{g.platform} listings</span>
+              <span class="sub">{#if g.latest}stored {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{g.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(g.days.length, 'daily record')}{/if}</span></span>
+            <Icon name="chev" size={18} />
+          </a>
+        {/each}
       </div>
     {/if}
 
@@ -255,7 +275,7 @@
         </div>
         {#if venue}
           <a class="sold-map" href={href.map(key, 'sold')} aria-label="Open the sales map: tap a section for its sales">
-            <div class="pic"><StadiumMap {venue} event={ev} sold={soldBySection} interactive={false} /></div>
+            <div class="pic"><StadiumMap {venue} event={ev} sold={soldBySection} groups={soldGroups} interactive={false} /></div>
             <div class="cap">
               <span><b>{plural(soldTickets, 'ticket')} in {plural(soldList.length, 'sale')}</b>
                 <span class="muted small">Tickets sold per section, darker for more{offMap ? ` · ${offMap} not on the map` : ''} · tap to pick a section</span></span>
@@ -274,6 +294,7 @@
       {/if}
     {:else}
       <div class="sectors-tab">
+        <NamesCheck {ev} />
         <input class="input" type="search" placeholder="Find a sector (E106, tribuna…)" bind:value={q} enterkeyhint="search" />
         <div class="group sectors">
           {#each sectors as s (s.id)}
@@ -339,6 +360,8 @@
   .feat-line { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
   .warn-line { display: block; }
   .warn-line + .btn, .warn-line:last-of-type + .btn { margin-top: 8px; }
+  .names-warn { margin-top: 12px; }
+  .names-warn .btn { margin-left: 6px; }
   .notes { margin: 12px 4px 0; white-space: pre-wrap; color: var(--muted); font-size: 14px; }
   .in-use { margin-top: 18px; }
   .twin { margin-top: 28px; }

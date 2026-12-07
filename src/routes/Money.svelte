@@ -19,6 +19,8 @@
   import { router } from '../lib/router.svelte.js';
   import { lek, money, win, ago, fromToday, plural } from '../lib/fmt.js';
   import { byNearest, tone, pipelineOf, spentBySeller } from '../lib/model.js';
+  import { PLATS } from '../lib/vgview.js';
+  import MarketChip from '../ui/MarketChip.svelte';
 
   let tab = $state(store.deviceSettings.moneyTab || 'listings');
   let all = $state(false);
@@ -26,6 +28,15 @@
   const v = $derived(store.view);
 
   function setTab(t) { tab = t; store.saveDeviceSettings({ moneyTab: t }); }
+
+  /* the platform filter (the extension's docs/plans/stubhub.md phase 3): only
+   * once a StubHub listing or sale exists; "All" otherwise */
+  let platPick = $state(store.deviceSettings.moneyPlat || 'all');
+  function setPlat(p) { platPick = p; store.saveDeviceSettings({ moneyPlat: p }); }
+  const mk = x => x.market || 'viagogo';
+  const hasSh = $derived(!!v && v.listings.concat(v.sales, (v.held && v.held.listings) || [], (v.held && v.held.sales) || []).some(x => mk(x) === 'stubhub'));
+  const plat = $derived(hasSh ? platPick : 'all');
+  const onPlat = x => plat === 'all' || mk(x) === plat;
 
   /* The listings page's own search (content/sites/viagogo.js panelMatches):
    * a section ("e10" finds E105 and E106), else a listing or sale number
@@ -38,8 +49,8 @@
     if (digits.length >= 4 && ids.some(id => String(id || '').includes(digits))) return true;
     return k.length >= 3 && SK.util.normKey(title).includes(k);
   }
-  const listingHit = l => matches(l.code, l.section, [l.id], `${l.title} ${l.eventTitle || ''}`, q);
-  const saleHit = s => matches(s.section, s.section, [s.id, s.listingId], `${s.title} ${s.eventTitle || ''}`, q);
+  const listingHit = l => onPlat(l) && matches(l.code, l.section, [l.id], `${l.title} ${l.eventTitle || ''}`, q);
+  const saleHit = s => onPlat(s) && matches(s.section, s.section, [s.id, s.listingId], `${s.title} ${s.eventTitle || ''}`, q);
 
   /* yours, then the listings teammates hold your tickets on (read-only) */
   const listingsAll = $derived(v ? v.listings.concat((v.held && v.held.listings) || []) : []);
@@ -105,7 +116,15 @@
     <input class="input" type="search" bind:value={q} enterkeyhint="search" autocapitalize="characters" autocomplete="off"
       placeholder={tab === 'listings' ? 'Section, listing number or event' : 'Section, sale number or event'} />
   </label>
-  {#if q.trim()}<p class="filtered muted small">Totals below count only what matches “{q.trim()}”.</p>{/if}
+  {#if hasSh}
+  <div class="seg periods plat" role="radiogroup" aria-label="Platform">
+    {#each PLATS as [k, label] (k)}
+      <button role="radio" aria-checked={plat === k} class:on={plat === k} onclick={() => setPlat(k)}>{label}</button>
+    {/each}
+  </div>
+  {/if}
+  {#if q.trim()}<p class="filtered muted small">Totals below count only what matches “{q.trim()}”.</p>
+  {:else if plat !== 'all'}<p class="filtered muted small">Totals below count only {plat === 'stubhub' ? 'StubHub' : 'viagogo'}.</p>{/if}
   {/if}
 
   {#if !v}
@@ -153,7 +172,7 @@
           <div class="row static held">
             <span class="dot"></span>
             <span class="grow">
-              <span class="title">{l.code} <span class="muted num">× {l.tickets}{l.wholeTickets > l.tickets ? ` of ${l.wholeTickets}` : ''}</span> <span class="pill accent">listed by {l.heldBy || 'a teammate'}</span></span>
+              <span class="title">{l.code} <span class="muted num">× {l.tickets}{l.wholeTickets > l.tickets ? ` of ${l.wholeTickets}` : ''}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if} <span class="pill accent">listed by {l.heldBy || 'a teammate'}</span></span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'} · your tickets on {l.heldBy ? `${l.heldBy}'s` : 'their'} listing</span>
             </span>
             {#if l.ownMoney && !l.ownMoney.missing}
@@ -165,7 +184,7 @@
           <button class="row" class:others={pt && !(pt.own > 0)} onclick={() => router.openSheet({ kind: 'listing', id: l.id, tab: l.money && l.money.missing === 'buy' ? 'money' : null })}>
             <span class="dot {l.reqStatus ? tone(l.reqStatus) : ''}"></span>
             <span class="grow">
-              <span class="title">{l.code} <span class="muted num">× {l.tickets ?? '?'}</span>{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
+              <span class="title">{l.code} <span class="muted num">× {l.tickets ?? '?'}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if}{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'}{l.num ? ` · #${l.num}` : ''}</span>
             </span>
             {#if l.money && !l.money.missing}
@@ -262,4 +281,5 @@
   .pipenote { margin: 6px 4px 0; font-size: 12px; }
   .group.shares { padding: 0 14px; }
   .seg.periods { grid-template-columns: repeat(3, 1fr); margin: 0 0 10px; }
+  .seg.plat { margin: 10px 0 0; }
 </style>

@@ -108,8 +108,8 @@
     {#if v.vgEvents.length}
       <div class="group vglink">
         <a class="row" href={href.vg()}>
-          <span class="grow"><span class="title">viagogo scans</span>
-            <span class="sub">the team's scans from the PC drawers, and daily records · {plural(v.vgEvents.length, 'event')}</span></span>
+          <span class="grow"><span class="title">Market scans</span>
+            <span class="sub">the team's viagogo{v.vgEvents.some(g => g.market === 'stubhub') ? ' and StubHub' : ''} scans from the PC drawers, and daily records · {plural(v.vgEvents.length, 'event')}</span></span>
           <span class="chev"><Icon name="chev" size={18} /></span>
         </a>
       </div>

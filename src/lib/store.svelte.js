@@ -10,7 +10,7 @@ import { untrack } from 'svelte';
 import { get, set, del } from 'idb-keyval';
 import { supa, must } from './supa.js';
 import { pull, supaDb } from './sync.js';
-import { buildView } from './model.js';
+import { buildView, scanKey } from './model.js';
 import { placeVenues } from './shapes.js';
 import { SK } from './sk.js';
 
@@ -210,17 +210,18 @@ class Store {
     else location.reload();
   }
 
-  /* Stored scans of one viagogo event with every listing, by database id:
-   * only the ones shown or picked are fetched, each once (a stored scan
+  /* Stored scans of one platform's event with every listing, by database
+   * id: only the ones shown or picked are fetched, each once (a stored scan
    * never changes); the synced list has them all without their rows.
+   * key: the event's scanKey (viagogo's: its number; StubHub's: sh-<number>)
    * -> { [dbId]: scan } of the event */
-  async fetchVgScans(vgEventId, dbIds) {
-    const id = String(vgEventId);
+  async fetchVgScans(key, dbIds) {
+    const id = String(key);
     const have = this.vgFull[id] || {};
     const want = [...new Set((dbIds || []).map(String))].filter(k => !have[k]);
     if (!want.length) return have;
     let list;
-    if (this.demo) list = this.demo.demoVgScans().filter(x => x.eventId === id && want.includes(String(x.dbId)));
+    if (this.demo) list = this.demo.demoVgScans().filter(x => scanKey(x.market, x.eventId) === id && want.includes(String(x.dbId)));
     else list = ((await must(supa.from('vg_scans').select('*').in('id', want))) || []).map(SK.market.scanFromRow);
     const next = Object.assign({}, this.vgFull[id] || {});
     for (const x of list) next[String(x.dbId)] = x;
@@ -228,7 +229,7 @@ class Store {
     return next;
   }
 
-  /* delete a viagogo event's newest stored scan, for the whole team (an
+  /* delete an event's newest stored scan (viagogo's or StubHub's: the
    * undo; delete_vg_scan refuses any other). -> true when it went; a newer
    * one stored meanwhile is a toast */
   async deleteVgScan(dbId) {
@@ -243,7 +244,7 @@ class Store {
     let vg = '';
     this.mutate(m => {
       const x = (m.vgScans || {})[key];
-      if (x) { vg = String(x.eventId); delete m.vgScans[key]; }
+      if (x) { vg = scanKey(x.market, x.eventId); delete m.vgScans[key]; }
     });
     if (vg && this.vgFull[vg] && this.vgFull[vg][key]) {
       const next = Object.assign({}, this.vgFull[vg]);

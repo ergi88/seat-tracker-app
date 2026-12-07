@@ -357,3 +357,29 @@ test('a required update: the PCs on an older version are marked, the others not 
   assert.equal(v.requiredUpdate, null);
   assert.ok(v.devices.every(d => !d.blocked), 'nothing shared: nobody stopped');
 });
+
+/* ---------------- StubHub read on StubHub (the extension's docs/plans/stubhub.md phase 4) ---------------- */
+import { toListing, toSale, toTeamPrice } from '../src/lib/shapes.js';
+
+test('phase 4: rows read on StubHub keep their StubHub event and who read them; team prices keep their market', () => {
+  const l = toListing({ listing_id: 'sh:3300000047', user_id: 'u', market: 'stubhub', seen_by: 'Office PC', sh_event_id: '107500001' });
+  assert.deepEqual([l.market, l.seenBy, l.shEventId], ['stubhub', 'Office PC', '107500001']);
+  assert.equal(toListing({ listing_id: '14000000001', user_id: 'u' }).shEventId, '', 'none before the column, or on viagogo');
+  const s = toSale({ sale_id: 'sh:288700001', user_id: 'u', market: 'stubhub', seen_by: 'app', sh_event_id: '' });
+  assert.deepEqual([s.market, s.seenBy, s.shEventId], ['stubhub', 'app', '']);
+  assert.deepEqual([toTeamPrice({ listing_id: 'sh:1', market: 'stubhub', sh_event_id: '9' }).market, toTeamPrice({ listing_id: '1' }).market], ['stubhub', 'viagogo']);
+});
+
+test('phase 4: a teammate\'s StubHub listing read on StubHub is among the sector\'s team prices, marked StubHub; a listing shows who read it', () => {
+  const m = demoMirror(NOW);
+  const r1 = buildView(m, ME, { now: NOW }).requests.find(r => r.id === 'r1');
+  const alex = Object.values(m.teamPrices).find(t => t.userId !== ME && t.price === 79);
+  m.teamPrices['sh:3300000047'] = Object.assign({}, alex, { id: 'sh:3300000047', price: 75, market: 'stubhub', shEventId: '107500001' });
+  const team = buildView(m, ME, { now: NOW }).requests.find(r => r.id === 'r1').teamPrices;
+  assert.deepEqual(team.map(t => [t.owner, t.price, t.market]).sort((a, b) => a[1] - b[1]), [['Alex', 75, 'stubhub'], ['Alex', 79, 'viagogo']]);
+  assert.equal(r1.teamPrices[0].payout, undefined);
+  const mine = Object.values(m.listings).find(x => x.userId === ME);
+  m.listings[mine.id] = Object.assign({}, mine, { seenBy: 'Office PC' });
+  const lv = buildView(m, ME, { now: NOW }).listings.find(x => x.id === mine.id);
+  assert.equal(lv.seenBy, 'Office PC');
+});

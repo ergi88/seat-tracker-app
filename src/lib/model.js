@@ -14,6 +14,9 @@ import { sharedOf } from './shapes.js';
 import { offersOf } from './transfers.js';
 
 export const ONLINE_MS = 2 * 60000;
+/* a platform's event among the stored scans: viagogo's by its number (the
+ * address the app always had), StubHub's "sh-<number>" */
+export const scanKey = (market, id) => (market === 'stubhub' ? 'sh-' : '') + String(id || '');
 const ACTIVE_LISTING = /^(active|pending|live)/i;
 
 export function settingsFor(m, uid, deviceSettings) {
@@ -412,7 +415,9 @@ export function buildView(m, me, opts = {}) {
 
   const teamPricesAt = (eventKey, sectorId) => Object.values(m.teamPrices)
     .filter(t => t.userId !== me && t.eventKey === eventKey && String(t.sectorId) === String(sectorId) && ACTIVE_LISTING.test(t.status || 'active'))
-    .map(t => ({ userId: t.userId, owner: ownerName(t.userId), price: t.price, currency: t.currency, tickets: t.tickets, seenAt: t.seenAt }));
+    .map(t => ({ userId: t.userId, owner: ownerName(t.userId), price: t.price, currency: t.currency, tickets: t.tickets, seenAt: t.seenAt,
+      /* viagogo's, or a StubHub listing a PC read (docs/plans/stubhub.md phase 4, F8): the line says StubHub */
+      market: t.market || 'viagogo', section: t.section, row: t.row }));
 
   const requests = allRequests.filter(r => r.userId === me).map(r => {
     const ev = m.events[r.eventKey];
@@ -533,10 +538,19 @@ export function buildView(m, me, opts = {}) {
       siteBuyLimit: (settings.buyLimits || {})[ev.site] || null,
       buys: buysOf(accounts, purchases, ev.key, buyLimitOf(ev, settings)),
       vgSectors: (ev.viagogo && ev.viagogo.sectors) || null,
-      priceCurrency: eventCurrencyOf(ev)
+      priceCurrency: eventCurrencyOf(ev),
+      /* the section names that apply to it (core/names.js): its venue's and
+       * its own; filled in below, once its sectors are in */
+      names: ev.names || []
     };
   }).sort((a, b) => byNearest(now)(a, b) || a.num - b.num);
   for (const ev of events) ev.tone = tone(ev.worst);
+  /* "3 viagogo names not mapped" (the Sectors tab maps them): from the list
+   * alone, which holds every name a stored scan saw; none on an event that is over */
+  for (const ev of events) {
+    ev.namesToMap = ev.names.length && !ev.over ? SK.names.checkOf(ev, null).counts : { viagogo: 0, stubhub: 0 };
+    ev.namesWarning = SK.names.warningOf(ev.namesToMap);
+  }
 
   /* the team's last sales from viagogo's "just sold" toast, newest first. An
    * event's are the ones matched to it when saved, or sold from the viagogo
@@ -573,24 +587,30 @@ export function buildView(m, me, opts = {}) {
     const votes = Object.entries(vgVotes[ev.key] || {}).sort((a, b) => b[1] - a[1]);
     ev.vgEventId = ev.vgEventIds.length ? ev.vgEventIds[0] : votes.length ? votes[0][0] : '';
     ev.sellUrl = ev.vgEventId ? SK.lastSales.sellUrl(ev.vgEventId) : '';
+    /* the StubHub event it links (docs/plans/stubhub.md phase 2): StubHub's own Sell page */
+    ev.shEventId = SK.events.shIdsOf(ev)[0] || '';
+    ev.shSellUrl = ev.shEventId ? SK.stubhub.sellUrl(ev.shEventId) : '';
   }
 
   /* Features: "Not scanned lately": your running Scan reminders whose
-   * viagogo event has no stored scan in 3 hours (the newest of the team's
-   * stored scans, m.vgScans: the last 7 days), and what the team's sweeps
-   * cost (the events with an open request, and the ones someone watches) */
+   * viagogo or StubHub event has no stored scan in 3 hours (the newest of the
+   * team's stored scans, m.vgScans: the last 7 days, keyed by
+   * F.latestKey; the extension's docs/plans/stubhub.md phase 5), and what
+   * the team's sweeps cost (the events with an open request, and the ones someone watches) */
   const vgLatest = {};
   for (const x of Object.values(m.vgScans || {})) {
     const id = String(x.eventId || '');
-    if (id && (!vgLatest[id] || x.at > vgLatest[id].at)) vgLatest[id] = { at: x.at, by: x.by || '' };
+    if (!id) continue;
+    const k = F.latestKey(x.market === 'stubhub' ? 'stubhub' : 'viagogo', id);
+    if (!vgLatest[k] || x.at > vgLatest[k].at) vgLatest[k] = { at: x.at, by: x.by || '' };
   }
   const stale = [];
   for (const ev of Object.values(m.events)) {
     if (!F.running(ticks, ev, 'vgStale', fctx).includes(me)) continue;
     for (const row of F.staleOf(ev, vgLatest, now)) {
-      const link = E.linksOf(ev).find(l => l.market === 'viagogo' && String(l.id) === row.vgEventId);
+      const link = E.linksOf(ev).find(l => l.market === row.market && String(l.id) === row.vgEventId);
       stale.push(Object.assign({ eventKey: ev.key, num: ev.num || 0, text: F.staleRowText(ev, row, now),
-        url: E.linkUrl(link || { market: 'viagogo', id: row.vgEventId }) }, row));
+        url: E.linkUrl(link || { market: row.market, id: row.vgEventId }) }, row));
     }
   }
   stale.sort((a, b) => a.at - b.at || a.num - b.num);
@@ -646,6 +666,8 @@ export function buildView(m, me, opts = {}) {
       eventKey: ev ? ev.key : null, eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : '',
       time: ev ? evTime(ev.key) ?? eventTime(l.when, now) : eventTime(l.when, now),
       track: l.track, seenAt: l.seenAt, venue: l.venue,
+      /* who read it last ('app': typed in the app), and StubHub's event once read there (phase 4) */
+      seenBy: l.seenBy || '', shEventId: l.shEventId || '',
       currency: l.currency, price: l.price, tickets: l.tickets, payout: l.payout,
       buyPrice: l.buyPrice, buyCurrency: l.buyCurrency,
       sectorName: (sectorOf(ev, sectorId) || {}).name || l.section,
@@ -654,7 +676,7 @@ export function buildView(m, me, opts = {}) {
       state: listingState(l, r, ev),
       statusKind: SK.viagogo.listingStatus(l.status),
       market: l.market || 'viagogo',
-      /* a StubHub listing is typed by hand: no link (its seller pages are not known here) */
+      /* a StubHub listing: no link here (StubHub's seller pages are behind its login) */
       url: l.market === 'stubhub' ? '' : SK.util.viagogoUrl(l.id),
       buy, money: moneyOf(m, l, buy, now),
       /* its mark, and whose what it lists is (null: all yours): "for Ana" */
@@ -693,29 +715,39 @@ export function buildView(m, me, opts = {}) {
     });
   }).sort((a, b) => String(b.soldOn).localeCompare(String(a.soldOn)));
 
-  /* the team's stored viagogo event scans (the last 7 days) and the daily
-   * records of older days, one entry per viagogo event, newest first; an
-   * event with only daily records is listed too (latest: null); a tracked
-   * event's is on it too */
+  /* the team's stored event scans (the last 7 days) and the daily records of
+   * older days, one entry per platform's event (viagogo, StubHub: the
+   * extension's docs/plans/stubhub.md phase 2), newest first; an event with
+   * only daily records is listed too (latest: null); a tracked event's is on
+   * it too (ev.vgScans viagogo's, ev.shScans StubHub's). key: the group's
+   * address (scanKey) */
   const byVg = {};
-  const vgOf = id => (byVg[id] = byVg[id] || { scans: [], days: [] });
-  for (const x of Object.values(m.vgScans || {})) vgOf(x.eventId).scans.push(x);
-  for (const d of Object.values(m.vgDays || {})) vgOf(d.eventId).days.push(d);
-  const vgEvents = Object.entries(byVg).map(([vgEventId, { scans: list, days }]) => {
+  const vgOf = x => {
+    const market = x.market === 'stubhub' ? 'stubhub' : 'viagogo';
+    const k = scanKey(market, x.eventId);
+    return (byVg[k] = byVg[k] || { market, vgEventId: String(x.eventId), scans: [], days: [] });
+  };
+  for (const x of Object.values(m.vgScans || {})) vgOf(x).scans.push(x);
+  for (const d of Object.values(m.vgDays || {})) vgOf(d).days.push(d);
+  const vgEvents = Object.entries(byVg).map(([key, { market, vgEventId, scans: list, days }]) => {
     list.sort((a, b) => b.at - a.at);
     days.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
     const first = list[0] || days[0];
-    /* the event that links this viagogo event first (exact), else as stored */
-    const ev = events.find(e => (e.vgEventIds || []).includes(vgEventId))
-      || events.find(e => list.some(x => x.eventKey === e.key) || days.some(d => d.eventKey === e.key)) || events.find(e => e.vgEventId === vgEventId) || null;
+    const sh = market === 'stubhub';
+    /* the event that links this platform's event first (exact), else as stored */
+    const ev = events.find(e => (sh ? SK.events.shIdsOf(e) : e.vgEventIds || []).includes(vgEventId))
+      || events.find(e => list.some(x => x.eventKey === e.key) || days.some(d => d.eventKey === e.key)) || (sh ? null : events.find(e => e.vgEventId === vgEventId)) || null;
     return {
-      vgEventId, name: first.name || (ev ? ev.info.name : ''), start: first.start,
+      key, market, platform: SK.market.marketLabel(market), vgEventId, name: first.name || (ev ? ev.info.name : ''), start: first.start,
       eventKey: ev ? ev.key : null, eventNum: ev ? ev.num : null, time: ev ? ev.time : eventTime(first.start, now),
-      scans: list, latest: list[0] || null, days, url: 'https://www.viagogo.com/E-' + vgEventId,
+      scans: list, latest: list[0] || null, days, url: sh ? SK.stubhub.eventUrl(vgEventId) : 'https://www.viagogo.com/E-' + vgEventId,
       newestAt: list.length ? list[0].at : days.length ? Date.parse(days[0].day + 'T23:59:59Z') : 0
     };
   }).sort((a, b) => b.newestAt - a.newestAt);
-  for (const ev of events) ev.vgScans = vgEvents.find(g => g.eventKey === ev.key) || null;
+  for (const ev of events) {
+    ev.vgScans = vgEvents.find(g => g.market === 'viagogo' && g.eventKey === ev.key) || null;
+    ev.shScans = vgEvents.find(g => g.market === 'stubhub' && g.eventKey === ev.key) || null;
+  }
 
   /* what you hold for each event, bought against listed and sold */
   /* a price in lek at the rate of its day (the manual rates only for today) */
@@ -1020,6 +1052,8 @@ export function buildView(m, me, opts = {}) {
     displayName: ownerName(me),
     alerts: m.alerts || [],
     fx: { day: today.day, rates: today.rates, manual: today.manual },
+    /* a price in dollars at the team's rate of its day (docs/plans/stubhub.md phase 3: one list, both platforms) */
+    toUsd: SK.lastSales.dollarsWith(m.fx, SK.settings.normalize(m.team || {}).fxOverride),
     pulledAt: m.pulledAt || 0
   };
 }

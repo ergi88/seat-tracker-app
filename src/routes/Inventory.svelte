@@ -117,7 +117,8 @@
   }
   /* the seats each sale (and each sale outside viagogo) took, as noted on the lot */
   const soldSeats = lot => [...lot.sales.map(x => x.note), ...lot.other.map(x => x.seats)].map(x => String(x || '').trim()).filter(Boolean).join(', ');
-  const where = x => [x.code || x.section || '?', x.row ? `row ${x.row}` : ''].filter(Boolean).join(' · ');
+  /* a StubHub listing or sale says so, "SH" as the popup's pill (phase 3) */
+  const where = x => (x.market === 'stubhub' ? 'SH ' : '') + [x.code || x.section || '?', x.row ? `row ${x.row}` : ''].filter(Boolean).join(' · ');
   /* whose a lot's tickets are when not all yours: "for Ana", "2 for Ana" */
   const forText = lot => (lot.forOthers || []).map(o => `${o.qty >= lot.qty ? '' : o.qty + ' '}for ${SK.whose.labelOf(o.who, v.names)}`).join(' · ');
   /* the lots teammates hold for you (read-only, lib/model.js held) */
