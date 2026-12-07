@@ -75,6 +75,20 @@ An event with no ticket site has its own page: its type, venue, local day and ti
 links (a missing viagogo link is warned, with **Edit event**), the original ticket link and notes,
 then **Buy**, **Sectors** (its venue's sections) and **Sold**. It has no Requests tab and no scans.
 
+**Stage.** Every event has one, worked out from what you already see, never stored:
+**Tracked** (it has a ticket site), else **Listed** (a team viagogo listing on it is live, or a StubHub
+listing of yours, which only you see), else **Holding** (you have lots on it: yours only, the rest of the
+team does not see it), else **Under review**. **Events** keeps **Coming up** and **No date** in that
+order: tracked events first as before, then **Listed** and **Holding**, open, then **Under review**
+folded ("Under review (4) · Passed (2) ▸"), with **Passed** at its end. **Past** and **Archived** stay
+as they are, whatever the stage. Search opens the folds and finds a stage by its name.
+
+An event's page shows its stage and, with no ticket site, **Passed** / **Undo passed**: for the whole
+team, until what the whole team sees changes (the database drops it when a team viagogo listing on it
+appears or goes, and a tracked event is never Passed). Your own Holding and StubHub listings show over
+Passed, for you. Its **score chip** (the score stored with its
+newest viagogo scan) opens its viagogo scans.
+
 **Same as a tracked event…** (at the bottom of a hand-made event's page) makes it the eBileta,
 Posttick or eFinity event it is, so it can have requests and seat scans. A phone can't load a ticket
 site, so a PC adds that event first (the popup's **Add ticket-site link** does both in one go). The
@@ -743,6 +757,17 @@ differences:
   signed-out scans are mixed (their prices are not comparable) or when one was only partly read.
 - **×** on the newest stored scan deletes it, for the whole team (an undo). Only the newest can go;
   there is no Reset.
+- **Scores against face value**, as in the drawer (the extension's README, "Scores against face
+  value"): every listing's **multiplier** (what its seller gets over the section's face value), each
+  section's **score** from 0 to 100, the event's score line (`Score 82 · best E106 91 · …`, how many
+  sections are priced) and the margin line. Tap a score for how it is made. **Score** chips (Any / 50+
+  / 80+ / 90+) filter, **Best score** sorts. A stored scan is scored as it stood: its margin from the
+  team's listings in it, else its own snapshot, demand from the stored scans of the 7 days before it.
+  Face values are the team's price list and the ticket site's price; a face-value code linked on a PC
+  or prices kept with Use here are not seen here, so such a section shows the figures stored with the
+  scan. On a linked event with sections unpriced, **Add prices** opens the event's price list.
+- **Events → viagogo scans** shows each event's score (stored with its newest scan) and sorts by
+  **Newest scan** or **Best score**.
 - **Daily records** (`vg_scan_days`): once a day (UTC) is 7 days old, a PC rolls its stored scans up
   into one record per event and deletes them. The event's page shows them as a table, newest first
   (14, or **Show all**): day · listings · tickets · cheapest · **est. sold** (tickets that went
@@ -750,7 +775,12 @@ differences:
   sale. A day nobody opened the event has no record. Charts come later.
 
 Stored scans are the team's: everyone sees them, including which listings were the scanner's own
-(for 7 days). The drawer's Face value tab and its "No price" panel are PC-only.
+(for 7 days). The drawer's Face value tab and its **Use here** prices are PC-only; **Save for team**
+in its prices panel puts prices on the team's price list, which the app shows.
+
+**Settings → viagogo score** (whole team, also in the extension's popup): **Default margin %** (15),
+**viagogo cut %** (10) and the most points **Profit**, **Demand** and **Competition** can move a score
+(8, 8, 6; 0 to 20, 0 turns one off). Each field saves on its own.
 
 ## Buying
 

@@ -13,7 +13,7 @@ const M = () => SK.market;
 export const QTYS = [0, 'single', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'over10'];
 export const qtyLabel = n => ({ 0: 'Any', single: 'Single', over10: '10+' })[n] || String(n);
 
-export const SORTS = [['section', 'Section'], ['gap', 'Biggest gap'], ['cheapest', 'Cheapest'], ['listings', 'Most listings']];
+export const SORTS = [['section', 'Section'], ['gap', 'Biggest gap'], ['cheapest', 'Cheapest'], ['listings', 'Most listings'], ['score', 'Best score']];
 
 export const DIFF_KINDS = [
   ['all', 'All changes', () => true],
@@ -81,26 +81,130 @@ export function search(list, query) {
 }
 
 /* One saved scan through the drawer's filters.
- * opts = { layout, q, onlyMine, instant, sort, qty, price, stands }
- * ctx  = { ev (the tracked event, or null), bought (listing ids whose request is Bought), market }
- * -> { totals, all, sections, standsOn, stands, groups, group, found } */
+ * opts = { layout, q, onlyMine, instant, sort, qty, price, stands, minScore }
+ * ctx  = { ev (the tracked event, or null), bought (listing ids whose request is Bought), market,
+ *          score (scoreOf's answer: the Best score sort, the Score filter) }
+ * -> { totals, all, sections, standsOn, stands, groups, group, found, minScore } */
 export function listingsOf(scan, opts, ctx = {}) {
   const store = M().storeOf(scan);
   const bought = ctx.bought || new Set();
   const shown = opts.instant ? M().onlyInstant(store, r => !!r.mine && bought.has(String(r.id))) : store;
   const totals = M().totals(shown);
   const all = opts.instant ? M().totals(store) : null;
-  const list = M().sectionsView(shown, { onlyMine: !!opts.onlyMine, sort: opts.sort || 'section' });
+  const sc = ctx.score || null;
+  const secScore = s => { const x = sc && sc.sections[s.key]; return x && x.score !== null ? x.score : null; };
+  const list = M().sectionsView(shown, { onlyMine: !!opts.onlyMine, sort: opts.sort || 'section', scoreOf: secScore });
   const matched = search(list, opts.q);
   const standsOn = standsHere(matched, ctx.ev);
-  const sections = standsOn ? matched.filter(s => inStands(opts.stands, s.label)) : matched;
-  const out = { totals, all, matched, sections, standsOn, stands: standsOn ? standChoices(matched) : [], groups: [], group: null, found: [] };
+  const inStand = standsOn ? matched.filter(s => inStands(opts.stands, s.label)) : matched;
+  /* the Score filter, once something has a score: By section a section's score, By price each listing's own */
+  const min = sc && sc.state === 'scored' && Number(opts.minScore) > 0 ? Number(opts.minScore) : 0;
+  const sections = min && opts.layout !== 'price' ? inStand.filter(s => secScore(s) !== null && secScore(s) >= min) : inStand;
+  const out = { totals, all, matched, sections, standsOn, stands: standsOn ? standChoices(matched) : [], groups: [], group: null, found: [], minScore: min };
   if (opts.layout === 'price') {
     out.groups = sectorPrices(sections, ctx.ev, ctx.market);
     out.group = opts.price ? out.groups.find(g => g.amount === opts.price) || null : null;
-    out.found = M().byPrice(out.group ? out.group.sections : sections, opts.qty || 0);
+    const found = M().byPrice(out.group ? out.group.sections : sections, opts.qty || 0);
+    /* a stored score keeps no listing scores: the filter needs them */
+    out.found = min && sc.listings ? found.filter(r => { const x = sc.listings[String(r.id)]; return !!x && x.score >= min; }) : found;
   }
   return out;
+}
+
+/* ---------------- the listing score (docs/plans/listing-score.md) ---- *
+ * As the drawer works it out (content/sites/viagogo-event.js scoreOf): a
+ * section's face value is the tracked event's price list or the site's own
+ * price, never what someone paid (a range: its dearest, as a split
+ * section); the margin is measured on the team's listings in the scan, else
+ * an earlier stored scan's, else the team's setting; demand from the stored
+ * scans before it (their deltas), else viagogo's last sales. A section the
+ * team's prices leave out takes the face value stored with the scan (a PC's
+ * face code or Use here price). With no tracked event, or without its rows:
+ * the score stored with the scan. */
+export function faceOfSection(ev, label) {
+  const sec = sectorOf(ev, label);
+  return sec ? SK.score.faceOfPrice(sec.price) : null;
+}
+
+/* your viagogo listings on this viagogo event and your teammates' (theirs on
+ * the tracked event when they carry no viagogo event): the margin's matches */
+export function teamListingsFor(v, vgEventId, ev) {
+  const id = String(vgEventId || '');
+  const own = ((v && v.listings) || []).filter(l => (l.market || 'viagogo') === 'viagogo' && String(l.vgEventId || '') === id)
+    .map(l => ({ listingId: l.id, price: l.price, currency: l.currency }));
+  const mates = ((v && v.teamListings) || []).filter(t => (t.vgEventId ? String(t.vgEventId) === id : !!ev && t.eventKey === ev.key))
+    .map(t => ({ listingId: t.id, price: t.price, currency: t.currency }));
+  return own.concat(mates).filter(x => x.price > 0);
+}
+
+/* The score stored with a scan (summary.score), shaped as scoreOf's answer:
+ * no listing scores, the sections' labels from its rows when it has them. */
+function snapshotScore(scan) {
+  const s = scan && scan.summary && scan.summary.score;
+  if (!s) return null;
+  const labels = {};
+  for (const r of scan.rows || []) if (r && r.k !== undefined && !labels[r.k]) labels[r.k] = r.label || '';
+  const sections = {};
+  for (const [k, x] of Object.entries(s.sections || {})) {
+    sections[k] = { label: labels[k] || '', score: x.score === undefined ? null : x.score, plus: x.score === 100 && !!s.plus, mult: x.mult === undefined ? null : x.mult, face: x.face, faceCur: x.faceCur };
+  }
+  const best = Object.entries(sections).filter(([, x]) => x.score !== null).sort(([, a], [, b]) => b.score - a.score).slice(0, 3).map(([k]) => k);
+  return { score: s.score, plus: !!s.plus, best, priced: s.priced || 0, of: s.of || 0, state: s.state || 'review', margin: s.margin || null, sections, listings: null, snapshot: true };
+}
+
+/* ctx = { ev, rates, settings (vgScore), teamListings, scans (this viagogo
+ *         event's stored scans, with their summaries), lastSales }
+ * -> SK.score.event's answer, or the stored score (snapshot: true), or null */
+export function scoreOf(scan, ctx = {}) {
+  if (!scan) return null;
+  if (!ctx.ev || !Array.isArray(scan.rows)) return snapshotScore(scan);
+  const S = SK.score;
+  const store = M().storeOf(scan);
+  const rows = scan.rows;
+  const kind = M().kindOf({ signedIn: rows.some(r => !r.anon), rows });
+  const settings = ctx.settings || SK.settings.normalize({}).vgScore;
+  const rates = ctx.rates || {};
+  /* the stored scans of its kind up to it: the score as it stood then */
+  const before = (ctx.scans || []).filter(x => x.summary && x.summary.kind === kind && x.at <= scan.at);
+  const margin = S.marginOf({
+    rows, teamListings: ctx.teamListings || [], rates, kind, settings,
+    snapshots: before.filter(x => x.at < scan.at && x.summary.score).map(x => ({ at: x.at, kind, margin: x.summary.score.margin }))
+  });
+  const recent = before.filter(x => x.at >= scan.at - 7 * 864e5).map(x => x.summary);
+  const sales = recent.length < 2 ? ctx.lastSales || null : null;
+  const demand = {};
+  for (const s of Object.values(store.sections)) {
+    demand[s.key] = sales ? S.demandFromLastSales(sales, s.label, scan.at) : S.demandOf(recent, s.key, scan.at, kind);
+  }
+  /* a section the team's prices leave out but the drawer priced on its PC
+     (a face code, Use here): the face value stored with the scan (spec 8) */
+  const stored = (scan.summary && scan.summary.score && scan.summary.score.sections) || {};
+  const storedFace = k => {
+    const x = stored[k];
+    return x && Number(x.face) > 0 && x.faceCur ? { amount: Number(x.face), currency: x.faceCur, split: false } : null;
+  };
+  return S.event(store, { faceOf: s => faceOfSection(ctx.ev, s.label) || storedFace(s.key), rates, margin, settings, demand, scanCurrency: currencyOf(scan) });
+}
+
+/* ---------------- the scans list: each event's newest stored score ---- */
+
+/* the score stored with the newest scan (the list syncs without rows) */
+export const listScore = g => {
+  const s = g && g.latest && g.latest.summary && g.latest.summary.score;
+  return s && s.state === 'scored' && Number.isFinite(s.score) ? s.score : null;
+};
+/* by: 'recent' (as they come: newest first) | 'score' (best first, the unscored last, as they come) */
+export function sortGroups(groups, by) {
+  const list = (groups || []).slice();
+  if (by !== 'score') return list;
+  const at = new Map(list.map((g, i) => [g, i]));
+  return list.sort((a, b) => {
+    const x = listScore(a), y = listScore(b);
+    if (x === null && y === null) return at.get(a) - at.get(b);
+    if (x === null) return 1;
+    if (y === null) return -1;
+    return y - x || at.get(a) - at.get(b);
+  });
 }
 
 /* What changed from the older saved scan to the newer, filtered.

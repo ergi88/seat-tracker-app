@@ -15,7 +15,8 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { setArchived, deleteEvent } from '../lib/actions.js';
+  import { setArchived, deleteEvent, setStagePin } from '../lib/actions.js';
+  import { listScore } from '../lib/vgview.js';
   import { ago, clock, plural, fromToday, longDay, when } from '../lib/fmt.js';
 
   let { key } = $props();
@@ -106,6 +107,19 @@
     return list.slice().sort((a, b) => (b.wanted - a.wanted) || ((b.summary?.available || 0) - (a.summary?.available || 0)) || String(a.code).localeCompare(String(b.code), 'en', { numeric: true }));
   });
 
+  /* the stage (docs/plans/listing-score.md 7): Passed / Undo passed, for the whole team */
+  let pinning = $state(false);
+  async function pin(passed) {
+    pinning = true;
+    try {
+      await setStagePin(key, passed);
+      store.toast(passed ? `#${ev.num} ${ev.info.name} is Passed, for the whole team` : `#${ev.num} ${ev.info.name} is no longer Passed`);
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { pinning = false; }
+  }
+  /* the score stored with its newest viagogo scan */
+  const stored = $derived(ev && ev.vgScans ? listScore(ev.vgScans) : null);
+  const storedPlus = $derived(!!(ev && ev.vgScans && ev.vgScans.latest && ev.vgScans.latest.summary && ev.vgScans.latest.summary.score && ev.vgScans.latest.summary.score.plus));
+
   async function archive() {
     try {
       await setArchived(key, !ev.archived);
@@ -187,6 +201,18 @@
       {/if}
     </div>
     {#if ev.features && ev.features.who}<p class="feat-line">{ev.features.who}</p>{/if}
+
+    <!-- the stage, and the score stored with its newest viagogo scan (listing-score.md 7, 8) -->
+    <div class="stage-line">
+      <span class="muted">Stage</span> <b class="lane-{ev.lane}">{ev.laneLabel}</b>
+      {#if hand}
+        <button class="btn small" onclick={() => pin(!ev.pinned)} disabled={pinning}
+          title={ev.pinned ? 'Back to the stage the team sees' : 'Passed, for the whole team: it stays so until a team listing appears or goes, or the event gets tracked'}>{ev.pinned ? 'Undo passed' : 'Passed'}</button>
+      {/if}
+      {#if stored !== null}
+        <a class="chip score sc-{SK.score.band(stored)}" href={href.vg(ev.vgScans.vgEventId)} title="The score stored with its newest viagogo scan: open its scans">Score {SK.score.text(stored, storedPlus)}</a>
+      {/if}
+    </div>
 
     {#if ev.warnings.length}
       <div class="banner low"><span>{#each ev.warnings as w}<span class="warn-line">{w}</span>{/each}
@@ -353,6 +379,12 @@
   .open { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-weight: 650; font-size: 14px; white-space: nowrap; }
   .vgscans { margin-top: 12px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .stage-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 12px 2px 0; font-size: 14px; }
+  .stage-line .lane-review, .stage-line .lane-passed { color: var(--muted); }
+  .chip.score { font-weight: 700; }
+  .chip.score.sc-bad { color: var(--bad); }
+  .chip.score.sc-ok { color: var(--low); }
+  .chip.score.sc-good { color: var(--ok); }
   .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); box-shadow: 0 1px 0 var(--line); }
   .chip.accent { background: var(--accent-soft); color: var(--accent); }
   .chip.feat { border: 0; font: inherit; font-size: 13px; cursor: pointer; }

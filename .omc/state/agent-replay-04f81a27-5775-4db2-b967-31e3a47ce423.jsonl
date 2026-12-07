@@ -1,0 +1,6 @@
+{"t":0,"agent":"a6584d7","agent_type":"unknown","event":"agent_stop","success":true}
+{"t":0,"agent":"a993e33","agent_type":"unknown","event":"agent_stop","success":true}
+{"t":0,"agent":"afeaebd","agent_type":"unknown","event":"agent_stop","success":true}
+{"t":0,"agent":"a8576db","agent_type":"unknown","event":"agent_stop","success":true}
+{"t":0,"agent":"system","event":"skill_invoked","skill_name":"superpowers:test-driven-development"}
+{"t":0,"agent":"ae37da7","agent_type":"unknown","event":"agent_stop","success":true}

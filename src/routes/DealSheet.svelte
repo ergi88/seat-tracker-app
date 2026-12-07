@@ -711,7 +711,7 @@
       <div class="calc">
         <label class="ask"><span>Ask a ticket ({sellCurrency})</span>
           <input class="input num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value={askShown} oninput={e => (ask = e.currentTarget.value)} /></label>
-        <div class="muted tiny meta"><span>{count || 1} tickets · viagogo pays {Math.round(keep * 1000) / 10}%</span><span>rates of {(v && v.fx && v.fx.day) || 'today'}</span></div>
+        <div class="muted tiny meta"><span>{count || 1} tickets · viagogo pays {Math.round(keep * 1000) / 10}%</span><span>{v && v.fx && v.fx.day ? `rates of ${v.fx.day}${v.fx.ratesAt ? ` · ${v.fx.source ? v.fx.source + ' ' : ''}${P.fxStamp(v.fx.ratesAt)}` : ''}` : 'rates of today'}</span></div>
         <div class="res">
           <div><span class="muted tiny">You get a ticket</span><b class="num">{q && q.payoutL ? lek(q.payoutL) : '—'}</b></div>
           <div><span class="muted tiny">Profit a ticket</span><b class="num {q && q.perTicket >= 0 ? 'ok' : 'bad'}">{q && Number.isFinite(q.perTicket) ? lek(q.perTicket, true) : '—'}</b></div>

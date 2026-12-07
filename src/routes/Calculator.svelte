@@ -92,7 +92,7 @@
     {#if q.missing === 'sell'}
       <p class="muted">{targets.length ? 'Pick an ask above, or type one.' : 'Type what the tickets cost and what you would ask.'}</p>
     {:else if q.missing === 'rate'}
-      <p class="low">No exchange rate for {q.currency} yet. The daily rates arrive with the next sync from a PC.</p>
+      <p class="low">No exchange rate for {q.currency} yet. The rates are read every 12 hours by a PC with Seat Tracker, and arrive with the next sync.</p>
     {:else}
       {#if q.missing !== 'buy'}
         <div class="big num {q.total >= 0 ? 'ok' : 'bad'}">{P.formatLek(q.total, true)} <small>{P.winRateText(q.winRate)}</small></div>
@@ -113,7 +113,7 @@
     <button class="btn small" onclick={swap}>⇅ Swap</button>
     <button class="btn small" onclick={clear}>Clear</button>
   </div>
-  {#if v && v.fx && v.fx.day}<p class="tiny muted rates">lek at the rates of {v.fx.day}{v.fx.manual && Object.keys(v.fx.manual).length ? ' (some typed by hand)' : ''}</p>{/if}
+  {#if v && v.fx && v.fx.day}<p class="tiny muted rates">{P.fxNote(v.fx)}{v.fx.manual && Object.keys(v.fx.manual).length ? ' · some typed by hand' : ''}</p>{/if}
 </div>
 
 <style>

@@ -4,7 +4,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, timelineOf, standKey, daysTable, mergedOf, marketMapOf, marketTone } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey, daysTable, mergedOf, marketMapOf, marketTone, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection } from '../src/lib/vgview.js';
+import { sectorPriceOf } from '../src/lib/model.js';
 import { SK } from '../src/lib/sk.js';
 
 const NOW = new Date(2026, 10, 12, 14, 0).getTime();
@@ -182,4 +183,117 @@ test('the Market map: each sector its cheapest in dollars and listings; the colo
 test('dollars at the day\'s rate, the team\'s override first', () => {
   assert.equal(v.toUsd(100, 'USD', newer.at), 100);
   assert.ok(v.toUsd(100, 'EUR', newer.at) > 100);
+});
+
+test('the app has the score and face cores', () => {
+  assert.equal(typeof SK.score.event, 'function');
+  assert.equal(typeof SK.face.match, 'function');
+});
+
+
+/* ---------------- the listing score on the scans pages (listing-score.md 9) ---------------- */
+
+const scoreCtx = () => ({ ev, rates: v.fx.rates, settings: v.settings.vgScore, teamListings: teamListingsFor(v, '161613530', ev),
+  scans: v.vgEvents.find(g => g.vgEventId === '161613530').scans });
+const near = (a, b) => Math.abs(a - b) < 0.011;
+
+test('scans page: section and event scores from the price list', () => {
+  const e = scoreOf(newer, scoreCtx());
+  assert.equal(e.state, 'scored');
+  assert.deepEqual(e.margin, { pct: 0.0298, from: 'measured', n: 2, at: null }, 'measured on your two listings in the scan: $79 of $84, $61 of $61');
+  const e102 = Object.values(e.sections).find(x => x.label === 'E102');
+  assert.equal(e102.face, 3500, 'the typed price list beats the site\'s own price');
+  assert.equal(e102.faceCur, 'ALL');
+  assert.ok(e.priced > 1 && e.priced <= e.of);
+  assert.equal(e.priced, Object.values(e.sections).filter(x => x.face !== null).length);
+  const scored = Object.values(e.sections).filter(x => x.score !== null);
+  const w = scored.reduce((t, x) => t + x.tickets, 0);
+  assert.ok(near(e.score, scored.reduce((t, x) => t + x.score * x.tickets, 0) / w), 'the event: its sections weighted by tickets');
+  assert.equal(e.best.length, 3);
+  assert.ok(e.best.every((k, i) => !i || e.sections[k].score <= e.sections[e.best[i - 1]].score), 'best first');
+  assert.ok(Object.keys(e.listings).length > 0, 'each listing of a priced section has its multiplier');
+});
+
+test('scans page: Score 80+ keeps only sections scoring 80+', () => {
+  const ctx = Object.assign(scoreCtx(), { score: scoreOf(newer, scoreCtx()) });
+  const secScore = s => (ctx.score.sections[s.key] || {}).score;
+  const all = listingsOf(newer, { layout: 'sections' }, ctx);
+  const top = listingsOf(newer, { layout: 'sections', minScore: 80 }, ctx);
+  assert.ok(top.sections.length > 0 && top.sections.length < all.sections.length, `${top.sections.length} of ${all.sections.length}`);
+  assert.ok(top.sections.every(s => secScore(s) >= 80));
+  const byPrice = listingsOf(newer, { layout: 'price', minScore: 80 }, ctx);
+  assert.ok(byPrice.found.length > 0 && byPrice.found.every(r => ctx.score.listings[String(r.id)].score >= 80), 'By price: each listing\'s own score');
+  assert.equal(listingsOf(newer, { layout: 'sections', minScore: 80 }, { ev }).sections.length, all.sections.length, 'no score: the filter does nothing');
+});
+
+test('scans page: Best score sort', () => {
+  assert.ok(SORTS.some(([k, label]) => k === 'score' && label === 'Best score'));
+  const ctx = Object.assign(scoreCtx(), { score: scoreOf(newer, scoreCtx()) });
+  const sc = listingsOf(newer, { layout: 'sections', sort: 'score' }, ctx).sections.map(s => { const x = ctx.score.sections[s.key]; return x && x.score !== null ? x.score : null; });
+  const cut = sc.indexOf(null) < 0 ? sc.length : sc.indexOf(null);
+  assert.ok(cut > 0 && sc.slice(0, cut).every((x, i) => !i || x <= sc[i - 1]), 'best first');
+  assert.ok(sc.slice(cut).every(x => x === null), 'the unscored last');
+});
+
+test('scans page: no linked event uses the snapshot', () => {
+  const g = v.vgEvents.find(x => !x.eventKey && x.latest && x.latest.summary && x.latest.summary.score);
+  assert.ok(g, 'the demo has an untracked event stored with its score');
+  const e = scoreOf(g.latest, { ev: null });
+  assert.equal(e.score, g.latest.summary.score.score);
+  assert.equal(e.state, 'scored');
+  assert.equal(e.snapshot, true);
+  assert.equal(e.listings, null, 'a snapshot keeps no listing scores');
+  assert.deepEqual(e.best, Object.entries(g.latest.summary.score.sections).sort(([, a], [, b]) => b.score - a.score).slice(0, 3).map(([k]) => k));
+  assert.equal(scoreOf(Object.assign({}, g.latest, { summary: null }), { ev: null }), null, 'stored without one: no score');
+});
+
+test('scans list: sorted by score, unscored last', () => {
+  const sorted = sortGroups(v.vgEvents, 'score');
+  const sc = sorted.map(listScore);
+  const cut = sc.indexOf(null) < 0 ? sc.length : sc.indexOf(null);
+  assert.ok(cut >= 1 && sc.slice(0, cut).every((x, i) => !i || x <= sc[i - 1]), 'scored first, best first');
+  assert.ok(sc.slice(cut).every(x => x === null));
+  assert.deepEqual(sorted.slice(cut).map(g => g.vgEventId), v.vgEvents.filter(g => listScore(g) === null).map(g => g.vgEventId), 'the unscored in their usual order');
+  assert.deepEqual(sortGroups(v.vgEvents, 'recent').map(g => g.vgEventId), v.vgEvents.map(g => g.vgEventId), 'Recent: as they come');
+});
+
+test('the scans list syncs each scan\'s summary (its stored score), never its rows', async () => {
+  const { SPECS } = await import('../src/lib/shapes.js');
+  const cols = SPECS.find(s => s.name === 'vgScans').select.split(',');
+  assert.ok(cols.includes('summary'), 'summary: the list\'s scores, the margin and demand');
+  assert.ok(!cols.includes('rows'));
+});
+
+test('a learned price-list row: the app scores with the site\'s own price (listing score 4.3)', () => {
+  const ev = { key: 'ebileta:2153', site: 'ebileta', extra: {}, sectors: [{ id: '70', code: 'E106', name: 'E106', meta: {} }] };
+  const m = { sectorPrices: { 'ebileta:2153': { 70: { amount: 3200, currency: 'ALL', source: 'learned' } } },
+    scanMeta: { 'ebileta:2153': { 70: { summary: { price: { min: 2000, max: 2500, currency: 'ALL' } } } } } };
+  const p = sectorPriceOf(m, ev, ev.sectors[0], []);
+  assert.equal(p.source, 'learned');
+  assert.equal(p.site && p.site.amount, 2500, 'the site\'s price kept beside it');
+  ev.sectors[0].price = p;
+  assert.deepEqual(faceOfSection(ev, 'E106'), { amount: 2500, currency: 'ALL', split: true });
+});
+
+test('scans page: a section priced only on a PC (face code, Use here) is scored from the face value stored with the scan (spec 8)', () => {
+  const m = demoMirror(NOW);
+  const scans = demoVgScans(NOW);
+  for (const s of scans) (m.vgScans = m.vgScans || {})[s.dbId || s.id] = s;
+  const v = buildView(m, ME, { now: NOW });
+  const g = v.vgEvents.find(x => x.vgEventId === '161613530');
+  const ev = v.events.find(e => e.key === g.eventKey);
+  const scan = structuredClone(scans.find(s => s.eventId === '161613530'));
+  const ctx = { ev, rates: v.fx.rates, settings: v.settings.vgScore, teamListings: teamListingsFor(v, '161613530', ev), scans: g.scans };
+  const before = scoreOf(scan, ctx);
+  const k = Object.keys(before.sections).find(x => before.sections[x].face === null);
+  assert.ok(k, 'the demo has a section the team\'s price list does not price');
+  /* the drawer stored this scan with a face code linked on its PC for that section */
+  scan.summary = Object.assign({}, scan.summary, { score: { v: 1, score: 88, plus: false, state: 'scored', priced: before.priced + 1, of: before.of,
+    margin: before.margin, sections: { [k]: { score: 95, mult: 3.4, face: 1000, faceCur: 'ALL' } } } });
+  const after = scoreOf(scan, ctx);
+  assert.equal(after.sections[k].face, 1000, 'its face value is the one stored with the scan');
+  assert.ok(Number.isFinite(after.sections[k].score), 'so it has a score');
+  assert.equal(after.priced, before.priced + 1, 'and counts as priced, as in the drawer');
+  const priced = Object.keys(before.sections).find(x => before.sections[x].face !== null);
+  assert.equal(after.sections[priced].face, before.sections[priced].face, 'a section the price list prices keeps the price list\'s');
 });

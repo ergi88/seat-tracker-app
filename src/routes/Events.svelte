@@ -10,20 +10,26 @@
   let q = $state('');
   let showArchived = $state(false);
   const v = $derived(store.view);
-  /* by number, title, venue, site; and type, venue's city and other spellings, status (SK.events.searchText) */
-  const match = e => !q.trim() || `${e.num} ${e.title} ${e.info.name} ${e.info.venue} ${e.siteLabel} ${e.date} ${e.search || ''}`.toLowerCase().includes(q.trim().toLowerCase());
+  /* by number, title, venue, site; and type, venue's city and other spellings, status (SK.events.searchText); and its stage */
+  const match = e => !q.trim() || `${e.num} ${e.title} ${e.info.name} ${e.info.venue} ${e.siteLabel} ${e.date} ${e.search || ''} ${e.laneLabel || ''}`.toLowerCase().includes(q.trim().toLowerCase());
   const live = $derived(v ? v.events.filter(e => !e.archived && match(e)) : []);
   const archived = $derived(v ? v.events.filter(e => e.archived && match(e)) : []);
   /* already nearest first (model.js byNearest): cut it where the past starts */
   const startOfToday = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime(); };
   const sections = $derived.by(() => {
     const t0 = startOfToday();
+    /* the stage (listing-score.md 7): Coming up and No date by stage; Past as it is */
+    const lanes = list => Object.fromEntries(['tracked', 'listed', 'holding', 'review', 'passed'].map(k => [k, list.filter(e => (e.lane || 'tracked') === k)]));
     return [
       { label: 'Coming up', list: live.filter(e => e.time !== null && e.time >= t0) },
-      { label: 'Past', list: live.filter(e => e.time !== null && e.time < t0) },
+      { label: 'Past', list: live.filter(e => e.time !== null && e.time < t0), flat: true },
       { label: 'No date', list: live.filter(e => e.time === null) }
-    ].filter(s => s.list.length);
+    ].filter(s => s.list.length).map(s => Object.assign(s, { lanes: s.flat ? null : lanes(s.list) }));
   });
+  /* Under review is folded, Passed last inside it; a search opens it */
+  let unfolded = $state(new Set());
+  const isOpen = k => !!q.trim() || unfolded.has(k);
+  const fold = k => { const n = new Set(unfolded); n.has(k) ? n.delete(k) : n.add(k); unfolded = n; };
 
   /* the day is on the tile: here only how far it is. A hand-made event
    * (no ticket site) has no requests: its type, status, missing links */
@@ -61,8 +67,37 @@
   {:else}
     {#each sections as sec (sec.label)}
     {#if sections.length > 1 || sec.label !== 'Coming up'}<h2 class="section-title">{sec.label}</h2>{/if}
-    <div class="group list">
-      {#each sec.list as e (e.key)}
+    {#if !sec.lanes}
+      <div class="group list">{#each sec.list as e (e.key)}{@render evRow(e)}{/each}</div>
+    {:else}
+      {@const ln = sec.lanes}
+      {@const others = ln.listed.length + ln.holding.length + ln.review.length + ln.passed.length}
+      {#if ln.tracked.length}
+        {#if others}<h3 class="lane-title">Tracked</h3>{/if}
+        <div class="group list">{#each ln.tracked as e (e.key)}{@render evRow(e)}{/each}</div>
+      {/if}
+      {#each [['listed', 'Listed'], ['holding', 'Holding']] as [k, label] (k)}
+        {#if ln[k].length}
+          <h3 class="lane-title">{label}</h3>
+          <div class="group list">{#each ln[k] as e (e.key)}{@render evRow(e)}{/each}</div>
+        {/if}
+      {/each}
+      {#if ln.review.length || ln.passed.length}
+        <button class="lane-title toggle" onclick={() => fold(sec.label)} aria-expanded={isOpen(sec.label)}>
+          Under review ({ln.review.length}){ln.passed.length ? ` · Passed (${ln.passed.length})` : ''} {isOpen(sec.label) ? '▾' : '▸'}
+        </button>
+        {#if isOpen(sec.label)}
+          {#if ln.review.length}<div class="group list">{#each ln.review as e (e.key)}{@render evRow(e)}{/each}</div>{/if}
+          {#if ln.passed.length}
+            <h4 class="lane-sub">Passed</h4>
+            <div class="group list">{#each ln.passed as e (e.key)}{@render evRow(e)}{/each}</div>
+          {/if}
+        {/if}
+      {/if}
+    {/if}
+    {/each}
+
+    {#snippet evRow(e)}
         <a class="row ev" href={href.event(e.key)}>
           <DateTile time={e.time} />
           <span class="grow">
@@ -85,9 +120,7 @@
           </span>
           <span class="chev"><Icon name="chev" size={18} /></span>
         </a>
-      {/each}
-    </div>
-    {/each}
+    {/snippet}
 
     {#if archived.length}
       <button class="section-title toggle" onclick={() => (showArchived = !showArchived)}>
@@ -133,4 +166,7 @@
   .venue { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .venue :global(svg) { flex: none; }
   .toggle { border: 0; background: none; padding: 0; cursor: pointer; }
+  /* the stage's headings inside Coming up and No date */
+  .lane-title { display: block; margin: 14px 4px 6px; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: none; }
+  .lane-sub { margin: 10px 4px 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
 </style>

@@ -16,6 +16,16 @@
     try { await saveSettings(changes); if (ok) store.toast(ok); }
     catch (e) { store.toast(e.message, { tone: 'bad' }); }
   }
+  /* the viagogo score (team): the two percentages are kept as fractions. Each field saves only
+     itself (saveSettings deep-merges it into the team's vgScore), so it never puts back another
+     field's old value */
+  const pctOf = x => Math.round((Number(x) || 0) * 1000) / 10;
+  function saveScore(key, raw, kind) {
+    const n = Number(String(raw).replace(',', '.'));
+    if (raw === '' || !Number.isFinite(n)) return;
+    const value = kind === 'pct' ? Math.min(50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
+    save({ vgScore: { [key]: value } }, 'Saved for the whole team');
+  }
   async function rename(name) {
     if (!name.trim() || name.trim() === v.displayName) return;
     try { await setDisplayName(name); store.toast('Name saved'); } catch (e) { store.toast(e.message, { tone: 'bad' }); }
@@ -261,6 +271,22 @@
           <input class="input" type="number" inputmode="numeric" min="0" max="1440" value={s.autoMin}
             onchange={e => save({ autoMin: SK.util.clampInt(e.currentTarget.value, 5, 0, 1440) }, 'Saved for the whole team')} /></label>
         <p class="muted small">Each event can still have its own interval, set on a PC.</p>
+      </div>
+      <h3 class="section-title">viagogo score</h3>
+      <div class="group pad">
+        <div class="limits">
+          <label class="field"><span>Default margin %</span>
+            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
+          <label class="field"><span>viagogo cut %</span>
+            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
+          <label class="field"><span>Profit weight</span>
+            <input class="input num" type="number" inputmode="numeric" min="0" max="20" value={s.vgScore.adjProfit} onchange={e => saveScore('adjProfit', e.currentTarget.value)} /></label>
+          <label class="field"><span>Demand weight</span>
+            <input class="input num" type="number" inputmode="numeric" min="0" max="20" value={s.vgScore.adjDemand} onchange={e => saveScore('adjDemand', e.currentTarget.value)} /></label>
+          <label class="field"><span>Competition weight</span>
+            <input class="input num" type="number" inputmode="numeric" min="0" max="20" value={s.vgScore.adjCompetition} onchange={e => saveScore('adjCompetition', e.currentTarget.value)} /></label>
+        </div>
+        <p class="muted small">A listing's sell price is its viagogo price taken back through the margin, less viagogo's cut; its score compares that with the section's face value (x2 is 80). The margin is measured on the team's listings when a scan shows them: this one is used when none does. The weights are the most points profit, demand and competition can add or take off (0 turns one off).</p>
       </div>
       <h3 class="section-title">PCs</h3>
       <div class="group">
