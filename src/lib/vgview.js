@@ -9,6 +9,23 @@ import { SK } from './sk.js';
 
 const M = () => SK.market;
 
+/* A platform's section names as they are shown (the extension's
+ * docs/plans/sector-short-names.md S7): the short name ("Section 104" ->
+ * "104"), the name itself as the tooltip (title, '' when it is the same).
+ * Where two names of the list have one short name, each says which:
+ * "GA (Floor General Admission)" (Q1). A name not in the list is shown on
+ * its own. labels: the list's names -> label => { text, title } */
+export function namesShown(labels) {
+  const str = l => String(l == null ? '' : l);
+  const list = [...new Set((labels || []).map(str))];
+  const shown = SK.layouts.displayAll(list);
+  const by = new Map(list.map((l, i) => [l, shown[i]]));
+  return label => {
+    const d = by.get(str(label)) || SK.layouts.display(str(label));
+    return { text: d.text || str(label), title: d.title };
+  };
+}
+
 /* the ticket choices: any, exactly one, 1 to 10, more than 10 */
 export const QTYS = [0, 'single', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'over10'];
 export const qtyLabel = n => ({ 0: 'Any', single: 'Single', over10: '10+' })[n] || String(n);
@@ -45,20 +62,21 @@ export function standChoices(list) {
   return keys.map(k => ({ key: k, label: STAND_LABEL[k], sections: list.filter(s => standKey(s.label) === k).map(s => s.label) }));
 }
 
-/* ---------------- the tracked event's sector for a viagogo section --- */
-export function sectorOf(ev, label) {
+/* ---------------- the tracked event's sector for a section ---------- */
+/* market: whose section name it is (viagogo's learned picks are viagogo's only) */
+export function sectorOf(ev, label, market = 'viagogo') {
   if (!ev) return null;
-  const r = SK.viagogo.sectorFor({ site: ev.site, sectors: ev.sectors, viagogo: { sectors: ev.vgSectors || {} } }, label);
+  const r = SK.viagogo.sectorFor({ site: ev.site, sectors: ev.sectors, viagogo: { sectors: market === 'stubhub' ? {} : ev.vgSectors || {} } }, label, market);
   return ['matched', 'remembered'].includes(r.how) ? ev.sectors.find(x => x.code === r.code) || null : null;
 }
 
 /* the sector prices of the sections shown, cheapest first, and the
  * sections without one last: [{ amount, currency, sections }] */
-export function sectorPrices(list, ev) {
+export function sectorPrices(list, ev, market) {
   if (!ev) return [];
   const by = new Map(), none = [];
   for (const s of list) {
-    const sec = sectorOf(ev, s.label);
+    const sec = sectorOf(ev, s.label, market);
     const p = sec && sec.price && sec.price.amount > 0 ? sec.price : null;
     if (!p) { none.push(s); continue; }
     const k = `${p.amount} ${p.currency}`;
@@ -81,7 +99,7 @@ export function search(list, query) {
 
 /* One saved scan through the drawer's filters.
  * opts = { layout, q, onlyMine, instant, sort, qty, price, stands, minScore }
- * ctx  = { ev (the tracked event, or null), bought (listing ids whose request is Bought),
+ * ctx  = { ev (the tracked event, or null), bought (listing ids whose request is Bought), market,
  *          score (scoreOf's answer: the Best score sort, the Score filter) }
  * -> { totals, all, sections, standsOn, stands, groups, group, found, minScore } */
 export function listingsOf(scan, opts, ctx = {}) {
@@ -101,7 +119,7 @@ export function listingsOf(scan, opts, ctx = {}) {
   const sections = min && opts.layout !== 'price' ? inStand.filter(s => secScore(s) !== null && secScore(s) >= min) : inStand;
   const out = { totals, all, matched, sections, standsOn, stands: standsOn ? standChoices(matched) : [], groups: [], group: null, found: [], minScore: min };
   if (opts.layout === 'price') {
-    out.groups = sectorPrices(sections, ctx.ev);
+    out.groups = sectorPrices(sections, ctx.ev, ctx.market);
     out.group = opts.price ? out.groups.find(g => g.amount === opts.price) || null : null;
     const found = M().byPrice(out.group ? out.group.sections : sections, opts.qty || 0);
     /* a stored score keeps no listing scores: the filter needs them */
@@ -263,4 +281,101 @@ export function daysTable(days) {
     });
   }
   return out.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : 0));
+}
+
+/* ---------------- one list, both platforms --------------------------
+ * The extension's docs/plans/stubhub.md phase 3: a scan of one platform
+ * and the other platform's newest stored scan as one list (core/market.js
+ * mergeScans: dollars at each scan's day, rank per platform, cheapest
+ * anywhere, look-alikes counted once), and the map's Market mode. */
+export const PLATS = [['all', 'All'], ['viagogo', 'viagogo'], ['stubhub', 'StubHub']];
+
+/* what mergeScans needs of an app event to map section names to sectors */
+const evForMerge = ev => (ev ? { key: ev.key, site: ev.site, sectors: ev.sectors || [], names: ev.names || [], venueId: ev.venueId || null, viagogo: { sectors: ev.vgSectors || {} } } : null);
+
+/* own: the scan shown (with rows); other: the other platform's newest (with
+ * rows, or null). opts = { only ('all' | 'viagogo' | 'stubhub'), q, onlyMine,
+ * sort ('section' | 'cheapest' | 'listings') }; ctx = { ev, toUsd, now }
+ * -> mergeScans' answer plus { shown } (the sections after the filters) */
+export function mergedOf(own, other, opts = {}, ctx = {}) {
+  const part = (x, isOwn) => x && { market: x.market || 'viagogo', own: isOwn, at: x.at || 0, rows: x.rows || [], complete: x.complete !== false };
+  const m = M().mergeScans([part(own, true), part(other, false)].filter(Boolean), {
+    ev: evForMerge(ctx.ev), toUsd: ctx.toUsd, now: ctx.now || Date.now(), only: opts.only && opts.only !== 'all' ? opts.only : null
+  });
+  const k = SK.util.normKey(opts.q || '');
+  const digits = String(opts.q || '').replace(/\D/g, '');
+  let shown = m.sections.filter(s => !k || SK.util.normKey(s.label).includes(k) || (digits.length >= 3 && s.rows.some(r => String(r.id).includes(digits))));
+  if (opts.onlyMine) shown = shown.filter(s => s.rows.some(r => r.mine));
+  const low = s => (s.cheapestUsd === null ? Infinity : s.cheapestUsd);
+  if (opts.sort === 'cheapest') shown = shown.slice().sort((a, b) => low(a) - low(b));
+  else if (opts.sort === 'listings') shown = shown.slice().sort((a, b) => b.listings - a.listings);
+  return Object.assign({}, m, { shown });
+}
+
+/* StubHub's own figures for the sections a scoped StubHub scan did not
+ * read (the extension's docs/plans/listing-scans.md D33: its
+ * summary.outside, per StubHub section [listings, tickets, min, med, max,
+ * name]), on the sectors each name maps to (SK.layouts.codesOfName), the
+ * cheapest in dollars at the scan's day. None for any other scan.
+ * -> [{ key, label, codes, cheapest, listings, tickets }] */
+export function outsideOf(scan, ev, toUsd) {
+  const o = scan && scan.market === 'stubhub' && scan.summary && scan.summary.outside;
+  const e = evForMerge(ev);
+  if (!o || !e) return [];
+  const out = [];
+  for (const [id, x] of Object.entries(o)) {
+    if (!Array.isArray(x)) continue;
+    const label = String(x[5] || '').trim();
+    const codes = label ? SK.layouts.codesOfName(e, label, 'stubhub') : null;
+    if (!codes || !codes.length) continue;
+    const min = x[2] === null || x[2] === undefined ? null : Number(x[2]);
+    const usd = min !== null && toUsd ? toUsd(min, scan.currency, scan.at) : null;
+    out.push({ key: 'out:' + id, label, codes, cheapest: usd === undefined ? null : usd, listings: Number(x[0]) || 0, tickets: Number(x[1]) || 0 });
+  }
+  return out;
+}
+
+/* The map's Market mode, from a merged list: each sector's cheapest (dollars)
+ * and listings, by its code; tribunes (several sectors) apart, for their
+ * outline (D5); names not mapped apart too, listed under the map. outside
+ * (outsideOf): StubHub's figures for the sectors its scan did not read,
+ * where the list has none (figures: true).
+ * -> { byCode: { <CODE>: { cheapest, listings, tickets, key, figures? } }, zones: [{ key, label, codes, cheapest, listings, tickets, figures? }],
+ *      unmapped: [section], range: [low, high] | null } */
+export function marketMapOf(merged, outside = []) {
+  const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const byCode = {}, zones = [], unmapped = [];
+  const lows = [];
+  for (const s of (merged && merged.sections) || []) {
+    const x = { key: s.key, cheapest: s.cheapestUsd, listings: s.listings, tickets: s.tickets };
+    if (s.cheapestUsd !== null && s.mapped) lows.push(s.cheapestUsd);   // the drawn ones only
+    if (!s.mapped) unmapped.push(s);
+    else if (s.codes.length === 1) byCode[norm(s.codes[0])] = x;
+    else zones.push(Object.assign({ label: s.label, codes: s.codes }, x));
+  }
+  const inZone = new Set(zones.flatMap(z => z.codes.map(norm)));
+  for (const s of outside || []) {
+    if (!s.listings || s.codes.some(c => byCode[norm(c)] || inZone.has(norm(c)))) continue;
+    const x = { key: s.key, cheapest: s.cheapest, listings: s.listings, tickets: s.tickets, figures: true };
+    if (s.cheapest !== null) lows.push(s.cheapest);
+    if (s.codes.length === 1) byCode[norm(s.codes[0])] = x;
+    else { zones.push(Object.assign({ label: s.label, codes: s.codes }, x)); s.codes.forEach(c => inZone.add(norm(c))); }
+  }
+  /* range: [cheapest, dearest, the three quartile cuts] of the drawn
+   * sections, so one far dearer section does not paint the rest one colour */
+  const sorted = lows.slice().sort((a, b) => a - b);
+  const at = p => sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))];
+  return { byCode, zones, unmapped, range: sorted.length ? [sorted[0], sorted[sorted.length - 1], [at(0.25), at(0.5), at(0.75)]] : null };
+}
+
+/* a section's colour on the Market map: m1 the event's cheapest quarter of
+ * sections (red: cheap competition) … m4 the dearest quarter (green: room to
+ * sell), the owner's pick (2026-12-06); none: no listing. Without quartile
+ * cuts, a straight line from the cheapest to the dearest. */
+export function marketTone(cheapest, range) {
+  if (cheapest === null || cheapest === undefined || !range) return 'none';
+  const [lo, hi, cuts] = range;
+  if (!(hi > lo)) return 'm2';
+  const [a, b, c] = cuts || [lo + (hi - lo) / 4, lo + (hi - lo) / 2, lo + (hi - lo) * 3 / 4];
+  return cheapest < a ? 'm1' : cheapest < b ? 'm2' : cheapest < c ? 'm3' : 'm4';
 }

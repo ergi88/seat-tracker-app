@@ -8,7 +8,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { deleteListingWithUndo } from '../lib/actions.js';
-  import { money } from '../lib/fmt.js';
+  import { money, codeText } from '../lib/fmt.js';
 
   let { id } = $props();
   const l = $derived(store.view ? store.view.listings.find(x => x.id === id) : null);
@@ -21,7 +21,7 @@
   const linked = $derived(store.view && store.view.inventory && store.view.inventory.cover[id] ? store.view.inventory.cover[id].tickets.length : 0);
 
   function confirm() {
-    const label = `listing ${l.code}`;
+    const label = `listing ${codeText(l.code, l.section)}`;
     const opts = r && unlink ? { unlink: r.id } : {};
     router.closeSheet();
     try { deleteListingWithUndo(id, label, opts); }
@@ -30,9 +30,9 @@
 </script>
 
 {#if l}
-  <Sheet title="Delete listing {l.code}?">
+  <Sheet title="Delete listing {codeText(l.code, l.section)}?">
     <div class="card">
-      <b>{l.code} · {l.tickets ?? '?'} ticket{l.tickets === 1 ? '' : 's'} · {money(l.price, l.currency)}</b>
+      <b>{codeText(l.code, l.section)} · {l.tickets ?? '?'} ticket{l.tickets === 1 ? '' : 's'} · {money(l.price, l.currency)}</b>
       <span class="muted small">{l.eventNum ? `[${l.eventNum}] ${l.eventTitle}` : l.title}{l.status ? ' · ' + l.status : ''}</span>
       <span class="muted small num">Listing {l.id}</span>
     </div>

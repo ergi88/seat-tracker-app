@@ -5,7 +5,8 @@
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { saveSettings, setDisplayName, testPhone } from '../lib/actions.js';
-  import { ago } from '../lib/fmt.js';
+  import { ago, clock } from '../lib/fmt.js';
+  import TimeField from '../ui/TimeField.svelte';
   import { canBadge, installed, permission, askPermission } from '../lib/badge.js';
 
   const v = $derived(store.view);
@@ -223,8 +224,8 @@
           <input type="checkbox" checked={s.quiet.enabled} onchange={e => save({ quiet: { enabled: e.currentTarget.checked } })} /></label>
         {#if s.quiet.enabled}
           <div class="two">
-            <label class="field"><span>From</span><input class="input" type="time" value={s.quiet.from} onchange={e => save({ quiet: { from: e.currentTarget.value } })} /></label>
-            <label class="field"><span>To</span><input class="input" type="time" value={s.quiet.to} onchange={e => save({ quiet: { to: e.currentTarget.value } })} /></label>
+            <label class="field"><span>From</span><TimeField value={s.quiet.from} onchange={v => save({ quiet: { from: v } })} /></label>
+            <label class="field"><span>To</span><TimeField value={s.quiet.to} onchange={v => save({ quiet: { to: v } })} /></label>
           </div>
           <label class="switch"><span>Still tell me when tickets become available</span>
             <input type="checkbox" checked={s.quiet.allowAvailable} onchange={e => save({ quiet: { allowAvailable: e.currentTarget.checked } })} /></label>
@@ -271,6 +272,14 @@
           <input class="input" type="number" inputmode="numeric" min="0" max="1440" value={s.autoMin}
             onchange={e => save({ autoMin: SK.util.clampInt(e.currentTarget.value, 5, 0, 1440) }, 'Saved for the whole team')} /></label>
         <p class="muted small">Each event can still have its own interval, set on a PC.</p>
+        <!-- the extension's docs/plans/listing-scans.md D9, D25: how often PCs scan each event's
+             viagogo and StubHub pages in a background tab -->
+        <label class="field"><span>Listing scans every</span>
+          <select class="input" value={String(s.listScanMin)}
+            onchange={e => save({ listScanMin: Number(e.currentTarget.value) }, 'Saved for the whole team')}>
+            {#each SK.listScan.EVERY_CHOICES as n (n)}<option value={String(n)}>{n ? SK.listScan.everyText(n).replace(/^every/, 'Every') : 'Off'}</option>{/each}
+          </select></label>
+        <p class="muted small">PCs that take part scan each event's viagogo and StubHub listings in a background tab this often, once someone has scanned the page by hand. An event can have its own interval and pick what the scans read, on its page.</p>
       </div>
       <h3 class="section-title">viagogo score</h3>
       <div class="group pad">
@@ -316,7 +325,7 @@
         </div>
         <div class="row static">
           <span class="grow"><span class="title">Version {__APP_VERSION__}</span>
-            <span class="sub">{store.update.ready ? 'A newer version is ready' : 'Built ' + builtAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + builtAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></span>
+            <span class="sub">{store.update.ready ? 'A newer version is ready' : 'Built ' + builtAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + clock(builtAt.getTime())}</span></span>
           {#if store.update.ready}
             <button class="btn small primary" onclick={() => store.reloadApp()}>Update</button>
           {:else}

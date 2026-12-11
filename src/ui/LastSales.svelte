@@ -4,7 +4,7 @@
    * the section, tickets and the price it showed. The extension saves them;
    * the phone only reads. */
   import { href } from '../lib/router.svelte.js';
-  import { ago, clock, money, plural } from '../lib/fmt.js';
+  import { ago, clock, money, plural, eventDay } from '../lib/fmt.js';
   import { SK } from '../lib/sk.js';
 
   let { sales = [], showEvent = false, limit = 0 } = $props();
@@ -14,13 +14,24 @@
     const all = SK.lastSales.byDay(sales);
     return SK.lastSales.byDay(shown).map(g => ({ ...g, line: SK.lastSales.dayLine(all.find(x => x.day === g.day) || g) }));
   });
-  const sectionOf = s => s.section + (s.code && s.code.replace(/\W/g, '').toLowerCase() !== s.section.replace(/\W/g, '').toLowerCase() ? ` → ${s.code}` : '');
+  /* the section by its short name, the name itself as the tooltip, and no
+   * sector after it (owner 2026-12-11; the extension's
+   * docs/plans/sector-short-names.md S7): "General Admission" -> GA */
+  const sectionOf = s => {
+    const d = SK.layouts.display(s.section);
+    return { text: d.text || String(s.section || ''), title: d.title };
+  };
+  /* its event by name and day, no #number (owner 2026-12-11): "Max Amini ·
+   * Sat 26 Sep"; the tracked event's, else viagogo's own title and date */
+  const eventOf = s => [s.eventTitle || s.title || '',
+    eventDay(s.eventTitle ? s.eventDate || s.when : s.when).replace(/,/g, '')].filter(Boolean).join(' · ');
 </script>
 
 {#snippet body(s)}
-  <span class="sec">{sectionOf(s)}</span>
+  {@const sec = sectionOf(s)}
+  <span class="sec" title={sec.title}>{sec.text}</span>
   <span class="grow">
-    {#if showEvent}<span class="ev">{s.eventNum ? `[${s.eventNum}] ${s.eventTitle}` : s.title}</span>{/if}
+    {#if showEvent}<span class="ev">{eventOf(s)}</span>{/if}
     <span class="sub">{plural(s.tickets, 'ticket')}{s.row ? ` · row ${s.row}` : ''} · {clock(s.firstSeen)} · {ago(s.firstSeen)}</span>
   </span>
   <span class="price num">

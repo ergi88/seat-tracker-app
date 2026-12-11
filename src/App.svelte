@@ -36,6 +36,7 @@
   import VenueSheet from './routes/VenueSheet.svelte';
   import MergeSheet from './routes/MergeSheet.svelte';
   import FeaturesSheet from './routes/FeaturesSheet.svelte';
+  import NameSheet from './routes/NameSheet.svelte';
   import Venues from './routes/Venues.svelte';
 
   const route = $derived(router.route);
@@ -106,6 +107,7 @@
       {:else if sheet.kind === 'venue'}<VenueSheet id={sheet?.id} />
       {:else if sheet.kind === 'merge'}<MergeSheet from={sheet?.from} />
       {:else if sheet.kind === 'features'}<FeaturesSheet eventKey={sheet?.eventKey} />
+      {:else if sheet.kind === 'name'}<NameSheet eventKey={sheet?.eventKey} market={sheet?.market} label={sheet?.label} />
       {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
       {:else if sheet.kind === 'handover'}<HandoverSheet key={sheet?.key} from={sheet?.from} id={sheet?.id} />
       {:else if sheet.kind === 'transfer'}<TransferSheet id={sheet?.id} />

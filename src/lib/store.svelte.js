@@ -10,7 +10,7 @@ import { untrack } from 'svelte';
 import { get, set, del } from 'idb-keyval';
 import { supa, must } from './supa.js';
 import { pull, supaDb } from './sync.js';
-import { buildView } from './model.js';
+import { buildView, scanKey } from './model.js';
 import { placeVenues } from './shapes.js';
 import { SK } from './sk.js';
 
@@ -210,17 +210,18 @@ class Store {
     else location.reload();
   }
 
-  /* Stored scans of one viagogo event with every listing, by database id:
-   * only the ones shown or picked are fetched, each once (a stored scan
+  /* Stored scans of one platform's event with every listing, by database
+   * id: only the ones shown or picked are fetched, each once (a stored scan
    * never changes); the synced list has them all without their rows.
+   * key: the event's scanKey (viagogo's: its number; StubHub's: sh-<number>)
    * -> { [dbId]: scan } of the event */
-  async fetchVgScans(vgEventId, dbIds) {
-    const id = String(vgEventId);
+  async fetchVgScans(key, dbIds) {
+    const id = String(key);
     const have = this.vgFull[id] || {};
     const want = [...new Set((dbIds || []).map(String))].filter(k => !have[k]);
     if (!want.length) return have;
     let list;
-    if (this.demo) list = this.demo.demoVgScans().filter(x => x.eventId === id && want.includes(String(x.dbId)));
+    if (this.demo) list = this.demo.demoVgScans().filter(x => scanKey(x.market, x.eventId) === id && want.includes(String(x.dbId)));
     else list = ((await must(supa.from('vg_scans').select('*').in('id', want))) || []).map(SK.market.scanFromRow);
     const next = Object.assign({}, this.vgFull[id] || {});
     for (const x of list) next[String(x.dbId)] = x;
@@ -228,26 +229,55 @@ class Store {
     return next;
   }
 
-  /* delete a viagogo event's newest stored scan, for the whole team (an
-   * undo; delete_vg_scan refuses any other). -> true when it went; a newer
-   * one stored meanwhile is a toast */
+  /* delete any stored scan of an event, viagogo's or StubHub's, for the
+   * whole team (the extension's docs/plans/listing-scans.md D36, T14, as
+   * its background deleteStoredScan): the scan whose changes were measured
+   * against it has them measured again, against the scan before it, in the
+   * same step (SK.market.afterDelete, redelta). If the list changed
+   * meanwhile, it is read again and tried once more. -> true when it went */
   async deleteVgScan(dbId) {
     const key = String(dbId);
+    const M = SK.market;
+    const meta = (this.mirror && this.mirror.vgScans || {})[key] || null;
+    const vg = meta ? scanKey(meta.market, meta.eventId) : '';
+    const listNow = () => (vg ? Object.values(this.mirror.vgScans || {}).filter(x => scanKey(x.market, x.eventId) === vg) : []);
+    let after = { next: null, before: null }, delta = null;
+    const measure = async () => {
+      after = M.afterDelete(listNow(), key);
+      delta = null;
+      if (after.next && after.before) {
+        const full = await this.fetchVgScans(vg, [after.next.dbId, after.before.dbId]);
+        delta = M.redelta(full[String(after.next.dbId)] || null, full[String(after.before.dbId)] || null);
+      }
+    };
+    await measure();
     if (!this.demo) {
-      const r = await must(supa.rpc('delete_vg_scan', { p_id: Number(dbId) }));
+      let r;
+      for (let tries = 0; ; tries++) {
+        r = await must(supa.rpc('delete_vg_scan', {
+          p_id: Number(dbId), p_next: after.next ? Number(after.next.dbId) : null, p_next_delta: delta
+        }));
+        if (tries >= 1 || !r || r.deleted !== false || !['changed', 'not_newest'].includes(r.reason)) break;
+        await this.syncNow().catch(() => {});
+        await measure();
+      }
       if (r && r.deleted === false) {
-        this.toast(r.reason === 'not_newest' ? 'A newer scan was stored meanwhile.' : 'That scan is already gone.', { tone: 'bad' });
+        this.toast(r.reason === 'gone' ? 'That scan is already gone.' : 'Its scans changed meanwhile. Try again.', { tone: 'bad' });
         if (r.reason !== 'gone') return false;
       }
     }
-    let vg = '';
+    /* the scan after it: its changes as measured again (the synced copy
+     * keeps its summary: a stored scan's created_at never moves) */
+    const nextId = after.next ? String(after.next.dbId) : '';
+    const withDelta = x => (x && x.summary ? Object.assign({}, x, { summary: Object.assign({}, x.summary, { delta }) }) : x);
     this.mutate(m => {
-      const x = (m.vgScans || {})[key];
-      if (x) { vg = String(x.eventId); delete m.vgScans[key]; }
+      if ((m.vgScans || {})[key]) delete m.vgScans[key];
+      if (nextId && (m.vgScans || {})[nextId]) m.vgScans[nextId] = withDelta(m.vgScans[nextId]);
     });
-    if (vg && this.vgFull[vg] && this.vgFull[vg][key]) {
+    if (vg && this.vgFull[vg]) {
       const next = Object.assign({}, this.vgFull[vg]);
       delete next[key];
+      if (nextId && next[nextId]) next[nextId] = withDelta(next[nextId]);
       this.vgFull = Object.assign({}, this.vgFull, { [vg]: next });
     }
     return true;

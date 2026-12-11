@@ -6,6 +6,7 @@
   import { untrack } from 'svelte';
   import Sheet from '../ui/Sheet.svelte';
   import Icon from '../ui/Icon.svelte';
+  import MarketChip from '../ui/MarketChip.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
@@ -249,7 +250,7 @@
       <h3 class="section-title">Team here</h3>
       <div class="list">
         {#each team as t (t.id)}
-          <div class="item static"><span class="grow">{t.owner}<span class="sub">{t.tickets ?? '?'} tickets · {ago(t.seenAt)}</span></span><b class="num">{money(t.price, t.currency)}</b></div>
+          <div class="item static"><span class="grow">{t.owner}{#if t.market === 'stubhub'} <MarketChip market="stubhub" />{/if}<span class="sub">{t.tickets ?? '?'} tickets · {ago(t.seenAt)}</span></span><b class="num">{money(t.price, t.currency)}</b></div>
         {/each}
         {#if othersWant > 0}<div class="item static"><span class="grow muted">Teammates want {othersWant} ticket{othersWant === 1 ? '' : 's'} here</span></div>{/if}
       </div>

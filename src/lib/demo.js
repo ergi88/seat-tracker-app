@@ -104,10 +104,36 @@ function barScan(at) {
   return { sec: 'BAR TABLES', at, rows };
 }
 
+/* The team's Air Albania Stadium: its sections with their stands, the
+ * letter of each (as schema.sql seeds them), the corners their own */
+const DEMO_VENUE = 'v-air-albania';
+function demoVenue() {
+  const v = VENUES.find(x => x.id === 'air-albania');
+  const stand = code => (/^[NESVW]\d{3}$/.test(code) ? code[0] : 'Corners');
+  return {
+    id: DEMO_VENUE, name: 'Air Albania Stadium', city: 'Tirana', country: 'AL', tz: 'Europe/Tirane', kind: 'stadium', capacity: 22500,
+    aliases: ['AIR ALBANIA STADIUM'], mapId: 'air-albania', notes: '', createdBy: ME, updatedAt: 0,
+    sections: v.sections.map(s => ({ code: s.code, name: '', stand: stand(s.code) }))
+  };
+}
+
+/* StubHub's layout of it, as a PC stores it (put_layout): its sections with
+ * their zones, two the venue lacks */
+export function demoLayouts() {
+  const v = demoVenue();
+  const sections = v.sections.slice(0, 40).map((s, i) => [String(5000 + i), 'Section ' + s.code, s.stand === 'Corners' ? 'Corners' : 'Stand ' + s.stand])
+    .concat([['5900', 'Section N120', 'Stand N'], ['5901', 'Section N121', 'Stand N']]);
+  return [{ market: 'stubhub', layout_id: '7731', venue_id: DEMO_VENUE, label: 'Air Albania Stadium', sections, updated_at: new Date(Date.now() - 86400000).toISOString() }];
+}
+
+/* the pages someone scanned by hand once, so the schedule opens them */
+export const demoEnrolled = () => [{ market: 'viagogo', vg_event_id: '161613530', since: new Date(Date.now() - 2 * 86400000).toISOString() }];
+
 export function demoMirror(now = Date.now()) {
   const min = 60000;
   const day = new Date(now).toISOString().slice(0, 10);
   const m = emptyMirror();
+  m.venues = { [DEMO_VENUE]: demoVenue() };
   m.team = { autoMin: 5, buyLimits: { ebileta: 4 } };
   m.profiles = {
     [ME]: { displayName: 'Sam', settings: { phoneTopic: 'demo-topic' }, snoozeUntil: 0 },
@@ -116,12 +142,14 @@ export function demoMirror(now = Date.now()) {
   m.members = [{ userId: ME, email: 'me@example.com' }, { userId: MATE, email: 'mate@example.com' }];
   m.events = {
     'ebileta:2160': {
-      key: 'ebileta:2160', num: 1, site: 'ebileta', siteId: '2160', title: 'Albania – Serbia - November 14, 2026, 8:45 PM - AIR ALBANIA STADIUM', date: '',
+      key: 'ebileta:2160', num: 1, site: 'ebileta', siteId: '2160', title: 'Albania – Serbia - November 14, 2026, 20:45 - AIR ALBANIA STADIUM', date: '',
       sectors: airAlbaniaSectors(),
-      extra: { idSM: '900' }, cats: {}, autoMin: null
+      /* its viagogo page, scanned on the schedule every 2 h, the sectors the team lists in (the extension's listing-scans plan) */
+      venueId: DEMO_VENUE, links: [{ market: 'viagogo', id: '161613530', url: 'https://www.viagogo.com/E-161613530' }],
+      extra: { idSM: '900', listScan: { scope: 'listed', every: 120 } }, cats: {}, autoMin: null
     },
     [MAX_KEY]: {
-      key: MAX_KEY, num: 2, site: 'posttick', siteId: 'max-amini-tirana', title: 'Max Amini - 27.11.2026 - 6:30 PM - Pallati i Kongreseve - Tirana - Albania', date: '',
+      key: MAX_KEY, num: 2, site: 'posttick', siteId: 'max-amini-tirana', title: 'Max Amini - 27.11.2026 - 18:30 - Pallati i Kongreseve - Tirana - Albania', date: '',
       sectors: Object.keys(MAX_BLOCKS).map(code => ({ id: 'Block ' + code, code, name: 'Block ' + code, meta: { seats: 162 } })),
       extra: { currency: '€' }, cats: MAX_CATS, autoMin: 2
     },
@@ -283,6 +311,14 @@ export function demoMirror(now = Date.now()) {
   for (const [user, key, features] of [[ME, 'ebileta:2160', { seats: true, sectorsOpen: true, inSummary: true }], [MATE, 'ebileta:2160', { sectorsOpen: true }]]) {
     m.eventFeatures[SK.features.rowKey(user, key)] = SK.features.normalize({ userId: user, eventKey: key, features });
   }
+  /* section names (core/names.js) on Albania – Serbia, which has no venue: a
+   * tribune, one not mapped yet, and one that is not a section */
+  m.sectionNames = {};
+  for (const r of [
+    { id: 1, event_key: 'ebileta:2160', label: 'East Lower', codes: ['E105', 'E106'], how: 'picked' },
+    { id: 2, event_key: 'ebileta:2160', label: 'Lower Tier Corner', codes: [], how: 'auto' },
+    { id: 3, event_key: 'ebileta:2160', label: 'Car Park', codes: [], how: 'off' }
+  ]) { const x = SK.names.fromRow(r); m.sectionNames[x.id] = x; }
   m.fingerprints = { demo: '1' };
   m.pulledAt = now;
   return m;
@@ -417,13 +453,17 @@ export function demoVgScans(now) {
     currency: 'USD', shown: list.length, total: list.length + 3, listings: list.length, by: by || 'Office PC', rows: list
   });
   const t1 = now - 40 * 60000, t0 = t1 - 3 * 3600000;
-  /* a day before the older one: a little dearer, and a few listings not up yet */
-  const oldest = older.filter((r, i) => r.mine || i % 9 !== 5).map(r => (r.mine ? r : Object.assign({}, r, { price: r.price + 4 })));
+  /* a day before the older one: a little dearer, and a few listings not up
+   * yet; a scheduled scan of the sectors the team listed in then (E1…, W1…:
+   * a scope, the extension's listing-scans plan T7) */
+  const SCOPE = ['E106', 'E107', 'W105', 'W106'];
+  const oldest = older.filter((r, i) => (r.mine || i % 9 !== 5) && SCOPE.includes(r.k)).map(r => (r.mine ? r : Object.assign({}, r, { price: r.price + 4 })));
   const ks = rows.filter((r, i) => i % 4 === 0).map(r => Object.assign({}, r, { k: 'T' + (r.price % 3), label: ['Tribuna Lindore', 'Tribuna Perëndimore', 'VIP'][r.price % 3] }));
   const list = [
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t1, newer, 'vg2'),
     scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0, older, 'vg1', 'Ana\'s PC'),
-    scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0 - 24 * 3600000, oldest, 'vg0'),
+    Object.assign(scan('161613530', 'ebileta:2160', 'Albania vs Serbia', 'Sat 14 Nov 2026 20:45', t0 - 24 * 3600000, oldest, 'vg0'),
+      { scope: { kind: 'listed', codes: SCOPE, ids: [] }, resets: false }),
     scan('161600003', null, 'Kosovo vs Sweden', 'Tue 17 Nov 2026 20:45', now - 26 * 3600000, ks, 'vg3', 'Ana\'s PC')
   ];
   /* each stored with its summary, against the one before it, as a PC stores them */
@@ -446,7 +486,7 @@ export function demoVgScans(now) {
 export function demoVgDays(now) {
   if (now === undefined) now = Date.now();
   const M = SK.market;
-  const base = demoVgScans(now)[2].rows;   // the oldest stored scan's listings
+  const base = demoVgScans(now)[1].rows;   // the older stored scan's listings (the oldest read some sectors only)
   const dayStart = ms => { const d = new Date(ms); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()); };
   const out = [];
   const make = (vg, ev, name, start, back, rows) => {

@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, timelineOf, standKey, daysTable, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey, daysTable, mergedOf, marketMapOf, marketTone, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection, namesShown } from '../src/lib/vgview.js';
 import { sectorPriceOf } from '../src/lib/model.js';
 import { SK } from '../src/lib/sk.js';
 
@@ -114,6 +114,75 @@ test('daysTable: each day\'s main kind, with estimated sales and their average p
   }
   assert.ok(rows.some(r => r.soldTickets > 0), 'the demo sells something');
   assert.deepEqual(daysTable([{ day: '2026-11-01', scans: 1, summary: { v: 1, main: '', kinds: {} } }]), [], 'a day with no kind shows nothing');
+});
+
+test('StubHub (the extension\'s docs/plans/stubhub.md phase 2): its own entry, even under viagogo\'s number; on the event that links it; its own Sell page', () => {
+  const m = demoMirror(NOW);
+  const EV = '107524102';
+  m.events['ebileta:2160'].links = (m.events['ebileta:2160'].links || []).concat({ market: 'stubhub', id: EV, url: '' });
+  const base = demoVgScans(NOW)[0];
+  /* a StubHub scan of the linked event, and one that shares viagogo's number */
+  m.vgScans.sh1 = Object.assign({}, base, { dbId: 'sh1', id: 'sh1', market: 'stubhub', eventId: EV, eventKey: null, rows: null });
+  m.vgScans.sh2 = Object.assign({}, base, { dbId: 'sh2', id: 'sh2', market: 'stubhub', eventId: base.eventId, eventKey: null, rows: null });
+  const w = buildView(m, ME, { now: NOW });
+  const sh = w.vgEvents.find(g => g.key === 'sh-' + EV);
+  assert.ok(sh, 'StubHub\'s event is keyed sh-<number>');
+  assert.deepEqual([sh.market, sh.platform, sh.vgEventId, sh.url], ['stubhub', 'StubHub', EV, `https://www.stubhub.ie/event/${EV}/`]);
+  assert.equal(sh.eventKey, 'ebileta:2160', 'the event that links it');
+  const same = w.vgEvents.find(g => g.key === 'sh-' + base.eventId);
+  assert.deepEqual(same.scans.map(x => x.dbId), ['sh2'], 'never mixed with viagogo\'s scans of the same number');
+  assert.equal(w.vgEvents.find(g => g.key === base.eventId).scans.some(x => x.market === 'stubhub'), false);
+  const e = w.events.find(x => x.key === 'ebileta:2160');
+  assert.equal(e.vgScans.market, 'viagogo');
+  assert.equal(e.shScans.key, 'sh-' + EV);
+  assert.equal(e.shSellUrl, `https://www.stubhub.ie/sell/sellTicket?eventIds=${EV}`);
+});
+
+/* The extension's docs/plans/stubhub.md phase 3: the event's viagogo and
+ * StubHub scans as one list (Market scans' Both tab), and its Market map. */
+const SH_SCAN = {
+  market: 'stubhub', eventId: '555', at: NOW - 30 * 864e5, currency: 'USD', complete: true, rows: [
+    { id: 's1', label: 'E202', row: '12', price: 142, currency: 'USD', qtyMin: 4, qtyMax: 4, mine: false },
+    { id: 's2', label: 'E101', row: '3', price: 60, currency: 'USD', qtyMin: 2, qtyMax: 2, mine: true },
+    { id: 's3', label: 'Parking', row: '', price: 20, currency: 'USD', qtyMin: 1, qtyMax: 1, mine: false }
+  ]
+};
+
+test('both platforms: one list by map sector, the look-alike pair counted once, ranks per platform, the cheapest anywhere', () => {
+  const one = mergedOf(newer, null, {}, { ev, toUsd: v.toUsd, now: NOW });
+  const b = mergedOf(newer, SH_SCAN, {}, { ev, toUsd: v.toUsd, now: NOW });
+  assert.equal(b.totals.pairs, 1);
+  assert.equal(b.totals.listings, one.totals.listings + 3 - 1, 'the pair once');
+  assert.deepEqual(b.platforms.map(p => [p.market, p.own, p.stale]), [['viagogo', true, false], ['stubhub', false, true]], 'the other scan is a month old: greyed');
+  const e101 = b.sections.find(s => s.key === 'sec:E101');
+  assert.equal(e101.cheapestUsd, 60);
+  assert.deepEqual(e101.rows.map(r => [r.market, r.rank, r.anywhere]), [['stubhub', 1, true], ['viagogo', 1, false], ['viagogo', 2, false]]);
+  const twins = b.sections.find(s => s.key === 'sec:E202').rows.filter(r => r.pair);
+  assert.deepEqual(twins.map(r => [r.market, r.counted]), [['viagogo', true], ['stubhub', false]], 'viagogo\'s half counts');
+  assert.deepEqual(b.sections.filter(s => !s.mapped).map(s => s.key), ['name:stubhub:PARKING'], 'no sector: its own name');
+  assert.ok(b.shown, 'what the filters leave');
+  const only = mergedOf(newer, SH_SCAN, { only: 'stubhub' }, { ev, toUsd: v.toUsd, now: NOW });
+  assert.deepEqual([only.totals.listings, only.totals.pairs], [3, 0], 'StubHub alone');
+});
+
+test('the Market map: each sector its cheapest in dollars and listings; the colour range from the drawn ones; cheap red → dear green', () => {
+  const mm = marketMapOf(mergedOf(newer, SH_SCAN, {}, { ev, toUsd: v.toUsd, now: NOW }));
+  assert.deepEqual(mm.byCode.E101, { key: 'sec:E101', cheapest: 60, listings: 3, tickets: 15 });
+  assert.deepEqual(mm.unmapped.map(s => s.key), ['name:stubhub:PARKING']);
+  assert.ok(mm.range[0] > 20, 'Parking is not drawn, so it sets no colour');
+  assert.equal(marketTone(mm.range[0], mm.range), 'm1');
+  assert.equal(marketTone(mm.range[1], mm.range), 'm4');
+  const tones = Object.values(mm.byCode).map(x => marketTone(x.cheapest, mm.range));
+  for (const t of ['m1', 'm2', 'm3', 'm4']) assert.ok(tones.filter(x => x === t).length >= tones.length / 8, `${t}: quartiles spread the colours, one dear section or not`);
+  assert.equal(marketTone(90, [10, 110]), 'm4', 'no cuts: a straight line');
+  assert.equal(marketTone(null, mm.range), 'none');
+  assert.equal(marketTone(50, [50, 50]), 'm2', 'one price: no spread');
+  assert.equal(marketMapOf(null).range, null);
+});
+
+test('dollars at the day\'s rate, the team\'s override first', () => {
+  assert.equal(v.toUsd(100, 'USD', newer.at), 100);
+  assert.ok(v.toUsd(100, 'EUR', newer.at) > 100);
 });
 
 test('the app has the score and face cores', () => {
@@ -227,4 +296,15 @@ test('scans page: a section priced only on a PC (face code, Use here) is scored 
   assert.equal(after.priced, before.priced + 1, 'and counts as priced, as in the drawer');
   const priced = Object.keys(before.sections).find(x => before.sections[x].face !== null);
   assert.equal(after.sections[priced].face, before.sections[priced].face, 'a section the price list prices keeps the price list\'s');
+});
+
+test('section names show short, the full name as the tooltip; two with one short name say which', () => {
+  const nm = namesShown(['Section 104', 'Floor General Admission', 'General Admission', 'N101', 'Section 104']);
+  assert.deepEqual(nm('Section 104'), { text: '104', title: 'Section 104' });
+  assert.deepEqual(nm('N101'), { text: 'N101', title: '' }, 'a short name stands alone');
+  assert.deepEqual(nm('Floor General Admission'), { text: 'GA (Floor General Admission)', title: 'Floor General Admission' });
+  assert.deepEqual(nm('General Admission'), { text: 'GA (General Admission)', title: 'General Admission' });
+  assert.deepEqual(nm('Block A'), { text: 'A', title: 'Block A' }, 'a name not in the list: on its own');
+  assert.deepEqual(namesShown(['Floor General Admission'])('Floor General Admission'), { text: 'GA', title: 'Floor General Admission' }, 'alone, no clash');
+  assert.deepEqual(nm(''), { text: '', title: '' });
 });

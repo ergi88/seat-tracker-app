@@ -5,7 +5,12 @@
    *    out the sections whose longest block is shorter than the group.
    *  - Sales: viagogo's last sales, tickets sold per section; tap a section
    *    and the list under the map shows only its sales (tap it again, or
-   *    All sections, for all of them). */
+   *    All sections, for all of them).
+   *  - Market (the extension's docs/plans/stubhub.md phase 3, J3): the event's
+   *    newest stored viagogo and StubHub scans as one list (lib/vgview.js
+   *    mergedOf), each section coloured by its cheapest listing in dollars,
+   *    cheap red → dear green, with its listings count; tribune names on
+   *    their group; a platform filter; tap a section for its listings. */
   import { untrack } from 'svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
@@ -15,7 +20,10 @@
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { venueFor } from '../lib/venues.js';
+  import { tribunesOf, onTribune } from '../lib/names.js';
   import { ago, fromToday, money, plural } from '../lib/fmt.js';
+  import { mergedOf, marketMapOf, outsideOf, PLATS, qtyText, ordinal, namesShown } from '../lib/vgview.js';
+  import MarketChip from '../ui/MarketChip.svelte';
 
   let { key, view: startView = '' } = $props();
   const v = $derived(store.view);
@@ -23,6 +31,8 @@
   const venue = $derived(venueFor(ev));
   const requests = $derived(v ? v.requests.filter(r => r.eventKey === key) : []);
   const listings = $derived(v ? v.listings.filter(l => l.eventKey === key) : []);
+  /* your listings on a tribune name (several sections, core/names.js): drawn on its group */
+  const listedGroups = $derived(tribunesOf(ev, listings));
   let minBlock = $state(Number(store.deviceSettings.mapBlock) || 0);
   let cats = $state([]);                              // picked prices (Posttick), none = every price
   let map = $state();
@@ -83,7 +93,7 @@
   const hasOff = $derived(!!(venue && ev && venue.sections.some(sec => !ev.sectors.some(s => String(s.code).toUpperCase() === sec.code.toUpperCase()))));
   /* ---------------- which map: seats, or sales ---------------------- */
   // svelte-ignore state_referenced_locally
-  let mode = $state(startView === 'sold' || startView === 'seats' ? startView : (store.deviceSettings.mapView === 'sold' ? 'sold' : 'seats'));
+  let mode = $state(['sold', 'seats', 'market'].includes(startView) ? startView : (['sold', 'market'].includes(store.deviceSettings.mapView) ? store.deviceSettings.mapView : 'seats'));
   function setMode(m) { mode = m; picked = ''; store.saveDeviceSettings({ mapView: m }); navigator.vibrate?.(6); }
 
   let period = $state('all');
@@ -91,10 +101,13 @@
   const soldAll = $derived(ev ? ev.lastSales || [] : []);
   const soldList = $derived(inPeriod(soldAll, period));
   const soldMap = $derived(bySection(soldList));
+  /* sold on a tribune name: drawn on its group, so no chip */
+  const soldGroups = $derived(tribunesOf(ev, soldList));
   /* sold where the drawing has no place: chips, so they can be picked too */
   const soldOff = $derived.by(() => {
     const out = new Map();
     for (const s of soldOffMap(soldList, venue)) {
+      if (onTribune(ev, s)) continue;
       const k = saleCode(s);
       const x = out.get(k) || { code: s.code || s.section, tickets: 0 };
       x.tickets += Number(s.tickets) || 0;
@@ -115,6 +128,44 @@
   }
 
   function setBlock(n) { minBlock = n; store.saveDeviceSettings({ mapBlock: n }); navigator.vibrate?.(6); }
+
+  /* ---------------- Market: both platforms' newest stored scans ------ */
+  const groupsHere = $derived(ev ? [ev.vgScans, ev.shScans].filter(g => g && g.latest) : []);
+  const hasMarket = $derived(groupsHere.length > 0);
+  // svelte-ignore state_referenced_locally
+  let mplat = $state(store.deviceSettings.mapMarketPlat || 'all');
+  function setPlat(p) { mplat = p; picked = ''; store.saveDeviceSettings({ mapMarketPlat: p }); navigator.vibrate?.(6); }
+  let marketFailed = $state('');
+  $effect(() => {
+    if (mode !== 'market') return;
+    for (const g of groupsHere) {
+      const k = g.key, dbId = String(g.latest.dbId);
+      if ((store.vgFull[k] || {})[dbId]) continue;
+      untrack(() => store.fetchVgScans(k, [dbId]).catch(e => { marketFailed = e.message; }));
+    }
+  });
+  const fulls = $derived(groupsHere.map(g => (store.vgFull[g.key] || {})[String(g.latest.dbId)] || null));
+  const marketReady = $derived(hasMarket && fulls.every(Boolean));
+  /* viagogo's first when there is one: the ranks and pairs read from it */
+  const merged = $derived(marketReady ? mergedOf(fulls[0], fulls[1] || null, { only: mplat }, { ev, toUsd: v.toUsd }) : null);
+  /* StubHub's own figures for the sectors its newest scan did not read (a
+   * scan of some sectors only: the extension's listing-scans plan D33) */
+  const outside = $derived(merged && mplat !== 'viagogo' ? outsideOf(fulls.find(x => x && x.market === 'stubhub') || null, ev, v.toUsd) : []);
+  const mmap = $derived(merged ? marketMapOf(merged, outside) : null);
+  const pickedFigs = $derived(mmap && picked ? (mmap.byCode[normCode(picked)] || mmap.zones.find(z => z.key === picked) || null) : null);
+  const marketGroups = $derived(mmap ? mmap.zones.map(z => ({ key: z.key, label: z.label.replace(/\s*\(.*\)$/, ''), codes: z.codes, count: z.listings })) : []);
+  const pickedSection = $derived(merged && picked
+    ? merged.sections.find(s => s.key === picked || (s.codes.length === 1 && normCode(s.codes[0]) === normCode(picked))) || null : null);
+  function pickMarket(code) {
+    if (picked && normCode(picked) === normCode(code)) { picked = ''; return; }
+    const x = mmap && mmap.byCode[normCode(code)];
+    if (!x) { store.toast(`No listing in ${code}${mplat === 'all' ? '' : ' on ' + (mplat === 'stubhub' ? 'StubHub' : 'viagogo')}.`); return; }
+    picked = code;
+    navigator.vibrate?.(6);
+  }
+  const usd = r => (r.usd === null ? money(r.price, r.currency) : money(r.usd, 'USD'));
+  /* the platforms' section names, short (sector-short-names.md S7) */
+  const nm = $derived(namesShown([...fulls.filter(Boolean).flatMap(x => (x.rows || []).map(r => r.label)), ...soldOff.map(x => x.code)]));
 </script>
 
 <div class="mappage">
@@ -135,9 +186,78 @@
     <div class="modes" role="tablist" aria-label="What the map shows">
       <button role="tab" aria-selected={mode === 'seats'} class:on={mode === 'seats'} onclick={() => setMode('seats')}>Requests &amp; listings</button>
       <button role="tab" aria-selected={mode === 'sold'} class:on={mode === 'sold'} onclick={() => setMode('sold')}>Sales{soldAll.length ? ` · ${soldAll.length}` : ''}</button>
+      <button role="tab" aria-selected={mode === 'market'} class:on={mode === 'market'} onclick={() => setMode('market')}>Market</button>
     </div>
 
-    {#if mode === 'sold'}
+    {#if mode === 'market'}
+    <div class="tools">
+      <div class="seg" role="radiogroup" aria-label="Platform">
+        {#each PLATS as [k, label] (k)}
+          <button role="radio" aria-checked={mplat === k} class:on={mplat === k} onclick={() => setPlat(k)}>{label}</button>
+        {/each}
+      </div>
+      <span class="sum num">{merged ? `${plural(merged.totals.listings, 'listing')} in ${merged.totals.sections}` : ''}</span>
+    </div>
+
+    <div class="stage sold">
+      {#if hasMarket && !marketReady}
+        <div class="skeleton big"></div>
+      {:else}
+        <StadiumMap bind:this={map} {venue} event={ev} market={mmap || { byCode: {}, range: null }} groups={marketGroups} {picked} onpick={pickMarket} />
+      {/if}
+      <div class="zoom">
+        <button onclick={() => map && map.zoomBy(1.6)} aria-label="Zoom in"><Icon name="plus" size={22} /></button>
+        <button onclick={() => map && map.zoomBy(1 / 1.6)} aria-label="Zoom out"><Icon name="minus" size={22} /></button>
+        <button onclick={() => map && map.reset()} aria-label="Whole stadium" class="fit">⤢</button>
+      </div>
+    </div>
+
+    <section class="sales-panel" aria-label="Listings">
+      {#if !hasMarket}
+        <p class="muted small none">No stored scan of this event's viagogo or StubHub page yet. Press Scan once in the Seat Tracker drawer on its page, on a PC: from then on PCs scan it on the team's schedule.</p>
+      {:else if marketFailed && !marketReady}
+        <p class="muted small none">The stored scans could not be loaded: {marketFailed}</p>
+      {:else if merged}
+        <div class="ph">
+          <div class="pt">
+            <b title={pickedSection ? nm(pickedSection.label).title : ''}>{pickedSection ? nm(pickedSection.label).text : 'All sections'}</b>
+            <span class="muted small src">
+              {#each merged.platforms as p (p.market)}<span class:stale={p.stale}><MarketChip market={p.market} /> {ago(p.at)}{p.stale ? ' (older than 24 h)' : ''}</span>{/each}
+            </span>
+          </div>
+          {#if picked}<button class="chip on" onclick={() => (picked = '')}>All sections ✕</button>{/if}
+        </div>
+        {#if !pickedSection && mmap.unmapped.length}
+          <div class="off">
+            {#each mmap.unmapped as s (s.key)}
+              <button class="chip" onclick={() => (picked = s.key)} title="Not mapped to a sector: its own name on {SK.market.marketLabel(s.rows[0].market)}{nm(s.label).title ? `, ${nm(s.label).title}` : ''}"><MarketChip market={s.rows[0].market} /> {nm(s.label).text} · {s.listings}</button>
+            {/each}
+          </div>
+        {/if}
+        {#if pickedSection}
+          <div class="mrows">
+            {#each pickedSection.rows as r, i (r.market + r.id + ':' + i)}
+              <div class="mrow" class:mine={r.mine} class:twin={!r.counted}>
+                <MarketChip market={r.market} />
+                <b class="num" title={`${money(r.price, r.currency)} as shown on ${SK.market.marketLabel(r.market)}`}>{usd(r)}</b>
+                <span>{[r.row ? `Row ${r.row}` : '', `${qtyText(r)} ${r.qtyMax === 1 ? 'ticket' : 'tickets'}`, `${ordinal(r.rank)} on ${SK.market.marketLabel(r.market)}`, r.anywhere ? 'cheapest anywhere' : '', r.mine ? 'yours' : '', r.pair ? `also on ${SK.market.marketLabel(r.pair.market)}` : ''].filter(Boolean).join(' · ')}</span>
+              </div>
+            {/each}
+          </div>
+        {:else if pickedFigs && pickedFigs.figures}
+          <p class="small none"><MarketChip market="stubhub" /> StubHub figures: {plural(pickedFigs.listings, 'listing')} · {plural(pickedFigs.tickets, 'ticket')}{pickedFigs.cheapest !== null ? ` · from ${money(pickedFigs.cheapest, 'USD')}` : ''}. Its newest scan read other sectors only, so none of its listings here are stored.</p>
+        {:else}
+          <p class="muted small none">{merged.totals.pairs ? `${plural(merged.totals.pairs, 'listing')} on both platforms, counted once. ` : ''}Tap a section for its listings.</p>
+        {/if}
+      {/if}
+      <div class="keys sold-keys">
+        <span><i class="sw nosale"></i>No listing</span>
+        <span><i class="sw mgrad"></i>Cheap → dear (cheapest, in dollars)</span>
+        {#if marketGroups.length}<span><i class="sw grp"></i>A tribune name</span>{/if}
+        {#if outside.length}<span><i class="sw figs"></i>StubHub figures (outside its scan)</span>{/if}
+      </div>
+    </section>
+    {:else if mode === 'sold'}
     <div class="tools">
       <div class="seg" role="radiogroup" aria-label="Period">
         {#each PERIODS as [k, label] (k)}
@@ -148,7 +268,7 @@
     </div>
 
     <div class="stage sold">
-      <StadiumMap bind:this={map} {venue} event={ev} sold={soldMap} {picked} onpick={pickSold} />
+      <StadiumMap bind:this={map} {venue} event={ev} sold={soldMap} groups={soldGroups} {picked} onpick={pickSold} />
       <div class="zoom">
         <button onclick={() => map.zoomBy(1.6)} aria-label="Zoom in"><Icon name="plus" size={22} /></button>
         <button onclick={() => map.zoomBy(1 / 1.6)} aria-label="Zoom out"><Icon name="minus" size={22} /></button>
@@ -169,7 +289,7 @@
       {#if soldOff.length}
         <div class="off">
           {#each soldOff as x (x.code)}
-            <button class="chip" class:on={picked && normCode(picked) === normCode(x.code)} onclick={() => pickSold(x.code)}>{x.code} · {x.tickets}</button>
+            <button class="chip" class:on={picked && normCode(picked) === normCode(x.code)} onclick={() => pickSold(x.code)} title={nm(x.code).title}>{nm(x.code).text} · {x.tickets}</button>
           {/each}
         </div>
       {/if}
@@ -210,7 +330,7 @@
     {/if}
 
     <div class="stage">
-      <StadiumMap bind:this={map} {venue} event={ev} {requests} {listings} {minBlock} {cats} {scans} onpick={pick} />
+      <StadiumMap bind:this={map} {venue} event={ev} {requests} {listings} {minBlock} {cats} {scans} groups={listedGroups} onpick={pick} />
       <div class="zoom">
         <button onclick={() => map.zoomBy(1.6)} aria-label="Zoom in"><Icon name="plus" size={22} /></button>
         <button onclick={() => map.zoomBy(1 / 1.6)} aria-label="Zoom out"><Icon name="minus" size={22} /></button>
@@ -233,6 +353,7 @@
         <span><i class="dotl req"></i>Requested only</span>
         <span><i class="dotl list"></i>Listed only</span>
         <span><i class="dotl held"></i>Bought</span>
+        {#if listedGroups.length}<span><i class="sw grp"></i>Listed on a tribune name</span>{/if}
       </div>
       {#if offMap.length}
         <div class="off">
@@ -293,6 +414,7 @@
   .sw.sold { background: repeating-linear-gradient(45deg, var(--sec-zero) 0 3px, var(--sec-sold-line) 3px 5px); }
   .sw.standing { background: var(--sec-standing); } .sw.off { background: var(--sec-off); box-shadow: inset 0 0 0 1px var(--line); }
   .sw.l3 { background: var(--sec-l3); }
+  .sw.grp { background: transparent; box-shadow: inset 0 0 0 2px var(--map-listing); border-radius: 4px; }
   .sw.req { background: transparent; box-shadow: inset 0 0 0 2px var(--s-ok); }
   .dotl { width: 10px; height: 10px; border-radius: 50%; background: var(--map-listing); display: inline-block; }
   .dotl.req { background: var(--badge-req); }
@@ -302,7 +424,7 @@
   .chip { flex: none; min-height: 32px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--line); background: var(--panel); font-size: 13px; font-weight: 600; cursor: pointer; }
   .legend p { margin: 0; }
 
-  .modes { flex: none; display: grid; grid-template-columns: 1fr 1fr; padding: 3px; margin: 0 calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l)); border-radius: 11px; background: var(--softer); }
+  .modes { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 3px; margin: 0 calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l)); border-radius: 11px; background: var(--softer); }
   .modes button { min-height: 32px; border: 0; border-radius: 8px; background: none; font-weight: 650; font-size: 13.5px; color: var(--muted); cursor: pointer; }
   .modes button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
   /* sales: the map on top, its list under it, each scrolling on its own */
@@ -319,6 +441,16 @@
   .sales-panel :global(.last) { margin-top: 0; }
   .sold-keys { padding-top: 4px; }
   .sw.nosale { background: var(--sec-unread); box-shadow: inset 0 0 0 1px var(--line); }
+  .sw.figs { background: transparent; outline: 2px dashed var(--muted); outline-offset: -2px; border-radius: 3px; }
+  .sw.mgrad { width: 34px; background: linear-gradient(90deg, var(--s-bad), var(--s-low), var(--s-ok)); }
+  .src { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+  .src .stale { opacity: .55; }
+  .mrows { display: grid; gap: 2px; }
+  .mrow { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 8px; font-size: 13px; }
+  .mrow b { min-width: 70px; }
+  .mrow span { color: var(--muted); }
+  .mrow.mine { background: var(--accent-soft); }
+  .mrow.twin { opacity: .7; font-style: italic; }
   .sw.grad { width: 34px; background: linear-gradient(90deg, color-mix(in srgb, var(--s-low) 35%, var(--sec-zero)), var(--s-low), var(--s-bad)); }
   .skeleton.big { margin: 16px; height: 60vh; }
 </style>

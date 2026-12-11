@@ -1,27 +1,35 @@
 <script>
-  /* The team's stored viagogo event scans. With no id: every event with a
-   * stored scan or a daily record. With an id: the event's stored scans of
+  /* The team's stored event scans, viagogo's and StubHub's (the extension's
+   * docs/plans/stubhub.md phase 2: StubHub scans are their own list, and a
+   * listing gone is "removed", never sold). With no id: every event with a
+   * stored scan or a daily record, filtered by platform. id: the group's
+   * scanKey (viagogo's number, or sh-<StubHub's number>). With an id: the event's stored scans of
    * the last 7 days, as the PC drawer shows them — Listings (one scan, picked
    * in the list) with the drawer's filters, and Changes between the scans
    * ticked: two listing by listing, three or more side by side — and its
    * daily records (older days, rolled up on a PC). Scanning and storing
-   * happen on a PC (viagogo's page can only be read there): by itself at
-   * most once an hour per event, or by hand. Only the newest stored scan can
-   * be deleted (an undo, for the whole team). Only the scans shown or ticked
-   * are fetched with their listings. docs/plans/team-scans.md (extension). */
+   * happen on a PC (viagogo's page can only be read there): on the team's
+   * schedule in a background tab, or by hand. A scan may read some sectors
+   * only (its scope chip); scans are compared on the sectors both read. Any
+   * stored scan can be deleted, for the whole team (the scan after it has
+   * its changes measured again). Only the scans shown or ticked are fetched
+   * with their listings. The extension's docs/plans/team-scans.md and
+   * docs/plans/listing-scans.md (D14, D36). */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
+  import { untrack } from 'svelte';
   import { money, plural, when, day, fromToday } from '../lib/fmt.js';
-  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable,
-    scoreOf, teamListingsFor, listScore, sortGroups } from '../lib/vgview.js';
+  import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable, PLATS, mergedOf,
+    scoreOf, teamListingsFor, listScore, sortGroups, namesShown } from '../lib/vgview.js';
+  import MarketChip from '../ui/MarketChip.svelte';
   import { SK } from '../lib/sk.js';
 
   let { id = '' } = $props();
 
   const KEY = 'st:vgView';
-  const DEFAULTS = { layout: 'sections', onlyMine: false, instant: false, sort: 'section', qty: 0, price: 0, stands: [], kind: 'all', onlyChanged: true, minScore: 0, listSort: 'recent' };
+  const DEFAULTS = { layout: 'sections', onlyMine: false, instant: false, sort: 'section', qty: 0, price: 0, stands: [], kind: 'all', onlyChanged: true, plat: 'all', minScore: 0, listSort: 'recent' };
   const read = () => { try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { return Object.assign({}, DEFAULTS); } };
   let opts = $state(read());
   function set(changes) {
@@ -40,7 +48,14 @@
   const SHOWN = 8;
 
   const v = $derived(store.view);
-  const group = $derived(v && id ? v.vgEvents.find(g => g.vgEventId === id) || null : null);
+  const group = $derived(v && id ? v.vgEvents.find(g => g.key === id) || null : null);
+  /* StubHub's event: its own words (no instant download, nothing "sold") */
+  const SH = $derived(!!group && group.market === 'stubhub');
+  const PL = $derived(group ? group.platform : 'viagogo');
+  /* the list: every platform, or one */
+  let plat = $state('all');
+  const hasSh = $derived(!!v && v.vgEvents.some(g => g.market === 'stubhub'));
+  const listed = $derived(v ? v.vgEvents.filter(g => plat === 'all' || g.market === plat) : []);
   const ev = $derived(v && group && group.eventKey ? v.events.find(e => e.key === group.eventKey) || null : null);
   const bought = $derived(new Set(v ? v.listings.filter(l => l.state === 'bought' || l.reqStatus === 'BOUGHT').map(l => String(l.id)) : []));
 
@@ -76,15 +91,47 @@
   const ready = $derived(pickedIds.length > 1 && compared.length === pickedIds.length);
   const cur = $derived(currencyOf(scan || compared[compared.length - 1]));
   /* the listing score (docs/plans/listing-score.md), as the drawer shows it: worked out from
-   * the tracked event's price list; with no tracked event, the score stored with the scan */
-  const S = $derived(scan && v ? scoreOf(scan, { ev, rates: (v.fx || {}).rates || {}, settings: v.settings.vgScore,
-    teamListings: teamListingsFor(v, id, ev), scans, lastSales: ev ? ev.lastSales : null }) : null);
-  const L = $derived(scan ? listingsOf(scan, Object.assign({}, opts, { q }), { ev, bought, score: S }) : null);
+   * the tracked event's price list; with no tracked event, the score stored with the scan.
+   * None on StubHub: its prices have neither viagogo's margin nor its cut (the drawer's scoreNow) */
+  const S = $derived(scan && v && !SH ? scoreOf(scan, { ev, rates: (v.fx || {}).rates || {}, settings: v.settings.vgScore,
+    teamListings: teamListingsFor(v, group.vgEventId, ev), scans, lastSales: ev ? ev.lastSales : null }) : null);
+  const L = $derived(scan ? listingsOf(scan, Object.assign({}, opts, { q }, SH ? { instant: false } : {}), { ev, bought, market: group.market, score: S }) : null);
   const D = $derived(ready && compared.length === 2 ? changesOf(compared[0], compared[1], opts, { ev }) : null);
   const TL = $derived(ready && compared.length > 2 ? timelineOf(compared, opts, { ev }) : null);
-  const short = ts => new Date(ts).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const short = ts => new Date(ts).toLocaleString(undefined, Object.assign({ day: 'numeric', month: 'short' }, SK.util.CLOCK));
+
+  /* Both platforms (the extension's docs/plans/stubhub.md phase 3): the scan
+   * shown here and the other platform's newest stored scan of the same event,
+   * as one list in dollars; only when the event links both */
+  const otherGroup = $derived(v && group && group.eventKey
+    ? v.vgEvents.find(g => g.eventKey === group.eventKey && g.market !== group.market && g.latest) || null : null);
+  const otherFull = $derived(otherGroup ? ((store.vgFull[otherGroup.key] || {})[String(otherGroup.latest.dbId)] || null) : null);
+  let otherFailed = $state('');
+  $effect(() => {
+    if (tab !== 'both' || !otherGroup || otherFull || otherFailed) return;
+    const k = otherGroup.key, dbId = String(otherGroup.latest.dbId);
+    untrack(() => store.fetchVgScans(k, [dbId])
+      .then(got => { if (!got[dbId]) otherFailed = 'Its newest scan is no longer stored.'; })
+      .catch(e => { otherFailed = e.message; }));
+  });
+  const B = $derived(tab === 'both' && scan && otherFull
+    ? mergedOf(scan, otherFull, { only: opts.plat, q, onlyMine: opts.onlyMine, sort: opts.sort }, { ev, toUsd: v.toUsd }) : null);
+  /* the platforms' section names, short (sector-short-names.md S7), over
+   * every name the scans here have, so a filter never changes how one reads */
+  const nm = $derived(namesShown([scan, otherFull, ...compared].filter(Boolean).flatMap(x => (x.rows || []).map(r => r.label))));
+  const usd = r => (r.usd === null ? money(r.price, r.currency) : money(r.usd, 'USD'));
+  const STALE = 24 * 3600e3;
 
   const scanLine = x => `${plural(x.listings || (x.rows || []).filter(r => !r.sold && r.price > 0).length, 'listing')} · ${x.signedIn ? 'signed in' : 'signed out'}${x.complete ? '' : ' · partly read'}`;
+  /* what a scan read (the extension's listing-scans plan T7): Everything, or
+   * "Sectors with listings (4)"; its codes in the chip's title */
+  const scopeChip = x => (SK.market.isScoped(x) ? `${SK.listScan.SCOPE_LABELS[x.scope.kind] || 'Some sectors'} (${(x.scope.codes || []).length})` : '');
+  const scopeTitle = x => (SK.market.isScoped(x) ? SK.listScan.scopeText({ kind: x.scope.kind, codes: x.scope.codes || [] }) : '');
+  /* compared on the sectors every scan read, when one read some only (D14) */
+  const overlapText = (keys, list) => {
+    const scoped = list.filter(x => SK.market.isScoped(x)).length;
+    return `${scoped === list.length ? 'These scans read some sectors only' : `${scoped} of these scans read some sectors only`}: compared on the ${plural(keys.length, 'section')} every one read. A listing elsewhere is neither new nor removed.`;
+  };
   const apart = (a, b) => {
     const min = Math.round(Math.abs(b - a) / 60000);
     if (min < 60) return `${min} min`;
@@ -100,15 +147,16 @@
   const lstScore = r => (S && S.listings && S.listings[String(r.id)]) || null;
   const plusOf = g => !!(g.latest && g.latest.summary && g.latest.summary.score && g.latest.summary.score.plus);
   let scoreWhy = $state(false);
-  const groupsShown = $derived(v ? sortGroups(v.vgEvents, opts.listSort) : []);
+  const groupsShown = $derived(sortGroups(listed, opts.listSort));
   const price = n => money(n, cur);
   /* "12 → 10", or "12" when it did not move */
   const mv = (a, b, f = String) => { const t = x => (x === null || x === undefined ? '—' : f(x)); return a === b ? t(b) : `${t(a)} → ${t(b)}`; };
-  const free = s => { const sec = ev && sectorOf(ev, s.label); return sec && sec.summary ? sec.summary.available : null; };
-  /* the newest stored scan deleted, for the whole team (an undo) */
+  const free = s => { const sec = ev && sectorOf(ev, s.label, group && group.market); return sec && sec.summary ? sec.summary.available : null; };
+  /* a stored scan deleted, for the whole team: the scan after it has its
+   * changes measured again against the one before (store.deleteVgScan) */
   let deleting = $state(false);
-  async function delNewest(x) {
-    if (!x || !confirm(`Delete the newest stored scan (${when(x.at)}, ${x.by || 'a PC'}) for the whole team?`)) return;
+  async function delScan(x) {
+    if (!x || !confirm(`Delete the stored scan of ${when(x.at)} (${x.by || 'a PC'}) for the whole team?`)) return;
     deleting = true;
     try {
       if (await store.deleteVgScan(x.dbId)) {
@@ -138,12 +186,19 @@
 {/snippet}
 
 {#if !id}
-  <Page title="viagogo scans" subtitle={v ? plural(v.vgEvents.length, 'event') : ''} back={() => router.back('#/events')}>
+  <Page title="Market scans" subtitle={v ? plural(listed.length, 'event') : ''} back={() => router.back('#/events')}>
     {#if !v}
       <div class="skeleton"></div>
     {:else if !v.vgEvents.length}
-      <div class="empty"><div class="big">🎟️</div><p>No stored scan yet. On a PC, open the event on viagogo with its filters off: the Seat Tracker drawer scans it and stores the scan for the team by itself, at most once an hour (or press Scan, then Save scan). The team's stored scans of each event show here, and older days as daily records.</p></div>
+      <div class="empty"><div class="big">🎟️</div><p>No stored scan yet. On a PC, open the event on viagogo or StubHub and press Scan in the Seat Tracker drawer: the scan is stored for the team, and from then on PCs scan that page on the team's schedule (every hour unless changed), in a background tab. The team's stored scans of each event show here, and older days as daily records.</p></div>
     {:else}
+      {#if hasSh}
+        <div class="seg" role="radiogroup" aria-label="Which platform">
+          {#each [['all', 'All'], ['viagogo', 'viagogo'], ['stubhub', 'StubHub']] as [k, label] (k)}
+            <button role="radio" aria-checked={plat === k} class:on={plat === k} onclick={() => (plat = k)}>{label}</button>
+          {/each}
+        </div>
+      {/if}
       <div class="filters">
         <select class="sort" value={opts.listSort || 'recent'} onchange={e => set({ listSort: e.currentTarget.value })} aria-label="Sort the events">
           <option value="recent">Sort: Newest scan</option>
@@ -151,41 +206,44 @@
         </select>
       </div>
       <div class="group list">
-        {#each groupsShown as g (g.vgEventId)}
+        {#each groupsShown as g (g.key)}
           {@const gs = listScore(g)}
-          <a class="row" href={href.vg(g.vgEventId)}>
+          <a class="row" href={href.vg(g.key)}>
             <span class="grow">
-              <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || 'viagogo ' + g.vgEventId}{#if gs !== null}<span class="score {band(gs)}" title="The score stored with its newest scan">Score {scoreText(gs, plusOf(g))}</span>{/if}</span>
-              <span class="sub">{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{#if g.latest}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{:else}daily records only{/if}{g.days.length ? ` · ${plural(g.days.length, 'day')}` : ''}</span>
+              <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || g.platform + ' ' + g.vgEventId}{#if gs !== null}<span class="score {band(gs)}" title="The score stored with its newest scan">Score {scoreText(gs, plusOf(g))}</span>{/if}</span>
+              <span class="sub">{hasSh ? g.platform + ' · ' : ''}{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{#if g.latest}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{:else}daily records only{/if}{g.days.length ? ` · ${plural(g.days.length, 'day')}` : ''}</span>
             </span>
             <Icon name="chev" size={18} />
           </a>
+        {:else}
+          <p class="empty-line muted">No stored scan on {plat === 'stubhub' ? 'StubHub' : 'viagogo'} yet.</p>
         {/each}
       </div>
-      <p class="muted small note">Scanned and stored on a PC, in the drawer at the bottom of the viagogo event page: at most once an hour by itself, or by hand. Open an event to compare any two or more of its stored scans, and to see its daily records.</p>
+      <p class="muted small note">Scanned and stored on a PC: by hand in the drawer at the bottom of the viagogo or StubHub event page, then on the team's schedule in a background tab. A scan may read some sectors only (the event's scan scope). StubHub's are its prices without fees, in their own list. Open an event to compare any two or more of its stored scans, and to see its daily records.</p>
     {/if}
   </Page>
 {:else}
-  <Page title={group ? group.name || 'viagogo event' : 'viagogo event'} subtitle={group ? [group.eventNum ? `[${group.eventNum}]` : '', group.start].filter(Boolean).join(' · ') : ''}
+  <Page title={group ? group.name || PL + ' event' : 'Stored scans'} subtitle={group ? [PL, group.eventNum ? `[${group.eventNum}]` : '', group.start].filter(Boolean).join(' · ') : ''}
     back={() => router.back(ev ? href.event(ev.key) : href.vg())}>
     {#snippet actions()}
-      {#if group}<a class="icon-btn" href={group.url} target="_blank" rel="noopener" aria-label="Open on viagogo"><Icon name="external" /></a>{/if}
+      {#if group}<a class="icon-btn" href={group.url} target="_blank" rel="noopener" aria-label={'Open on ' + PL}><Icon name="external" /></a>{/if}
     {/snippet}
 
     {#if !v}
       <div class="skeleton"></div>
     {:else if !group}
-      <div class="empty"><div class="big">🎟️</div><p>No stored scan of this event. One is stored by itself when someone opens it on a PC, or by hand from the drawer.</p></div>
+      <div class="empty"><div class="big">🎟️</div><p>No stored scan of this event. Press Scan once in the PC drawer on its viagogo or StubHub page: from then on PCs scan it on the team's schedule.</p></div>
     {:else}
       {#if !scans.length}
-        <p class="empty-line muted">No scans stored in the last 7 days. One is stored by itself at most once an hour when someone opens the event on a PC; Save scan stores one by hand.</p>
+        <p class="empty-line muted">No scans stored in the last 7 days. PCs store one on the event's schedule once someone has scanned its page by hand in the drawer.</p>
       {:else}
       <div class="tabs" role="tablist">
         <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => (tab = 'listings')}>Listings{#if L}<span class="num">{L.totals.listings}</span>{/if}</button>
         <button role="tab" class:on={tab === 'changes'} aria-selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes{#if D}<span class="num">{D.counts.all}</span>{:else if TL}<span class="num">{TL.scans.length} scans</span>{/if}</button>
+        {#if otherGroup}<button role="tab" class:on={tab === 'both'} aria-selected={tab === 'both'} onclick={() => (tab = 'both')} title={`This scan and ${otherGroup.platform}'s newest, as one list`}>Both{#if B}<span class="num">{B.totals.listings}</span>{/if}</button>{/if}
       </div>
 
-      <!-- the team's stored scans: Listings shows the one picked, Changes compares the ones ticked; × on the newest only -->
+      <!-- the team's stored scans: Listings shows the one picked, Changes compares the ones ticked; × deletes one for the team -->
       <div class="group scans">
         {#each showAll ? scans : scans.slice(0, SHOWN) as x, i (x.id)}
           {@const on = tab === 'changes' ? pickedIds.includes(key(x)) : shownMeta === x}
@@ -193,13 +251,11 @@
             <button class="row pick" class:on class:tick={tab === 'changes'} onclick={() => (tab === 'changes' ? togglePick(key(x)) : (shownId = key(x)))} aria-pressed={on}>
               <span class="dot" aria-hidden="true"></span>
               <span class="grow">
-                <span class="title">{i === 0 ? 'Newest · ' : ''}{when(x.at)}</span>
+                <span class="title">{i === 0 ? 'Newest · ' : ''}{when(x.at)}{#if scopeChip(x)}<span class="pill scope" title={scopeTitle(x)}>{scopeChip(x)}</span>{/if}</span>
                 <span class="sub">{scanLine(x)}{x.by ? ` · ${x.by}` : ''}</span>
               </span>
             </button>
-            {#if i === 0}
-              <button class="del" onclick={() => delNewest(x)} disabled={deleting || (!store.demo && !store.online)} aria-label="Delete the newest stored scan, for the whole team" title="Delete the newest stored scan, for the whole team">×</button>
-            {/if}
+            <button class="del" onclick={() => delScan(x)} disabled={deleting || (!store.demo && !store.online)} aria-label="Delete this stored scan, for the whole team" title="Delete this stored scan, for the whole team">×</button>
           </div>
         {/each}
         {#if scans.length > SHOWN}
@@ -214,6 +270,67 @@
 
       {#if tab === 'changes' && pickedIds.length < 2}
         <p class="empty-line muted">{scans.length === 1 ? 'One scan stored. Once another is stored, this shows what changed — new and removed listings, prices that moved, tickets.' : 'Tick two or more scans above to compare them.'}</p>
+      {:else if tab === 'both'}
+        {#if !scan || !otherFull || !B}
+          {#if failed || otherFailed}<div class="banner bad"><span>{failed || otherFailed}</span></div>{:else}<div class="skeleton"></div><div class="skeleton"></div>{/if}
+        {:else}
+          <p class="small line src">
+            {#each B.platforms as p (p.market)}
+              <span class:stale={p.stale}><MarketChip market={p.market} /> {p.own ? 'this scan' : 'newest'} {when(p.at)}{p.stale ? ' — older than 24 h' : ''}</span>
+            {/each}
+          </p>
+          <div class="seg" role="radiogroup" aria-label="Which platform">
+            {#each PLATS as [k, label] (k)}
+              <button role="radio" aria-checked={(opts.plat || 'all') === k} class:on={(opts.plat || 'all') === k} onclick={() => set({ plat: k })}>{label}</button>
+            {/each}
+          </div>
+          <div class="tiles">
+            <div><b class="num">{B.totals.sections}</b><span>sections</span></div>
+            <div><b class="num">{B.totals.listings}</b><span>listings{B.totals.pairs ? ` (${B.totals.pairs} on both, once)` : ''}</span></div>
+            <div><b class="num">{B.totals.tickets}</b><span>tickets</span></div>
+            <div><b class="num">{Object.entries(B.totals.byMarket).map(([mk, x]) => `${SK.market.marketChip(mk)} ${x.listings}`).join(' · ') || '—'}</b><span>per platform</span></div>
+          </div>
+          <label class="search">
+            <Icon name="search" size={18} />
+            <input class="input" type="search" placeholder="Search a section or listing ID" bind:value={q} enterkeyhint="search" />
+          </label>
+          <div class="filters">
+            <button class:on={opts.onlyMine} onclick={() => set({ onlyMine: !opts.onlyMine })}>My listings only</button>
+            <select class="sort" value={['section', 'cheapest', 'listings'].includes(opts.sort) ? opts.sort : 'section'} onchange={e => set({ sort: e.currentTarget.value })} aria-label="Sort the sections">
+              <option value="section">Sort: Section</option><option value="cheapest">Sort: Cheapest</option><option value="listings">Sort: Most listings</option>
+            </select>
+          </div>
+          {#if B.shown.length}
+            <div class="group">
+              {#each B.shown as s (s.key)}
+                {@const mine = s.rows.filter(r => r.mine)}
+                {@const best = s.rows.find(r => r.anywhere)}
+                <button class="sec" class:open={open.has('b:' + s.key)} onclick={() => toggle('b:' + s.key)} aria-expanded={open.has('b:' + s.key)}>
+                  <span class="caret">›</span>
+                  <span class="grow">
+                    <span class="l1"><b title={nm(s.label).title}>{nm(s.label).text}</b>{#if !s.mapped}<span class="pill">not mapped · {SK.market.marketLabel(s.rows[0].market)}</span>{/if}</span>
+                    <span class="l2">{#each Object.entries(s.markets) as [mk, x] (mk)}<span class="per"><MarketChip market={mk} /> {x.cheapestUsd === null ? money(x.cheapest, x.currency) : money(x.cheapestUsd, 'USD')} · {x.listings}</span>{/each}{#each mine as r (r.market + r.id)}<span class="per">you {ordinal(r.rank)} on <MarketChip market={r.market} /></span>{/each}</span>
+                  </span>
+                  <b class="num cheap">{#if best}<MarketChip market={best.market} /> {money(best.usd, 'USD')}{:else}—{/if}</b>
+                </button>
+                {#if open.has('b:' + s.key)}
+                  <div class="ladder">
+                    {#each s.rows as r, i (r.market + r.id + ':' + i)}
+                      <div class="lr" class:mine={r.mine} class:twin={!r.counted} class:stale={r.market !== group.market && Date.now() - r.at > STALE}>
+                        <MarketChip market={r.market} />
+                        <b class="num" title={`${money(r.price, r.currency)} as shown on ${SK.market.marketLabel(r.market)}${r.usd === null ? ' (no rate for that day)' : ''}`}>{usd(r)}</b>
+                        <span class="grow" title={s.mapped && r.label !== s.label ? nm(r.label).title : ''}>{[s.mapped && r.label !== s.label ? nm(r.label).text : '', r.row ? `Row ${r.row}` : '', `${qtyText(r)} ${r.qtyMax === 1 ? 'ticket' : 'tickets'}`, `${ordinal(r.rank)} on ${SK.market.marketLabel(r.market)}`, r.anywhere ? 'cheapest anywhere' : '', r.mine ? 'yours' : '', r.pair ? `also on ${SK.market.marketLabel(r.pair.market)}${r.counted ? '' : ' (counted there)'}` : '', r.usd === null ? 'no rate' : ''].filter(Boolean).join(' · ')}</span>
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
+              {/each}
+            </div>
+          {:else}
+            <p class="empty-line muted">{q.trim() ? `No section matches "${q.trim()}".` : opts.onlyMine ? 'No section has one of your listings.' : 'No listing for sale here.'}</p>
+          {/if}
+          <p class="muted small note">Prices in dollars at the team's rate of each scan's day (tap and hold, or hover, for the price as shown). Sections join by the sector they are mapped to; a name not mapped stays apart, per platform. A listing on both (same sector, row and tickets, within 2 %) is counted once.</p>
+        {/if}
       {:else if (tab === 'listings' && !scan) || (tab === 'changes' && !ready)}
         {#if failed}<div class="banner bad"><span>{failed}</span></div>{:else}<div class="skeleton"></div><div class="skeleton"></div>{/if}
       {:else if tab === 'listings' && scan}
@@ -230,14 +347,14 @@
               <p class="score-line"><span><b class="sc-review">Under review</b> <span class="muted">no listings on viagogo</span></span></p>
             {:else}
               <p class="score-line">
-                <span>{#if S.state === 'unpriced'}<b>No score yet</b>{:else}<button class="score-btn {band(S.score)}" onclick={() => (scoreWhy = !scoreWhy)} title="How the event's score is made">Score {scoreText(S.score, S.plus)}</button>{#if S.best.length} · best {S.best.map(k => `${S.sections[k].label || k} ${scoreText(S.sections[k].score, S.sections[k].plus)}`).join(' · ')}{/if}{/if}</span>
+                <span>{#if S.state === 'unpriced'}<b>No score yet</b>{:else}<button class="score-btn {band(S.score)}" onclick={() => (scoreWhy = !scoreWhy)} title="How the event's score is made">Score {scoreText(S.score, S.plus)}</button>{#if S.best.length} · best {S.best.map(k => `${nm(S.sections[k].label || k).text} ${scoreText(S.sections[k].score, S.sections[k].plus)}`).join(' · ')}{/if}{/if}</span>
                 <span class="muted">{S.priced} of {S.of} {S.of === 1 ? 'section' : 'sections'} priced{#if ev && S.priced < S.of && !S.snapshot} · <a href={href.event(ev.key)} title="Face values go on the event's price list">Add prices</a>{/if}</span>
               </p>
               {#if S.margin}<p class="small muted">{SK.score.marginLine(S.margin, v.settings.vgScore)}</p>{/if}
               {#if S.snapshot}<p class="small muted">The score stored with this scan: no event here tracks this viagogo event, so its face values were the ones linked on the PC that stored it.</p>{/if}
               {#if scoreWhy && S.state === 'scored'}
                 <p class="small score-why"><span class="muted">The sections' scores, weighted by the tickets listed in each; sections with no face value are left out.</span>
-                  {#each Object.entries(S.sections).filter(([, x]) => x.score !== null).sort(([, a], [, b]) => b.score - a.score) as [k, x] (k)}<span class={band(x.score)}>{x.label || k} {scoreText(x.score, x.plus)}{x.tickets ? ` · ${plural(x.tickets, 'ticket')}` : ''}</span>{/each}
+                  {#each Object.entries(S.sections).filter(([, x]) => x.score !== null).sort(([, a], [, b]) => b.score - a.score) as [k, x] (k)}<span class={band(x.score)} title={nm(x.label || k).title}>{nm(x.label || k).text} {scoreText(x.score, x.plus)}{x.tickets ? ` · ${plural(x.tickets, 'ticket')}` : ''}</span>{/each}
                 </p>
               {/if}
             {/if}
@@ -256,7 +373,7 @@
 
         <div class="filters">
           <button class:on={opts.onlyMine} onclick={() => set({ onlyMine: !opts.onlyMine })}>My listings only</button>
-          <button class:on={opts.instant} onclick={() => set({ instant: !opts.instant })} title="Listings viagogo marks Instant Download, and yours whose request is Bought">Instant download</button>
+          {#if !SH}<button class:on={opts.instant} onclick={() => set({ instant: !opts.instant })} title="Listings viagogo marks Instant Download, and yours whose request is Bought">Instant download</button>{/if}
           {#if opts.layout !== 'price'}
             <select class="sort" value={opts.sort} onchange={e => set({ sort: e.currentTarget.value })} aria-label="Sort the sections">
               {#each SORTS as [k, label] (k)}<option value={k}>Sort: {label}</option>{/each}
@@ -308,7 +425,7 @@
                 <div class="lst" class:mine={r.mine}>
                   <span class="n num">{i + 1}</span>
                   <span class="grow">
-                    <span class="l1"><b class="num">{price(r.price)}</b>{#if S && S.listings} <span class="mult {lx ? band(lx.score) : ''}" title="Its sell price (after the margin and viagogo's cut) over the section's face value">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if} · {r.label}{r.row ? ` · Row ${r.row}` : ''}</span>
+                    <span class="l1"><b class="num">{price(r.price)}</b>{#if S && S.listings} <span class="mult {lx ? band(lx.score) : ''}" title="Its sell price (after the margin and viagogo's cut) over the section's face value">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if} · <span title={nm(r.label).title}>{nm(r.label).text}</span>{r.row ? ` · Row ${r.row}` : ''}</span>
                     <span class="l2">{qtyText(r)} {r.qtyMax === 1 ? 'ticket' : 'tickets'}{[r.mine ? 'yours' : '', ...(r.features || []), ...(r.tags || [])].filter(Boolean).map(x => ' · ' + x).join('')}</span>
                   </span>
                 </div>
@@ -329,7 +446,7 @@
                 <button class="sec k-{sum.kind}" class:open={open.has(s.key)} onclick={() => toggle(s.key)} aria-expanded={open.has(s.key)}>
                   <span class="caret">›</span>
                   <span class="grow">
-                    <span class="l1"><b>{s.label}</b>{#if sx}<span class="score {band(sx.score)}" title={sx.score === null ? (sx.noRate ? 'No exchange rate for its face value' : 'No face value') : sx.lowData ? 'Under 3 listings: low data' : 'Its score'}>{sx.score === null ? '—' : scoreText(sx.score, sx.plus)}{sx.lowData && sx.score !== null ? ' · low data' : ''}</span>{/if}{#if sum.verdict}<span class="pill">{sum.verdict}</span>{/if}</span>
+                    <span class="l1"><b title={nm(s.label).title}>{nm(s.label).text}</b>{#if sx}<span class="score {band(sx.score)}" title={sx.score === null ? (sx.noRate ? 'No exchange rate for its face value' : 'No face value') : sx.lowData ? 'Under 3 listings: low data' : 'Its score'}>{sx.score === null ? '—' : scoreText(sx.score, sx.plus)}{sx.lowData && sx.score !== null ? ' · low data' : ''}</span>{/if}{#if sum.verdict}<span class="pill">{sum.verdict}</span>{/if}</span>
                     <span class="l2">{sum.mine.length ? `${sum.mine.length}/${sum.listings} listings` : plural(sum.listings, 'listing')} · {plural(sum.tickets, 'ticket')}{sum.myTickets ? ` (${sum.myTickets} yours)` : ''}{best ? ` · you ${ordinal(best.rank)} of ${sum.listings}` : ''}{f !== null ? ` · ${f} free on ${ev.siteLabel}` : ''}</span>
                   </span>
                   <b class="num cheap">{sum.cheapest !== null ? price(sum.cheapest) : '—'}</b>
@@ -355,6 +472,7 @@
       {:else if tab === 'changes' && D}
           {@const T = D.totals}
           <p class="small muted line">{when(compared[0].at)} → {when(compared[1].at)} · {apart(compared[0].at, compared[1].at)} apart</p>
+          {#if D.overlap}<p class="small muted line">{overlapText(D.overlap, compared)}</p>{/if}
           {#if D.warnings.includes('signed')}<div class="banner bad"><span>One scan was signed in and the other signed out. viagogo shows every viewer its own prices, so prices can't be compared, and signed out no listing has an ID.</span></div>{/if}
           {#if D.warnings.includes('fromPartial') || D.warnings.includes('toPartial')}<p class="small muted line">A scan stopped before the end of the list: some "new" or "removed" may only be ones it did not reach.</p>{/if}
           <div class="tiles">
@@ -393,7 +511,7 @@
                 <button class="sec" class:open={open.has('d:' + s.key)} onclick={() => toggle('d:' + s.key)} aria-expanded={open.has('d:' + s.key)}>
                   <span class="caret">›</span>
                   <span class="grow">
-                    <span class="l1"><b>{s.label || s.key}</b>{#if s.status === 'new'}<span class="pill c-new">new on viagogo</span>{:else if s.status === 'gone'}<span class="pill c-gone">nothing left</span>{/if}</span>
+                    <span class="l1"><b title={nm(s.label || s.key).title}>{nm(s.label || s.key).text}</b>{#if s.status === 'new'}<span class="pill c-new">new on {PL}</span>{:else if s.status === 'gone'}<span class="pill c-gone">nothing left</span>{/if}</span>
                     <span class="l2">{mv(s.a.listings, s.b.listings)} listings · {mv(s.a.tickets, s.b.tickets)} tickets · cheapest {mv(s.a.cheapest, s.b.cheapest, price)}</span>
                   </span>
                   <span class="counts">
@@ -430,6 +548,7 @@
         {#if TL.warnings.includes('signed')}<div class="banner bad"><span>Some of these scans were signed in and some signed out. viagogo shows every viewer its own prices, so prices can't be compared across them, and signed out no listing has an ID.</span></div>{/if}
         {#if TL.warnings.includes('partial')}<p class="small muted line">A scan stopped before the end of the list: a listing missing from it may only be one it did not reach.</p>{/if}
         <p class="small muted line">{plural(TL.scans.length, 'scan')} over {apart(TL.scans[0].at, TL.scans[TL.scans.length - 1].at)}, oldest on the left. Each cell: the cheapest · how many listings.</p>
+        {#if TL.overlap}<p class="small muted line">{overlapText(TL.overlap, compared)}</p>{/if}
         <label class="check"><input type="checkbox" checked={opts.onlyChanged !== false} onchange={e => set({ onlyChanged: e.currentTarget.checked })} /> Only sections that changed</label>
         {#if TL.standsOn}
           <div class="filters">
@@ -451,7 +570,7 @@
               {#each TL.shown as s (s.key)}
                 <tr class="sec-row" class:open={open.has('t:' + s.key)} role="button" tabindex="0" aria-expanded={open.has('t:' + s.key)}
                   onclick={() => toggle('t:' + s.key)} onkeydown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle('t:' + s.key); } }}>
-                  <td><span class="caret">›</span> <b>{s.label || s.key}</b>{#if s.status === 'new'} <span class="pill c-new">new</span>{:else if s.status === 'gone'} <span class="pill c-gone">gone</span>{/if}</td>
+                  <td><span class="caret">›</span> <b title={nm(s.label || s.key).title}>{nm(s.label || s.key).text}</b>{#if s.status === 'new'} <span class="pill c-new">new</span>{:else if s.status === 'gone'} <span class="pill c-gone">gone</span>{/if}</td>
                   {#each s.cols as c, i (i)}{@render cell(c, i ? s.cols[i - 1] : null)}{/each}
                 </tr>
                 {#if open.has('t:' + s.key)}
@@ -481,7 +600,7 @@
         <h3 class="sect">Daily records</h3>
         <div class="days-wrap">
           <table class="days">
-            <thead><tr><th>Day</th><th class="num">Listings</th><th class="num">Tickets</th><th class="num">Cheapest</th><th class="num">Est. sold</th></tr></thead>
+            <thead><tr><th>Day</th><th class="num">Listings</th><th class="num">Tickets</th><th class="num">Cheapest</th><th class="num">{SH ? 'Est. removed' : 'Est. sold'}</th></tr></thead>
             <tbody>
               {#each allDays ? days : days.slice(0, DAYS_SHOWN) as r (r.day)}
                 <tr title={`${plural(r.scans, 'stored scan')}${r.gaps ? ' · changes before the first unknown' : ''}`}>
@@ -498,7 +617,7 @@
         {#if days.length > DAYS_SHOWN}
           <button class="link" onclick={() => (allDays = !allDays)}>{allDays ? 'Show the newest only' : `Show all ${days.length} days`}</button>
         {/if}
-        <p class="muted small note">One row per day (UTC) once it is 7 days old, as the day's last stored scan had it. Est. sold: tickets that went between stored scans, with their average price — a listing taken down counts too. A day nobody opened the event has no record.</p>
+        <p class="muted small note">One row per day (UTC) once it is 7 days old, as the day's last stored scan had it. {SH ? 'Est. removed: tickets that went between stored scans, with their average price (StubHub does not say which sold).' : 'Est. sold: tickets that went between stored scans, with their average price — a listing taken down counts too.'} A day nobody opened the event has no record.</p>
       {/if}
     {/if}
   </Page>
@@ -613,6 +732,7 @@
   .l1 { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 15px; }
   .l2 { font-size: 12.5px; color: var(--muted); }
   .cheap { font-size: 15px; white-space: nowrap; }
+  .pill.scope { margin-left: 6px; font-weight: 600; }
   .pill { font-size: 11.5px; font-weight: 700; padding: 1px 7px; border-radius: 99px; background: var(--soft); color: var(--muted); white-space: nowrap; }
   .k-cheapest .pill, .k-alone .pill { background: var(--okbg); color: var(--ok); }
   .k-above .pill { background: var(--lowbg); color: var(--low); }
@@ -626,6 +746,10 @@
   .lr, .chg { display: flex; align-items: center; gap: 10px; padding: 7px 14px 7px 36px; font-size: 13.5px; }
   .lr b { min-width: 64px; }
   .lr.mine, .lst.mine { background: var(--accent-soft); }
+  .lr.twin { opacity: .7; font-style: italic; }
+  .lr.stale, .src .stale { opacity: .55; }
+  .src { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .per { margin-right: 10px; white-space: nowrap; }
   .lr .grow { display: block; color: var(--muted); }
   .chg .pill { min-width: 66px; text-align: center; }
   .chg.k-new .pill { background: var(--okbg); color: var(--ok); }
