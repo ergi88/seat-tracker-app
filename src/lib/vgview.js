@@ -9,6 +9,23 @@ import { SK } from './sk.js';
 
 const M = () => SK.market;
 
+/* A platform's section names as they are shown (the extension's
+ * docs/plans/sector-short-names.md S7): the short name ("Section 104" ->
+ * "104"), the name itself as the tooltip (title, '' when it is the same).
+ * Where two names of the list have one short name, each says which:
+ * "GA (Floor General Admission)" (Q1). A name not in the list is shown on
+ * its own. labels: the list's names -> label => { text, title } */
+export function namesShown(labels) {
+  const str = l => String(l == null ? '' : l);
+  const list = [...new Set((labels || []).map(str))];
+  const shown = SK.layouts.displayAll(list);
+  const by = new Map(list.map((l, i) => [l, shown[i]]));
+  return label => {
+    const d = by.get(str(label)) || SK.layouts.display(str(label));
+    return { text: d.text || str(label), title: d.title };
+  };
+}
+
 /* the ticket choices: any, exactly one, 1 to 10, more than 10 */
 export const QTYS = [0, 'single', 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 'over10'];
 export const qtyLabel = n => ({ 0: 'Any', single: 'Single', over10: '10+' })[n] || String(n);
@@ -295,12 +312,37 @@ export function mergedOf(own, other, opts = {}, ctx = {}) {
   return Object.assign({}, m, { shown });
 }
 
+/* StubHub's own figures for the sections a scoped StubHub scan did not
+ * read (the extension's docs/plans/listing-scans.md D33: its
+ * summary.outside, per StubHub section [listings, tickets, min, med, max,
+ * name]), on the sectors each name maps to (SK.layouts.codesOfName), the
+ * cheapest in dollars at the scan's day. None for any other scan.
+ * -> [{ key, label, codes, cheapest, listings, tickets }] */
+export function outsideOf(scan, ev, toUsd) {
+  const o = scan && scan.market === 'stubhub' && scan.summary && scan.summary.outside;
+  const e = evForMerge(ev);
+  if (!o || !e) return [];
+  const out = [];
+  for (const [id, x] of Object.entries(o)) {
+    if (!Array.isArray(x)) continue;
+    const label = String(x[5] || '').trim();
+    const codes = label ? SK.layouts.codesOfName(e, label, 'stubhub') : null;
+    if (!codes || !codes.length) continue;
+    const min = x[2] === null || x[2] === undefined ? null : Number(x[2]);
+    const usd = min !== null && toUsd ? toUsd(min, scan.currency, scan.at) : null;
+    out.push({ key: 'out:' + id, label, codes, cheapest: usd === undefined ? null : usd, listings: Number(x[0]) || 0, tickets: Number(x[1]) || 0 });
+  }
+  return out;
+}
+
 /* The map's Market mode, from a merged list: each sector's cheapest (dollars)
  * and listings, by its code; tribunes (several sectors) apart, for their
- * outline (D5); names not mapped apart too, listed under the map.
- * -> { byCode: { <CODE>: { cheapest, listings, tickets, key } }, zones: [{ key, label, codes, cheapest, listings, tickets }],
+ * outline (D5); names not mapped apart too, listed under the map. outside
+ * (outsideOf): StubHub's figures for the sectors its scan did not read,
+ * where the list has none (figures: true).
+ * -> { byCode: { <CODE>: { cheapest, listings, tickets, key, figures? } }, zones: [{ key, label, codes, cheapest, listings, tickets, figures? }],
  *      unmapped: [section], range: [low, high] | null } */
-export function marketMapOf(merged) {
+export function marketMapOf(merged, outside = []) {
   const norm = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
   const byCode = {}, zones = [], unmapped = [];
   const lows = [];
@@ -310,6 +352,14 @@ export function marketMapOf(merged) {
     if (!s.mapped) unmapped.push(s);
     else if (s.codes.length === 1) byCode[norm(s.codes[0])] = x;
     else zones.push(Object.assign({ label: s.label, codes: s.codes }, x));
+  }
+  const inZone = new Set(zones.flatMap(z => z.codes.map(norm)));
+  for (const s of outside || []) {
+    if (!s.listings || s.codes.some(c => byCode[norm(c)] || inZone.has(norm(c)))) continue;
+    const x = { key: s.key, cheapest: s.cheapest, listings: s.listings, tickets: s.tickets, figures: true };
+    if (s.cheapest !== null) lows.push(s.cheapest);
+    if (s.codes.length === 1) byCode[norm(s.codes[0])] = x;
+    else { zones.push(Object.assign({ label: s.label, codes: s.codes }, x)); s.codes.forEach(c => inZone.add(norm(c))); }
   }
   /* range: [cheapest, dearest, the three quartile cuts] of the drawn
    * sections, so one far dearer section does not paint the rest one colour */

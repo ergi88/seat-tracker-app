@@ -246,3 +246,66 @@ test('Hamburg: Parkett on the left, Rang on the right, each inside its own hall 
     assert.ok(t.y < Math.min(...rings[i].map(p => p[1])), `${t.text} above the hall`);
   }
 });
+
+/* Wembley Stadium (England vs Norway, 30 March 2027), traced from StubHub's
+ * own map (venue configuration 1815837): 148 blocks, the code its number,
+ * each in its stand, StubHub's zone */
+const WEM = VENUES.find(v => v.id === 'wembley');
+const range = (a, z) => Array.from({ length: z - a + 1 }, (_, i) => String(a + i));
+const WEMBLEY = [...range(101, 144), ...range(201, 252), ...range(501, 552)];
+
+test('Wembley: every block drawn exactly once, in its stand', () => {
+  assert.equal(WEMBLEY.length, 148);
+  assert.deepEqual(WEM.sections.map(s => s.code), WEMBLEY);
+  const count = {};
+  for (const s of WEM.sections) count[s.stand] = (count[s.stand] || 0) + 1;
+  assert.deepEqual(count, { 'Longside Lower': 20, 'Shortside Lower': 24, 'Club Level': 52, 'Longside Upper': 20, 'Shortside Upper': 32 });
+  const stand = code => WEM.sections.find(s => s.code === code).stand;
+  assert.deepEqual(['101', '105', '106', '117', '118', '127', '128', '139', '140', '144'].map(stand),
+    ['Longside Lower', 'Longside Lower', 'Shortside Lower', 'Shortside Lower', 'Longside Lower', 'Longside Lower',
+      'Shortside Lower', 'Shortside Lower', 'Longside Lower', 'Longside Lower']);
+  assert.deepEqual(['501', '506', '522', '532', '548'].map(stand), ['Longside Upper', 'Shortside Upper', 'Longside Upper', 'Shortside Upper', 'Longside Upper']);
+});
+
+test('Wembley: its events find it, and it is never another venue', () => {
+  assert.equal(venueFor({ venue: { mapId: 'wembley' }, sectors: [] }), WEM, 'the team\'s venue naming the drawing decides');
+  assert.equal(venueFor(event(WEMBLEY)), WEM);
+  assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: 'Wembley Stadium' } })), WEM, 'a few blocks and the venue\'s name');
+  assert.equal(venueFor(event(['101', '102', '103'])), null, 'a few numbers alone are not Wembley');
+  assert.equal(venueFor(Object.assign(event(WEMBLEY), { site: 'ebileta' })), null, 'no ticket site sells it');
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+    assert.equal(venueFor(event(codes)), hall, hall.name);
+  }
+});
+
+test('Wembley: every block inside the bowl, the pitch clear in the middle, the stand names round it', () => {
+  sectionsInside(WEM);
+  const n = WEM.outline.match(/-?\d+(\.\d+)?/g).map(Number);
+  const bowl = [];
+  for (let i = 0; i < n.length; i += 2) bowl.push([n[i], n[i + 1]]);
+  for (const s of WEM.sections) assert.ok(s.points.every(([px, py]) => within(bowl, px, py)), `${s.code} inside the bowl`);
+  /* the pitch: inside the bowl, touching no block, the lower tier all round it */
+  const p = WEM.pitch;
+  const edge = [];
+  for (let i = 0; i <= 20; i++) {
+    const f = i / 20;
+    edge.push([p.x + f * p.w, p.y], [p.x + f * p.w, p.y + p.h], [p.x, p.y + f * p.h], [p.x + p.w, p.y + f * p.h]);
+  }
+  for (const [px, py] of edge) {
+    assert.ok(within(bowl, px, py), 'the pitch is inside the bowl');
+    for (const s of WEM.sections) assert.ok(!within(s.points, px, py), `the pitch is clear of ${s.code}`);
+  }
+  const mid = s => [s.points.reduce((a, q) => a + q[0], 0) / s.points.length, s.points.reduce((a, q) => a + q[1], 0) / s.points.length];
+  const at = code => mid(WEM.sections.find(s => s.code === code));
+  assert.ok(at('103')[1] < p.y && at('122')[1] > p.y + p.h && at('133')[0] < p.x && at('112')[0] > p.x + p.w,
+    'north side above the pitch, south below, west end left, east end right');
+  /* the stand names: inside the drawing, outside the bowl, on their own side */
+  const [vx, vy, vw, vh] = WEM.viewBox;
+  const xs = bowl.map(q => q[0]), ys = bowl.map(q => q[1]);
+  const t = Object.fromEntries(WEM.texts.map(x => [x.text, x]));
+  for (const x of WEM.texts) assert.ok(x.x > vx && x.x < vx + vw && x.y > vy && x.y < vy + vh && !within(bowl, x.x, x.y), `${x.text} inside the drawing, off the bowl`);
+  assert.ok(t['NORTH STAND'].y < Math.min(...ys) && t['SOUTH STAND'].y > Math.max(...ys), 'north on top, south at the bottom');
+  assert.ok(t['WEST STAND'].x < Math.min(...xs) && t['EAST STAND'].x > Math.max(...xs), 'west on the left, east on the right');
+  assert.equal(t['WEST STAND'].rotate, -90);
+  assert.equal(t['EAST STAND'].rotate, 90);
+});

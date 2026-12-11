@@ -39,7 +39,7 @@
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune, sectionsWithStands } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
@@ -405,7 +405,7 @@ export async function addStubhubListing({ number, ticketIds, price, currency, ev
   const saved = await must(supa.from('listings').insert([{
     listing_id: id, user_id: userId, market: 'stubhub', status: 'Active', tickets: ids.length,
     event_key: eventKey || null, sector_id: eventKey && sectorId ? String(sectorId) : null, vg_event_id: String(vgEventId || ''),
-    title: String(title || '').slice(0, 200), event_when: String(when || '').slice(0, 80),
+    title: SK.util.to24h(String(title || '').slice(0, 200)), event_when: SK.util.to24h(String(when || '').slice(0, 80)),
     section: String(section || '').trim().slice(0, 60), row_label: String(row || '').trim().slice(0, 20),
     price: at, currency: SK.profit.CURRENCIES.includes(currency) ? currency : 'USD',
     seen_by: 'app', history: [{ at: Date.now(), price: at, tickets: ids.length, status: 'Active', by: 'app' }]
@@ -436,7 +436,7 @@ export async function soldOnStubhub(listingId, { order, ticketIds, amount, curre
   const rows = [...new Set(tix.map(t => t.row).filter(Boolean))];
   const row = await must(supa.from('sales').insert([{
     sale_id: id, user_id: userId, market: 'stubhub', listing_id: l.id, event_key: l.eventKey || null, sector_id: l.sectorId || null,
-    vg_event_id: l.vgEventId || '', title: l.title || '', event_when: l.when || '', section: l.section || '',
+    vg_event_id: l.vgEventId || '', title: SK.util.to24h(l.title || ''), event_when: SK.util.to24h(l.when || ''), section: l.section || '',
     row_label: rows.length === 1 ? rows[0] : l.row || '', seats: tix.map(t => t.seat).filter(Boolean).join(', ').slice(0, 80),
     tickets: ids.length, amount: a > 0 ? round2(a) : null,
     currency: SK.profit.CURRENCIES.includes(currency) ? currency : l.currency || 'USD',
@@ -651,7 +651,7 @@ export async function pushSharedSold() {
         const msg = T.message('sharedSold', [it]);
         await must(supa.from('alerts').insert([{
           user_id: uid, event_key: m.events[it.group] ? it.group : null, request_id: null, type: 'sharedSold',
-          title: msg.title, message: msg.message, click: msg.click || null, data: { buttons: [] }, created_by: 'app'
+          title: SK.util.to24h(msg.title), message: SK.util.to24h(msg.message), click: msg.click || null, data: { buttons: [] }, created_by: 'app'
         }])).catch(() => {});
         const cfg = settingsFor(m, uid, {});
         const push = await publish(cfg, { title: msg.title, message: msg.message, priority: 5, tags: def.tags, click: msg.click });
@@ -1277,7 +1277,10 @@ export async function lastSalePutBack(eventKey) {
 }
 
 /* New venue / Edit venue: fields left out stay as they are; sections from
- * sectionsText (the editor's lines) or a list. -> { venue, warnings } */
+ * sectionsText (the editor's lines) or a list. Each section's stand (the
+ * extension's docs/plans/listing-scans.md D6, D22): f.stands, folded code ->
+ * stand, when the form sends it; else a section keeps the stand it had (by
+ * its code), so editing the lines never drops one. -> { venue, warnings } */
 export async function saveVenue(fields) {
   me();
   await store.syncNow();
@@ -1290,7 +1293,7 @@ export async function saveVenue(fields) {
   if (res.errors.length) throw problems(res);
   const withSections = f.sections !== undefined || typeof f.sectionsText === 'string';
   const row = E.venueRow(Object.assign({}, f, {
-    name: res.name, city: res.city, country: res.country, tz: res.tz, sections: withSections ? res.sections : undefined
+    name: res.name, city: res.city, country: res.country, tz: res.tz, sections: withSections ? sectionsWithStands(res.sections, f.stands, was) : undefined
   }));
   const saved = was
     ? await must(supa.from('venues').update(row).eq('id', was.id).select().maybeSingle()).catch(said)
@@ -1299,6 +1302,43 @@ export async function saveVenue(fields) {
   const venue = toVenue(saved);
   store.mutate(mm => { (mm.venues = mm.venues || {})[venue.id] = venue; });
   return { venue, warnings: res.warnings };
+}
+
+/* A venue's platform layouts, for its form's Fill from viagogo / StubHub
+ * (the extension's docs/plans/listing-scans.md D31): read only, the newest
+ * 20; a PC stores them (put_layout) when it opens one of its events.
+ * -> [SK.layouts.fromRow] */
+export async function venueLayouts(venueId) {
+  if (!venueId) return [];
+  const rows = store.demo
+    ? (store.demo.demoLayouts ? store.demo.demoLayouts() : []).filter(r => r.venue_id === venueId)
+    : await must(supa.from('platform_layouts').select('*').eq('venue_id', String(venueId)).order('updated_at', { ascending: false }).limit(20));
+  return (rows || []).map(SK.layouts.fromRow);
+}
+
+/* Shorten names (the extension's docs/plans/sector-short-names.md S9): a
+ * venue's section codes the short-name rule changes ("Section 101" ->
+ * "101", "Floor General Admission" -> GA), with everything on them (lots,
+ * tickets, listings, sales, prices, requests of its hand-made events),
+ * through schema.sql rename_venue_sections alone. dry: the preview, nothing
+ * changed -> { dry, sig, pairs: [{ from, to, merge }], counts }. Else the
+ * change that preview showed (sig): when the venue changed since, nothing
+ * is changed and the new preview comes back with stale: true; else it is
+ * done, and a full sync brings what moved. */
+const noShortenFn = e => /rename_venue_sections|PGRST202|Could not find the function/i.test((e && e.message) || '');
+export async function shortenVenue(venueId, dry, sig) {
+  me();
+  if (!venueId || !((store.mirror && store.mirror.venues) || {})[venueId]) throw new Error('That venue no longer exists.');
+  let answer;
+  try {
+    answer = await must(supa.rpc('rename_venue_sections', { p_venue_id: String(venueId), p_dry: dry !== false, p_sig: sig || null }));
+  } catch (e) {
+    if (e && e.network) throw e;
+    if (noShortenFn(e)) throw new Error('The database cannot shorten names yet: run the new supabase/schema.sql in Supabase first.');
+    return said(e);
+  }
+  if (dry === false && answer && !answer.stale && (answer.pairs || []).length) await store.syncNow({ full: true }).catch(() => {});
+  return answer;
 }
 
 /* only while no event is at it (the database refuses too) */
@@ -1406,6 +1446,63 @@ export async function useAsVenueSections(eventKey, sections) {
     : null;
   await store.syncNow().catch(() => {});
   return { sections: list.length, filled: (r && Number(r.filled)) || 0 };
+}
+
+/* ---------------- scheduled listing scans -----------------------------
+ * The extension's docs/plans/listing-scans.md: PCs scan each event's
+ * viagogo and StubHub pages in a background tab on a schedule. The app
+ * sets what an event's scans read and how often (in the event's extra, as
+ * the extension's bg/events.js setEventListScan), and reads which pages
+ * the schedule may open (vg_scan_enrolled: a page someone scanned by hand
+ * once, D35); it never writes those, nor the layouts. */
+
+/* change: { scope: all | listed | stands | picked, codes, every: minutes
+ * (0 off, null the team's) }, the parts to change; a pick keeps only codes
+ * the event has. -> the setting as stored (SK.listScan.settingOf) */
+export async function setEventListScan(eventKey, change) {
+  me();
+  await store.syncNow();
+  const ev = store.mirror.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const LS = SK.listScan;
+  const had = LS.settingOf(ev);
+  const c = change || {};
+  const next = {
+    scope: c.scope !== undefined ? c.scope : had.scope,
+    codes: c.codes !== undefined ? c.codes : had.codes,
+    every: c.every !== undefined ? c.every : had.every
+  };
+  if (c.every !== undefined && c.every !== null && !LS.EVERY_CHOICES.includes(Number(c.every))) throw new Error('That interval is not one of the choices.');
+  if (!LS.SCOPES.includes(next.scope)) throw new Error('Pick what the scans read.');
+  const sectors = ev.sectors || [];
+  if (sectors.length && Array.isArray(next.codes)) {
+    next.codes = next.codes.map(x => (sectors.find(s => U.normKey(s.code) === U.normKey(x)) || {}).code).filter(Boolean);
+  }
+  if (next.scope === 'picked' && !(next.codes || []).length) throw new Error('Pick at least one sector.');
+  const value = LS.settingValue(next);
+  const extra = Object.assign({}, ev.extra || {});
+  if (value === null) delete extra.listScan; else extra.listScan = value;
+  const saved = await must(supa.from('events').update({ extra }).eq('key', eventKey).select().maybeSingle()).catch(said);
+  if (!saved) throw new Error('That event no longer exists.');
+  putEvent(saved);
+  return LS.settingOf({ extra });
+}
+
+/* The event's viagogo and StubHub pages and whether the schedule may open
+ * each (someone scanned it by hand once, D35).
+ * -> [{ market, id, enrolled, since }] */
+export async function listScanPages(eventKey) {
+  const ev = store.mirror && store.mirror.events[eventKey];
+  if (!ev) return [];
+  const pages = E.vgIdsOf(ev).map(id => ({ market: 'viagogo', id })).concat(E.shIdsOf(ev).map(id => ({ market: 'stubhub', id })));
+  if (!pages.length) return [];
+  const rows = store.demo
+    ? (store.demo.demoEnrolled ? store.demo.demoEnrolled() : [])
+    : await must(supa.from('vg_scan_enrolled').select('market,vg_event_id,since').in('vg_event_id', [...new Set(pages.map(p => p.id))]));
+  return pages.map(p => {
+    const hit = (rows || []).find(r => (r.market || 'viagogo') === p.market && String(r.vg_event_id) === p.id);
+    return Object.assign({}, p, { enrolled: !!hit, since: hit ? Date.parse(hit.since) || 0 : 0 });
+  });
 }
 
 /* ---------------- buy tracker ------------------------------------------
@@ -1594,7 +1691,7 @@ function purchaseRow(fields, userId, tickets) {
     account_id: account.id,
     event_key: fields.eventKey || null,
     vg_event_id: fields.eventKey ? '' : vgEventId,
-    event_title: fields.eventKey ? '' : String(fields.eventTitle || '').trim().slice(0, 200),
+    event_title: fields.eventKey ? '' : SK.util.to24h(String(fields.eventTitle || '').trim().slice(0, 200)),
     section: String(fields.section || '').trim().slice(0, 40),
     request_id: (fields.eventKey && fields.requestId) || null,
     sector_id: fields.eventKey && fields.sectorId ? String(fields.sectorId) : null,

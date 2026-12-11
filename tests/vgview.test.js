@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, timelineOf, standKey, daysTable, mergedOf, marketMapOf, marketTone, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey, daysTable, mergedOf, marketMapOf, marketTone, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection, namesShown } from '../src/lib/vgview.js';
 import { sectorPriceOf } from '../src/lib/model.js';
 import { SK } from '../src/lib/sk.js';
 
@@ -296,4 +296,15 @@ test('scans page: a section priced only on a PC (face code, Use here) is scored 
   assert.equal(after.priced, before.priced + 1, 'and counts as priced, as in the drawer');
   const priced = Object.keys(before.sections).find(x => before.sections[x].face !== null);
   assert.equal(after.sections[priced].face, before.sections[priced].face, 'a section the price list prices keeps the price list\'s');
+});
+
+test('section names show short, the full name as the tooltip; two with one short name say which', () => {
+  const nm = namesShown(['Section 104', 'Floor General Admission', 'General Admission', 'N101', 'Section 104']);
+  assert.deepEqual(nm('Section 104'), { text: '104', title: 'Section 104' });
+  assert.deepEqual(nm('N101'), { text: 'N101', title: '' }, 'a short name stands alone');
+  assert.deepEqual(nm('Floor General Admission'), { text: 'GA (Floor General Admission)', title: 'Floor General Admission' });
+  assert.deepEqual(nm('General Admission'), { text: 'GA (General Admission)', title: 'General Admission' });
+  assert.deepEqual(nm('Block A'), { text: 'A', title: 'Block A' }, 'a name not in the list: on its own');
+  assert.deepEqual(namesShown(['Floor General Admission'])('Floor General Admission'), { text: 'GA', title: 'Floor General Admission' }, 'alone, no clash');
+  assert.deepEqual(nm(''), { text: '', title: '' });
 });

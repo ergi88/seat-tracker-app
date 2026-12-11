@@ -759,6 +759,35 @@ export function buildView(m, me, opts = {}) {
     ev.shScans = vgEvents.find(g => g.market === 'stubhub' && g.eventKey === ev.key) || null;
   }
 
+  /* Scheduled listing scans (the extension's docs/plans/listing-scans.md
+   * D4, D5, D27): each event's own setting, how often (its own, else the
+   * team's), what a scan of each of its pages reads now (the team's live
+   * listings, its venue's stands: SK.listScan.resolve) and its newest
+   * stored scan on either platform */
+  const LS = SK.listScan;
+  const teamRows = Object.values(m.teamPrices || {});
+  for (const ev of events) {
+    const raw = m.events[ev.key];
+    const setting = LS.settingOf(raw);
+    const every = LS.minutesOf(raw, m.team);
+    const pages = [];
+    for (const market of ['viagogo', 'stubhub']) {
+      const ids = market === 'stubhub' ? E.shIdsOf(raw) : E.vgIdsOf(raw);
+      if (!ids.length) continue;
+      const r = LS.resolve({ ev: raw, venue: raw.venue || null, teamPrices: teamRows, market });
+      pages.push({ market, ids, text: LS.scopeText(r), why: r.why ? LS.WHY[r.why] || r.why : '' });
+    }
+    const last = [ev.vgScans, ev.shScans].filter(g => g && g.latest).map(g => g.latest).sort((a, b) => b.at - a.at)[0] || null;
+    ev.listScan = {
+      setting, every, own: setting.every !== null,
+      everyText: LS.everyText(every, setting.every === null),
+      scopeLabel: setting.scope === 'picked' ? `${LS.SCOPE_LABELS.picked} (${setting.codes.length})` : LS.SCOPE_LABELS[setting.scope],
+      stands: Object.keys(LS.standsOf(raw, raw.venue || null)).length,
+      pages, off: !every || ev.status === 'cancelled',
+      lastAt: last ? last.at : 0, lastBy: last ? last.by || '' : ''
+    };
+  }
+
   /* the stage of each event (docs/plans/listing-score.md 7), as you see it,
    * from the facts the drawer uses too (SK.events.stageFactsOf): Tracked (a
    * ticket site), Listed (a live team viagogo listing on it — team_prices,

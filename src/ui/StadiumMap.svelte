@@ -65,9 +65,9 @@
         const n = x ? Number(x.listings) || 0 : 0;
         out[sec.code] = {
           sector: sectorByCode.get(norm(sec.code)) || null, free: n ? n : null, dots: [], tables: null, perTable: 0, wanted: 0,
-          fill: n ? marketTone(x.cheapest, market.range) : 'nosale',
+          fill: n ? marketTone(x.cheapest, market.range) : 'nosale', figs: !!(x && x.figures),
           reqTone: null, reqCount: 0, held: false, tickets: 0, badge: null, dim: false, ticketsOf: '',
-          soldTip: x ? `${sec.code}: ${n} listing${n === 1 ? '' : 's'}${x.cheapest !== null ? `, from $${x.cheapest.toFixed(2)}` : ''}` : ''
+          soldTip: x ? `${sec.code}: ${n} listing${n === 1 ? '' : 's'}${x.cheapest !== null ? `, from $${x.cheapest.toFixed(2)}` : ''}${x.figures ? ' (StubHub figures: outside its scan)' : ''}` : ''
         };
       }
       return out;
@@ -325,7 +325,7 @@
   {/each}
 
   {#each venue.texts || [] as t}
-    <text x={t.x} y={t.y} font-size={t.size || 34} class="floor">{t.text}</text>
+    <text x={t.x} y={t.y} font-size={t.size || 34} class="floor" transform={t.rotate ? `rotate(${t.rotate} ${t.x} ${t.y})` : null}>{t.text}</text>
   {/each}
 
   {#if venue.pitch}
@@ -346,7 +346,7 @@
 
   {#each venue.sections as s (s.code)}
     {@const i = info[s.code]}
-    <g class="sec {i.fill}" class:dim={i.dim} class:pick={sold || market ? i.free !== null : !!i.sector} class:picked={!!picked && norm(picked) === norm(s.code)} data-code={s.code}>
+    <g class="sec {i.fill}" class:figs={i.figs} class:dim={i.dim} class:pick={sold || market ? i.free !== null : !!i.sector} class:picked={!!picked && norm(picked) === norm(s.code)} data-code={s.code}>
       {#if i.soldTip}<title>{i.soldTip}</title>{/if}
       {#if s.shape === 'grid'}
         {@const cw = s.w / s.cols}
@@ -433,6 +433,8 @@
   .lines * { fill: none; stroke: rgba(255, 255, 255, .8); stroke-width: 2; }
 
   .sec .shape { stroke: var(--map-bg); stroke-width: 2; transition: opacity .2s; }
+  /* Market: StubHub's own figures, for a sector its scoped scan did not read */
+  .sec.figs .shape { stroke: var(--muted); stroke-dasharray: 5 4; }
   .sec.unread .shape { fill: var(--sec-unread); }
   .sec.zero .shape { fill: var(--sec-zero); }
   .sec.l1 .shape { fill: var(--sec-l1); }

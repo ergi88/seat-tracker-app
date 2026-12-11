@@ -17,8 +17,9 @@ export function startText(time) {
   return t.getHours() || t.getMinutes() ? `${day}T${pad(t.getHours())}:${pad(t.getMinutes())}` : day;
 }
 
+/* "20:45": the 24-hour clock in any language (SK.util.fmtClock, 2026-12-11) */
 export function clock(ts) {
-  return ts ? new Date(ts).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }) : '';
+  return ts ? SK.util.fmtClock(ts) : '';
 }
 
 export function when(ts) {

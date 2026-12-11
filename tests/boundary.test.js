@@ -10,8 +10,14 @@
  * The team's stored viagogo scans (vg_scans) and their daily records
  * (vg_scan_days) are stored by the PCs through save_vg_scan and rolled up
  * through compact_vg_day: the app never writes them straight, nor calls those
- * functions; delete_vg_scan (the newest only) is the one it may call (the
- * database refuses a straight write from anyone anyway).
+ * functions; delete_vg_scan (any stored scan, the scan after it measured
+ * again: the extension's docs/plans/listing-scans.md D36) is the one it may
+ * call (the database refuses a straight write from anyone anyway).
+ * Scheduled listing scans (listing-scans.md, 7.17.0): which pages the
+ * schedule opens (vg_scan_enrolled) and the platforms' layouts
+ * (platform_layouts, platform_event_layouts) are read only here: a PC
+ * stores them (save_vg_scan, put_layout). An event's own setting goes in its
+ * extra, through lib/actions.js like every event write.
  * Events and venues (2026-12-04): New event, Edit event and the venues are
  * written in lib/actions.js alone; an event is never deleted straight, only
  * through delete_event (it refuses while anyone has something on it).
@@ -36,7 +42,11 @@
  * Section names (2026-12-05, the extension's docs/plans/stubhub.md phase 1):
  * section_names is never written straight; only map_section_name,
  * drop_section_name and add_section_names, from lib/actions.js, which read
- * again what a name covers; the rematch functions are never called. */
+ * again what a name covers; the rematch functions are never called.
+ * Short sector names (2026-12-11, the extension's
+ * docs/plans/sector-short-names.md S9): a venue's codes, and everything on
+ * them, are renamed only through rename_venue_sections, called from
+ * lib/actions.js alone (the venue form's Shorten names). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -56,7 +66,7 @@ const files = [];
  * drop_share and share_* functions */
 const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'devices', 'fx_rates', 'members',
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
-  'vg_scans', 'vg_scan_days',
+  'vg_scans', 'vg_scan_days', 'vg_scan_enrolled', 'platform_layouts', 'platform_event_layouts',
   'handovers', 'handover_items', 'held_lots', 'held_tickets', 'held_links', 'held_listings', 'held_sales',
   'transfers', 'transfer_offers', 'section_names'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
@@ -81,6 +91,12 @@ test('scans are stored and rolled up by the PCs alone: no file calls save_vg_sca
   const calls = [];
   for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*(?:vg_|market_scan)[a-z_]*)['"`]/g)) calls.push(m[1]);
   assert.deepEqual([...new Set(calls)], ['delete_vg_scan']);
+});
+
+test('layouts are stored by the PCs alone: no file calls put_layout', () => {
+  const calls = [];
+  for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`](put_layout)['"`]/g)) calls.push(`${f}: ${m[1]}`);
+  assert.deepEqual(calls, []);
 });
 
 test('handled_commands: only the claim of a shared sale\'s alert ("once:"), in lib/actions.js', () => {
@@ -176,6 +192,13 @@ test('section names: only through map / drop / add_section_names, from lib/actio
     assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `${fn} is called from ${ACTIONS} alone`);
   }
   assert.deepEqual(files.filter(f => /\.rpc\(\s*['"`]rematch_/.test(readFileSync(f, 'utf8'))), [], 'no file calls a rematch function');
+});
+
+test('short names: a venue\'s codes are renamed only through rename_venue_sections, from lib/actions.js alone', () => {
+  const rpc = files.filter(f => /\.rpc\(\s*['"`]rename_venue_sections['"`]/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(rpc.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `rename_venue_sections is called from ${ACTIONS} alone`);
+  const named = files.filter(f => /rename_venue_sections/.test(readFileSync(f, 'utf8')));
+  assert.deepEqual(named.map(f => f.split(sep).slice(-3).join(sep)), [ACTIONS], `nothing else names rename_venue_sections`);
 });
 
 test('features per event: your own row, written by lib/actions.js alone, never deleted', () => {

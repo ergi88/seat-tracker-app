@@ -28,6 +28,22 @@ export const toEvent = r => Object.assign({
 /* the team's venue: time zone, other spellings, sections, the drawn map (mapId) */
 export const toVenue = r => SK.events.venueFromRow(r);
 
+/* A venue's sections as saved, each with its stand (the extension's
+ * docs/plans/listing-scans.md D6, D22): stands (folded code -> stand) when
+ * the form sends them, else its own, else the one it had at the venue
+ * (was), so editing the lines never drops one. 40 letters at most. */
+export function sectionsWithStands(sections, stands, was) {
+  const N = SK.util.normKey;
+  const had = new Map(((was && was.sections) || []).filter(s => s && s.stand).map(s => [N(s.code), s.stand]));
+  const given = stands && typeof stands === 'object' ? stands : null;
+  return (sections || []).map(s => {
+    const k = N(s.code);
+    const stand = String((given ? given[k] : s.stand || had.get(k)) || '').trim().slice(0, SK.layouts.LIMITS.stand);
+    const out = { code: s.code, name: s.name || '' };
+    return stand ? Object.assign(out, { stand }) : out;
+  });
+}
+
 export const toRequest = r => ({
   id: r.id, userId: r.user_id, eventKey: r.event_key, num: r.num, sec: r.sec, qty: r.qty,
   cats: (r.cats || []).map(String), client: r.client || '', listing: r.listing || '',
@@ -300,11 +316,13 @@ export const SPECS = [
     put: (m, r) => { (m.lastSales = m.lastSales || {})[String(r.id)] = toLastSale(r); } },
   /* the team's stored scans of the last 7 days (older days are rolled up
    * into vgDays), without their rows (fetched when one is shown or picked);
-   * a delete of the newest, a replace or a roll-up removes some (idCol,
-   * which needs its field: without it, every pull after a scan was stored
-   * failed until a full one) */
+   * a delete or a roll-up removes some (idCol, which needs its field:
+   * without it, every pull after a scan was stored failed until a full one).
+   * scope: what a scan covered (null: everything; the extension's
+   * docs/plans/listing-scans.md T7), resets: whether it restarted its
+   * event's scheduled-scan timer (D23) */
   { name: 'vgScans', table: 'vg_scans', ts: 'created_at', idCol: 'id', field: 'vgScans', optional: true,
-    select: 'id,market,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at,summary',
+    select: 'id,market,vg_event_id,event_key,name,start_text,scanned_at,signed_in,complete,shown,total,listings,currency,saved_by,user_id,created_at,summary,scope,resets',
     clear: m => { m.vgScans = {}; },
     put: (m, r) => { (m.vgScans = m.vgScans || {})[String(r.id)] = SK.market.scanFromRow(r); } },
   /* the daily records of viagogo and StubHub events: a day's scans, rolled up once the

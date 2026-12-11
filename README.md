@@ -115,7 +115,11 @@ auto-check.
   posttick draws it in two pieces). Düsseldorf shares A–F with Istanbul; its other sections keep the two
   apart. Hamburg's hall has two floors, which posttick stacks; the map shows them side by side, each with
   the stage: **Parkett** on the left (Parkett and Hochparkett, each Links, Mitte, Rechts) and **Rang** on
-  the right (Rang Links, Mitte, Rechts, and Seitenrang Links and Rechts down the sides). Every section is coloured
+  the right (Rang Links, Mitte, Rechts, and Seitenrang Links and Rechts down the sides). **Wembley Stadium**
+  is traced from StubHub's own map of it (England vs Norway, 30 March 2027): the lower tier's blocks 101–144,
+  the club level's 201–252 and the upper tier's 501–552, each in its stand as StubHub zones them (Longside
+  and Shortside Lower and Upper, Club Level), north at the top as StubHub draws it; StubHub's "Longside
+  Lower 101" is block 101. Its venue names the drawing, so only the team's own events there show it. Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
@@ -131,6 +135,13 @@ auto-check.
 - **viagogo listings** / **StubHub listings**: shown when the team has stored a scan of the event's
   viagogo or StubHub page. See [Market scans](#market-scans). A linked StubHub event also gives a
   **Sell on StubHub** chip (StubHub's own Sell page).
+- **Automatic scans** (an event with a viagogo or StubHub link): **How often** its pages are scanned
+  (the team's interval, Off, or every 1 to 24 hours) and **What they read** (Everything, Sectors with
+  listings, Tribunes with listings, Picked sectors: **Sectors…** opens a checklist grouped by stand,
+  with a search), for the whole team, the same settings as on a PC. Under them, what the scope comes
+  to on each page right now, and each page's place: *on the schedule since …*, or *Not on the
+  schedule yet: scan it once by hand in the extension to start*. Tribunes need the venue's stands
+  ([Venues](#venues)).
 - **Requests**: your open requests with status chips to filter them, then the done ones.
 - **Buy**: the stock card, your lots per account, and the price list. See [Buying](#buying).
 - **Sectors**: on top, the event's **section names** (see below); then every sector with its free
@@ -220,7 +231,30 @@ it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has
 
 - **Sections**: one a line, `N101` or `E206 · East upper`; `N101-N107` is all seven. A lot on an
   event with no ticket site picks its section from these; a venue with none has the section typed.
-  With a drawn map picked, **Take the drawing's sections** fills them in.
+  With a drawn map picked, **Take the drawing's sections** fills them in, with each section's stand
+  where the drawing knows it (Wembley's blocks).
+- **Stands** (under the sections): each section's stand, such as `N` or `Corners`; sections with the
+  same stand form one **tribune**, which an event's automatic scans can read (Tribunes with listings).
+  Type one per section, or set one on many at once (`N101-N107`, **Set**).
+- **Fill from viagogo / StubHub**: the sections a PC has seen on the sites for this venue's events
+  (their layouts: the extension's README, *Sector IDs and layouts*). Pick a layout to add
+  the sections the venue lacks, by their **short names** (below), and give a stand to those without
+  one from StubHub's zones; nothing is saved until **Save**. None seen yet: open one of the venue's
+  events on either site on a PC.
+- **Short names**: a platform's section name is used and shown short. A leading word such as
+  Section, Sector, Block, Tribune, Stand, Zone or Area goes (`Section 101` → `101`, `Block A` → `A`),
+  and the general-admission names become **GA** (`Floor General Admission`, `General Admission`),
+  **FS** (`Floor Standing`, `Standing`) or **US** (`Unreserved Seating`); such a code gets the
+  platform's name as its description. Stands and zones keep their names. The platform's full name
+  is kept too: the scans, the market map and the last sales show the short one, the full one in the
+  tooltip; where two names in one list read the same short, each says which, `GA (Floor General
+  Admission)`. The extension's docs/plans/sector-short-names.md.
+- **Shorten names**: on a venue whose saved codes are long (`Section 101`), shows what the short names
+  would be, which codes merge (two that read the same short become one, the one that stays keeps its
+  description, stand and price) and what moves with them on its hand-made events (lots, tickets,
+  listings, sales, prices, requests). **Apply** changes it at once, for the whole team, through the
+  database's `rename_venue_sections` alone; if the venue changed since the preview, nothing changes and
+  the new preview shows. Save or undo your edits to the sections first.
 - **Drawn map**: decides which drawing an event at the venue shows, exactly. Events with no venue are
   still matched to a drawing by their sectors, as before.
 - The same name in the same city is refused; a look-alike name is warned about. The list warns about
@@ -711,8 +745,8 @@ what matches.
 
 ## Market scans
 
-Scans of a viagogo or StubHub event page are made **on a PC**, in the drawer at the bottom of the event
-page, and **stored for the whole team** (`vg_scans`, its `market` says whose): neither can be read
+Scans of a viagogo or StubHub event page are made **on a PC**, on the team's schedule in a background
+tab or by hand in the drawer at the bottom of the event page, and **stored for the whole team** (`vg_scans`, its `market` says whose): neither can be read
 from a phone. StubHub's drawer works once StubHub is turned on on that PC (the extension's popup →
 Settings → On-site panels → **Turn on StubHub**); everything below holds for it too, with these
 differences:
@@ -732,14 +766,18 @@ differences:
 - **Chips everywhere**: a StubHub listing or sale shows **SH** in Money, Inventory and its sheet; Money
   gets an **All / viagogo / StubHub** switch once there is one.
 
-- **By itself, at most once an hour per event.** With the PC's **Scan and store viagogo event pages by
-  themselves (once an hour for the team)** on (the extension's popup → Settings → On-site panels, on
-  by default) and the PC signed in to Seat Tracker, opening an event scans it by itself, once
-  viagogo's filters are off, unless a scan of it was stored in the last 60 minutes or another PC is on
-  it. A complete scan is checked against the latest stored scan of its kind (signed in or out,
-  currency): it is stored unless almost nothing changed; one a day is always stored.
-- **By hand**: **Save scan** in the drawer. Almost the same as the latest stored scan, it warns and
-  asks twice; with a scan stored, it asks whether to **replace the latest** or **add** this one.
+- **On a schedule.** Every upcoming event with a viagogo or StubHub page is scanned by one PC of the
+  team in a background tab, every hour by default: **Settings → Team → Listing scans every** (Off, or
+  every 1 to 24 hours, for the whole team; an event can have its own on its page, **Automatic
+  scans**). A page joins the schedule once someone has scanned it by hand in the drawer; pages with
+  scans from before extension 7.17.0 are in already. PCs take part with the extension's popup →
+  Settings → On-site panels → **Take part in scheduled viagogo listing scans** (on by default;
+  StubHub's has its own). See the extension's README, *Scheduled listing scans*.
+- **By hand**: **Scan** in the drawer, with what to read next to it (Everything, Sectors with
+  listings, Tribunes with listings, Pick sectors…). Every complete scan is stored, whatever changed.
+- **Some sectors only**: a scan of some sectors opens the page filtered on them, so only their
+  listings load. In the list it carries its scope as a chip (`Sectors with listings (4)`). On StubHub such a scan also keeps StubHub's own figures for every other section, which
+  the map's Market mode draws with a dashed outline (*StubHub figures (outside its scan)*).
 - **Events → Market scans** lists every event with a stored scan or a daily record; an event's page
   links its own as **viagogo listings** (and **StubHub listings**). An event's page lists the team's stored scans of the last 7
   days, newest first (the newest 8, or **Show all**), with the PC that stored each. Only the scans
@@ -754,9 +792,13 @@ differences:
   changed**. Three or more become a timeline, oldest on the left: per section, the cheapest price and
   how many listings in each scan (scroll sideways for more), a whole-event row and what changed since
   the scan before; tap a section for each listing's price in every scan. It warns when signed-in and
-  signed-out scans are mixed (their prices are not comparable) or when one was only partly read.
-- **×** on the newest stored scan deletes it, for the whole team (an undo). Only the newest can go;
-  there is no Reset.
+  signed-out scans are mixed (their prices are not comparable) or when one was only partly read. When
+  a ticked scan read some sectors only, they are compared on the sections every one of them read,
+  and it says so.
+- **×** on every stored scan deletes it, for the whole team, after asking; the scan after it has its
+  changes worked out again against the one before, so the daily records' estimated sales stay right.
+  It does not stop the event's automatic scans (set them Off on its page for that). There is no
+  Reset.
 - **Scores against face value**, as in the drawer (the extension's README, "Scores against face
   value"): every listing's **multiplier** (what its seller gets over the section's face value), each
   section's **score** from 0 to 100, the event's score line (`Score 82 · best E106 91 · …`, how many
@@ -772,7 +814,7 @@ differences:
   into one record per event and deletes them. The event's page shows them as a table, newest first
   (14, or **Show all**): day · listings · tickets · cheapest · **est. sold** (tickets that went
   between stored scans, with their average price). "Estimated": a listing taken down looks like a
-  sale. A day nobody opened the event has no record. Charts come later.
+  sale. A day with no stored scan has no record. Charts come later.
 
 Stored scans are the team's: everyone sees them, including which listings were the scanner's own
 (for 7 days). The drawer's Face value tab and its **Use here** prices are PC-only; **Save for team**
@@ -807,18 +849,24 @@ It writes your requests, your settings and profile, mute, buy prices on your lis
 events (New event and Edit event; an event is deleted only through the database's `delete_event`, which
 refuses while anyone has something on it; what carries a viagogo link new to an event moves onto it only
 through `link_event_items`, after **Link and save**; a hand-made event goes into a ticket-site event only
-through `merge_into_site_event`, after **Merge**) and venues,
+through `merge_into_site_event`, after **Merge**; an event's automatic scans in its `extra`) and venues
+(with their sections' stands; a venue's codes are shortened, with everything on them, only through
+`rename_venue_sections`, after **Shorten names**),
 your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
-deposits and the sales they paid, the price list, buy limits (team settings), your own Features row
+deposits and the sales they paid, the price list, buy limits and the listing scan interval (team
+settings), your own Features row
 per event (`event_features`, never deleted: it goes with its event) and its two fixes (an event's own
 sweep setting back to the default; the team's last-sales scan list), the team's section names (only
 through `map_section_name`, `drop_section_name` and `add_section_names`, which read again what a
-name covers; `section_names` is never written straight), and it can delete an
-event's newest stored viagogo scan (through `delete_vg_scan` alone) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
-rates, members, or the team's stored viagogo scans and their daily records (`vg_scans`,
-`vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`): those belong to the PCs that scan. The only write to `request_state` is the
+name covers; `section_names` is never written straight), and it can delete any
+stored viagogo or StubHub scan (through `delete_vg_scan` alone, which works the next scan's changes
+out again) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
+rates, members, the team's stored viagogo scans and their daily records (`vg_scans`,
+`vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`), which
+pages are on the scan schedule (`vg_scan_enrolled`), or the platforms' layouts (`platform_layouts`,
+`platform_event_layouts`: sent by a PC through `put_layout`): those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
 Shared tickets go only through the database's own functions (`save_share`, `share_sell`,
 `share_unlink`…); the one write to `handled_commands` is claiming a shared sale's alert, as a PC
@@ -847,6 +895,17 @@ npm run sync-core          # copies from ../seat-tracker-extension (or SK_EXTENS
 
 `npm test` and every deploy fail if a copy was edited by hand, or if the extension next door has
 changed since the last copy. Line ends don't count: a Windows checkout (CRLF) is not an edit.
+
+## The 24-hour clock
+
+Every time is on the 24-hour clock (2026-12-11), as in the extension, whatever language the phone is
+set to: "20:45", never "8:45 PM". Times shown go through `clock()` in `src/lib/fmt.js` (the shared
+`SK.util.fmtClock`) or `SK.util.CLOCK`, never a bare `toLocaleString`. What the app writes passes
+`SK.util.to24h` (event titles, a typed StubHub listing or sale, a lot's event name, alerts), and the
+database turns anything still in 12 hours on every write (`public.to_24h`, the `clock_24h` trigger in
+the extension's `supabase/schema.sql`). Time boxes (quiet hours, an event's time) are
+`src/ui/TimeField.svelte`: typed `HH:MM`, not the browser's picker, which shows AM/PM in some
+languages; `2045` and `20.45` work too, since a phone's number keys have no colon.
 
 ## Develop
 

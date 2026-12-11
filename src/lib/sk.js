@@ -16,6 +16,8 @@ import '../shared/sk/core-sales.js';
 import '../shared/sk/core-lastsales.js';
 import '../shared/sk/core-market.js';
 import '../shared/sk/core-stubhub.js';
+import '../shared/sk/core-layouts.js';
+import '../shared/sk/core-listscan.js';
 import '../shared/sk/core-face.js';
 import '../shared/sk/core-score.js';
 import '../shared/sk/core-stages.js';

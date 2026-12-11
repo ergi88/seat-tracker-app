@@ -22,7 +22,7 @@
   import { venueFor } from '../lib/venues.js';
   import { tribunesOf, onTribune } from '../lib/names.js';
   import { ago, fromToday, money, plural } from '../lib/fmt.js';
-  import { mergedOf, marketMapOf, PLATS, qtyText, ordinal } from '../lib/vgview.js';
+  import { mergedOf, marketMapOf, outsideOf, PLATS, qtyText, ordinal, namesShown } from '../lib/vgview.js';
   import MarketChip from '../ui/MarketChip.svelte';
 
   let { key, view: startView = '' } = $props();
@@ -148,7 +148,11 @@
   const marketReady = $derived(hasMarket && fulls.every(Boolean));
   /* viagogo's first when there is one: the ranks and pairs read from it */
   const merged = $derived(marketReady ? mergedOf(fulls[0], fulls[1] || null, { only: mplat }, { ev, toUsd: v.toUsd }) : null);
-  const mmap = $derived(merged ? marketMapOf(merged) : null);
+  /* StubHub's own figures for the sectors its newest scan did not read (a
+   * scan of some sectors only: the extension's listing-scans plan D33) */
+  const outside = $derived(merged && mplat !== 'viagogo' ? outsideOf(fulls.find(x => x && x.market === 'stubhub') || null, ev, v.toUsd) : []);
+  const mmap = $derived(merged ? marketMapOf(merged, outside) : null);
+  const pickedFigs = $derived(mmap && picked ? (mmap.byCode[normCode(picked)] || mmap.zones.find(z => z.key === picked) || null) : null);
   const marketGroups = $derived(mmap ? mmap.zones.map(z => ({ key: z.key, label: z.label.replace(/\s*\(.*\)$/, ''), codes: z.codes, count: z.listings })) : []);
   const pickedSection = $derived(merged && picked
     ? merged.sections.find(s => s.key === picked || (s.codes.length === 1 && normCode(s.codes[0]) === normCode(picked))) || null : null);
@@ -160,6 +164,8 @@
     navigator.vibrate?.(6);
   }
   const usd = r => (r.usd === null ? money(r.price, r.currency) : money(r.usd, 'USD'));
+  /* the platforms' section names, short (sector-short-names.md S7) */
+  const nm = $derived(namesShown([...fulls.filter(Boolean).flatMap(x => (x.rows || []).map(r => r.label)), ...soldOff.map(x => x.code)]));
 </script>
 
 <div class="mappage">
@@ -208,13 +214,13 @@
 
     <section class="sales-panel" aria-label="Listings">
       {#if !hasMarket}
-        <p class="muted small none">No stored scan of this event's viagogo or StubHub page yet. A PC's drawer stores one by itself, at most once an hour, when someone opens the event there.</p>
+        <p class="muted small none">No stored scan of this event's viagogo or StubHub page yet. Press Scan once in the Seat Tracker drawer on its page, on a PC: from then on PCs scan it on the team's schedule.</p>
       {:else if marketFailed && !marketReady}
         <p class="muted small none">The stored scans could not be loaded: {marketFailed}</p>
       {:else if merged}
         <div class="ph">
           <div class="pt">
-            <b>{pickedSection ? pickedSection.label : 'All sections'}</b>
+            <b title={pickedSection ? nm(pickedSection.label).title : ''}>{pickedSection ? nm(pickedSection.label).text : 'All sections'}</b>
             <span class="muted small src">
               {#each merged.platforms as p (p.market)}<span class:stale={p.stale}><MarketChip market={p.market} /> {ago(p.at)}{p.stale ? ' (older than 24 h)' : ''}</span>{/each}
             </span>
@@ -224,7 +230,7 @@
         {#if !pickedSection && mmap.unmapped.length}
           <div class="off">
             {#each mmap.unmapped as s (s.key)}
-              <button class="chip" onclick={() => (picked = s.key)} title="Not mapped to a sector: its own name on {SK.market.marketLabel(s.rows[0].market)}"><MarketChip market={s.rows[0].market} /> {s.label} · {s.listings}</button>
+              <button class="chip" onclick={() => (picked = s.key)} title="Not mapped to a sector: its own name on {SK.market.marketLabel(s.rows[0].market)}{nm(s.label).title ? `, ${nm(s.label).title}` : ''}"><MarketChip market={s.rows[0].market} /> {nm(s.label).text} · {s.listings}</button>
             {/each}
           </div>
         {/if}
@@ -238,6 +244,8 @@
               </div>
             {/each}
           </div>
+        {:else if pickedFigs && pickedFigs.figures}
+          <p class="small none"><MarketChip market="stubhub" /> StubHub figures: {plural(pickedFigs.listings, 'listing')} · {plural(pickedFigs.tickets, 'ticket')}{pickedFigs.cheapest !== null ? ` · from ${money(pickedFigs.cheapest, 'USD')}` : ''}. Its newest scan read other sectors only, so none of its listings here are stored.</p>
         {:else}
           <p class="muted small none">{merged.totals.pairs ? `${plural(merged.totals.pairs, 'listing')} on both platforms, counted once. ` : ''}Tap a section for its listings.</p>
         {/if}
@@ -246,6 +254,7 @@
         <span><i class="sw nosale"></i>No listing</span>
         <span><i class="sw mgrad"></i>Cheap → dear (cheapest, in dollars)</span>
         {#if marketGroups.length}<span><i class="sw grp"></i>A tribune name</span>{/if}
+        {#if outside.length}<span><i class="sw figs"></i>StubHub figures (outside its scan)</span>{/if}
       </div>
     </section>
     {:else if mode === 'sold'}
@@ -280,7 +289,7 @@
       {#if soldOff.length}
         <div class="off">
           {#each soldOff as x (x.code)}
-            <button class="chip" class:on={picked && normCode(picked) === normCode(x.code)} onclick={() => pickSold(x.code)}>{x.code} · {x.tickets}</button>
+            <button class="chip" class:on={picked && normCode(picked) === normCode(x.code)} onclick={() => pickSold(x.code)} title={nm(x.code).title}>{nm(x.code).text} · {x.tickets}</button>
           {/each}
         </div>
       {/if}
@@ -432,6 +441,7 @@
   .sales-panel :global(.last) { margin-top: 0; }
   .sold-keys { padding-top: 4px; }
   .sw.nosale { background: var(--sec-unread); box-shadow: inset 0 0 0 1px var(--line); }
+  .sw.figs { background: transparent; outline: 2px dashed var(--muted); outline-offset: -2px; border-radius: 3px; }
   .sw.mgrad { width: 34px; background: linear-gradient(90deg, var(--s-bad), var(--s-low), var(--s-ok)); }
   .src { display: flex; flex-wrap: wrap; gap: 2px 10px; }
   .src .stale { opacity: .55; }

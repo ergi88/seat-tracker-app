@@ -164,6 +164,7 @@ test('Spent by seller: your lots of the period, in lek, most first; one with no 
 
 test('phase 2: an event\'s viagogo links decide its viagogo event; the vote is only for events with none', () => {
   const m = mirror();
+  m.events['ebileta:2160'].links = [];   // the demo links its viagogo page (listing scans): here it has none
   m.events['ev:e1'].links = [{ market: 'viagogo', id: '161600001', url: '' }, { market: 'viagogo', id: '161600002', url: 'https://www.viagogo.com/E-161600002' }];
   /* the team's listings point the hand-made event at another viagogo event: the link wins */
   for (const [id, vg] of [['l1', '161699999'], ['l2', '161699999']]) m.listings[id] = { id, userId: 'u9', eventKey: 'ev:e1', vgEventId: vg, title: 'x', when: '' };

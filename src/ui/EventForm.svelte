@@ -20,6 +20,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { createEvent, updateEvent } from '../lib/actions.js';
+  import TimeField from './TimeField.svelte';
   import { plural } from '../lib/fmt.js';
   import VenueForm from './VenueForm.svelte';
 
@@ -132,7 +133,7 @@
 
   <div class="two">
     <label class="field"><span>Date</span><input class="input" type="date" bind:value={d.startsOn} /></label>
-    <label class="field"><span>Time (empty: TBA)</span><input class="input" type="time" bind:value={d.startsTime} /></label>
+    <label class="field"><span>Time, 24 h (empty: TBA)</span><TimeField bind:value={d.startsTime} empty /></label>
   </div>
   <label class="field"><span>Status</span>
     <select class="input" bind:value={d.status}>{#each E.STATUSES as s (s.key)}<option value={s.key}>{s.label}</option>{/each}</select></label>

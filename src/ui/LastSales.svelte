@@ -14,11 +14,21 @@
     const all = SK.lastSales.byDay(sales);
     return SK.lastSales.byDay(shown).map(g => ({ ...g, line: SK.lastSales.dayLine(all.find(x => x.day === g.day) || g) }));
   });
-  const sectionOf = s => s.section + (s.code && s.code.replace(/\W/g, '').toLowerCase() !== s.section.replace(/\W/g, '').toLowerCase() ? ` → ${s.code}` : '');
+  /* the section by its short name (the extension's
+   * docs/plans/sector-short-names.md S7: "Section 104" -> "104", the name
+   * itself as the tooltip), and the sector it is mapped to when that reads
+   * otherwise */
+  const fold = x => String(x || '').replace(/\W/g, '').toLowerCase();
+  const sectionOf = s => {
+    const d = SK.layouts.display(s.section);
+    const text = d.text || String(s.section || '');
+    return { text: text + (s.code && fold(s.code) !== fold(text) && fold(s.code) !== fold(s.section) ? ` → ${s.code}` : ''), title: d.title };
+  };
 </script>
 
 {#snippet body(s)}
-  <span class="sec">{sectionOf(s)}</span>
+  {@const sec = sectionOf(s)}
+  <span class="sec" title={sec.title}>{sec.text}</span>
   <span class="grow">
     {#if showEvent}<span class="ev">{s.eventNum ? `[${s.eventNum}] ${s.eventTitle}` : s.title}</span>{/if}
     <span class="sub">{plural(s.tickets, 'ticket')}{s.row ? ` · row ${s.row}` : ''} · {clock(s.firstSeen)} · {ago(s.firstSeen)}</span>
