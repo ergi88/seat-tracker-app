@@ -394,6 +394,7 @@ export function buildView(m, me, opts = {}) {
   const hiddenDeposits = opts.hiddenDeposits || {};   // deposit ids waiting for theirs
   const settings = settingsFor(m, me, opts.deviceSettings);
   const archived = new Set(settings.archivedEvents);
+  const onTop = new Set(settings.pinnedEvents);
   const ownerName = uid => (m.profiles[uid] || {}).displayName || 'someone';
   const allRequests = Object.values(m.requests).filter(r => !hidden[r.id]);
   const accounts = Object.values(m.accounts || {}).filter(a => a.userId === me).sort((a, b) => a.email.localeCompare(b.email));
@@ -515,7 +516,9 @@ export function buildView(m, me, opts = {}) {
       search: E.searchText(ev),
       /* phase 3: the hand-made events someone said this site event is not (Keep apart) */
       apart: E.apartOf(ev),
-      archived: archived.has(ev.key), currency: currencyOf(ev), cats: ev.cats || {},
+      archived: archived.has(ev.key),
+      /* pinned by you to the top of your Now list (not the team's stage pin, ev.pinned) */
+      onTop: onTop.has(ev.key), currency: currencyOf(ev), cats: ev.cats || {},
       canPrices: !!(site && site.can.prices),
       autoEvery: autoMinutesOf(ev, m.team),
       sectors: (ev.sectors || []).map(sec => {
@@ -570,8 +573,10 @@ export function buildView(m, me, opts = {}) {
   const lastSales = Object.values(m.lastSales || {}).map(s => {
     const ev = s.eventKey ? m.events[s.eventKey] : null;
     const sec = ev && s.sectorId ? sectorOf(ev, s.sectorId) : null;
+    /* its event's name and day (the lists show "Max Amini · Sat 26 Sep") */
+    const info = ev ? SK.util.eventInfo(ev) : null;
     return Object.assign({}, s, {
-      eventNum: ev ? ev.num : null, eventTitle: ev ? SK.util.eventInfo(ev).name : '', code: sec ? sec.code : ''
+      eventNum: ev ? ev.num : null, eventTitle: info ? info.name : '', eventDate: info ? info.date || '' : '', code: sec ? sec.code : ''
     });
   }).sort((a, b) => b.firstSeen - a.firstSeen);
   /* the viagogo event each tracked one is sold on, for its Sell button: its

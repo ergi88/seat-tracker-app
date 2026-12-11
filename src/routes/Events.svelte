@@ -59,6 +59,17 @@
     <input class="input" type="search" placeholder="Search events" bind:value={q} enterkeyhint="search" />
   </label>
 
+  <!-- the team's market scans list, right under the search -->
+  {#if v && v.vgEvents.length}
+    <div class="group vglink">
+      <a class="row" href={href.vg()}>
+        <span class="grow"><span class="title">Market scans</span>
+          <span class="sub">the team's viagogo{v.vgEvents.some(g => g.market === 'stubhub') ? ' and StubHub' : ''} scans from the PC drawers, and daily records · {plural(v.vgEvents.length, 'event')}</span></span>
+        <span class="chev"><Icon name="chev" size={18} /></span>
+      </a>
+    </div>
+  {/if}
+
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else if !live.length && !archived.length}
@@ -138,20 +149,11 @@
         </div>
       {/if}
     {/if}
-    {#if v.vgEvents.length}
-      <div class="group vglink">
-        <a class="row" href={href.vg()}>
-          <span class="grow"><span class="title">Market scans</span>
-            <span class="sub">the team's viagogo{v.vgEvents.some(g => g.market === 'stubhub') ? ' and StubHub' : ''} scans from the PC drawers, and daily records · {plural(v.vgEvents.length, 'event')}</span></span>
-          <span class="chev"><Icon name="chev" size={18} /></span>
-        </a>
-      </div>
-    {/if}
   {/if}
 </Page>
 
 <style>
-  .vglink { margin-top: 18px; }
+  .vglink { margin-bottom: 14px; }
   .search { position: relative; display: block; margin: 14px 0 12px; color: var(--muted); }
   .search :global(svg) { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); }
   .search .input { padding-left: 38px; background: var(--softer); border-color: transparent; }

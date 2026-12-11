@@ -18,6 +18,7 @@
   import { SK } from '../lib/sk.js';
   import { lek, money, win, fromToday, eventDate, soldDate, saleRefs, ago } from '../lib/fmt.js';
   import { byNearest } from '../lib/model.js';
+  import { namesShown } from '../lib/vgview.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import EventName from './EventName.svelte';
@@ -234,16 +235,18 @@
       {#if viewOf(e) === 'all'}
         <div class="list">{#each e.all as s (s.id)}{@render saleRow(s, true)}{/each}</div>
       {:else}
+        <!-- each section by its short name; two that read the same say which (the extension's sector-short-names.md) -->
+        {@const nm = namesShown(e.sections.map(x => x.section))}
         {#each e.sections as sec (sec.section)}
           {@const k = e.key + '|' + sec.section}
           {@const so = openSec.has(k) || selecting}
           <div class="sec" class:open={so}>
             <div class="sechead">
               {#if selecting}
-                <button class="tickbtn" onclick={() => pickAll(sec.sales)} aria-label="Select every sale in {sec.section}">{@render check(allPicked(sec.sales), somePicked(sec.sales))}</button>
+                <button class="tickbtn" onclick={() => pickAll(sec.sales)} aria-label="Select every sale in {nm(sec.section).text}">{@render check(allPicked(sec.sales), somePicked(sec.sales))}</button>
               {/if}
               <button class="sectop" onclick={() => (openSec = flip(openSec, k))} aria-expanded={so}>
-                <span class="caret" aria-hidden="true">▸</span><b>{sec.section}</b>
+                <span class="caret" aria-hidden="true">▸</span><b title={nm(sec.section).title}>{nm(sec.section).text}</b>
                 {@render sumLine(sec.total)}
               </button>
             </div>

@@ -3,7 +3,9 @@
  * drawer writes them (content/sites/viagogo.js). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { eventDate, eventDay, soldDate, saleEvent, saleSeats, saleRefs } from '../src/lib/fmt.js';
+import { eventDate, eventDay, soldDate, saleEvent, saleSeats, saleRefs, secText, secTitle, codeText } from '../src/lib/fmt.js';
+import { buildView } from '../src/lib/model.js';
+import { demoMirror, ME } from '../src/lib/demo.js';
 import { toSale } from '../src/lib/shapes.js';
 
 const NOW = new Date(2026, 10, 29, 12, 0).getTime();          // 29 Nov 2026
@@ -52,4 +54,27 @@ test('a sale keeps viagogo\'s sale time from the database, and none when it has 
   assert.equal(toSale({ sale_id: '1', sold_on: '2026-10-04', sold_at: '2026-10-04T08:17:16' }).soldAt, '2026-10-04T08:17:16');
   assert.equal(toSale({ sale_id: '2', sold_on: '2026-10-04', sold_at: '' }).soldAt, '');
   assert.equal(toSale({ sale_id: '3', sold_on: '2026-10-04' }).soldAt, '', 'a database that has not run the newer schema.sql');
+});
+
+test("a platform's section name shows short everywhere, the name itself as the tooltip (owner 2026-12-11)", () => {
+  assert.equal(secText('General Admission'), 'GA');
+  assert.equal(secTitle('General Admission'), 'General Admission');
+  assert.equal(secText('Section 104'), '104');
+  assert.equal(secText('N101'), 'N101');
+  assert.equal(secTitle('N101'), '', 'a short name has no tooltip');
+  assert.equal(secText(''), '');
+  /* a listing or lot: its sector's code; with none (the code is the platform's name) the short name */
+  assert.equal(codeText('E106', 'Section 106'), 'E106');
+  assert.equal(codeText('Floor General Admission', 'Floor General Admission'), 'GA');
+  assert.equal(codeText('', 'Block A'), 'A');
+  assert.equal(codeText('', ''), '');
+});
+
+test("the last sales carry their event's name and day, for 'Max Amini · Sat 26 Sep'", () => {
+  const v = buildView(demoMirror(NOW), ME, { now: NOW });
+  const matched = v.events.flatMap(e => e.lastSales).find(s => s.eventKey);
+  assert.ok(matched, 'the demo has a last sale on a tracked event');
+  const ev = v.events.find(e => e.key === matched.eventKey);
+  assert.equal(matched.eventTitle, ev.info.name);
+  assert.match(matched.eventDate, /^\d{4}-\d{2}-\d{2}$|^$/, 'its day, YYYY-MM-DD');
 });

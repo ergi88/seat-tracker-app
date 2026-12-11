@@ -15,7 +15,7 @@
   import { router } from '../lib/router.svelte.js';
   import { saveDeposit, deleteDepositWithUndo } from '../lib/actions.js';
   import { lekOn } from '../lib/model.js';
-  import { lek, money, plural, eventDate, eventDay, soldDate, saleSeats, saleRefs } from '../lib/fmt.js';
+  import { lek, money, plural, eventDate, eventDay, soldDate, saleSeats, saleRefs, secText } from '../lib/fmt.js';
   import EventName from '../ui/EventName.svelte';
 
   let { id = null, currency = null, saleIds = null } = $props();
@@ -97,7 +97,7 @@
         <label class="line pick">
           <input type="checkbox" checked={f.picked.has(s.id)} onchange={() => toggle(s.id)} />
           <span class="grow"><b><EventName name={s.eventTitle || s.title || 'viagogo sale'} date={eventDay(s.when, s.time)} title={eventDate(s.when, s.time)} /></b>
-            <small>{[s.section || '?', saleSeats(s), plural(s.tickets || 0, 'ticket'), `sold ${soldDate(s)}`].filter(Boolean).join(' · ')}{isPaid(s) ? '' : ' · not paid by viagogo yet'}</small>
+            <small>{[s.section ? secText(s.section) : '?', saleSeats(s), plural(s.tickets || 0, 'ticket'), `sold ${soldDate(s)}`].filter(Boolean).join(' · ')}{isPaid(s) ? '' : ' · not paid by viagogo yet'}</small>
             <small>{saleRefs(s)}</small></span>
           <span class="num amt">{money(s.amount, s.currency)}</span>
         </label>

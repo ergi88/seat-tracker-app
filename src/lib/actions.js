@@ -259,6 +259,13 @@ export async function setArchived(key, archived) {
   await saveSettings({ archivedEvents: [...list] });
 }
 
+/* pinning keeps an event at the top of your Now list, for you only */
+export async function setPinned(key, pinned) {
+  const list = new Set(mySettings().pinnedEvents);
+  if (pinned) list.add(key); else list.delete(key);
+  await saveSettings({ pinnedEvents: [...list] });
+}
+
 /* ---------------- listings ------------------------------------------ */
 
 /* Is it one of the team's prices? As schema.sql's team_prices view says:
@@ -719,7 +726,8 @@ export async function messageTeam({ text, to, eventKey, section }) {
     if (profile.snoozeUntil > Date.now()) { sent.push({ name, skipped: 'muted' }); continue; }
     const cfg = settingsFor(m, userId, {});
     const route = cfg.notify.teamNote || {};
-    const title = `${from} says${section ? ' · ' + section : ''}`;
+    /* the section by its short name, as the extension's push (sector-short-names.md) */
+    const title = `${from} says${section ? ' · ' + (SK.layouts.display(String(section)).text || section) : ''}`;
     if (route.desktop) {
       await must(supa.from('alerts').insert([{
         user_id: userId, event_key: eventKey || null, request_id: null, type: 'teamNote',

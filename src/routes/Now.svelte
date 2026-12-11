@@ -8,14 +8,26 @@
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { freshness, clock, ago, fromToday } from '../lib/fmt.js';
+  import { setPinned } from '../lib/actions.js';
 
   const v = $derived(store.view);
   const muted = $derived(v && v.snoozeUntil > Date.now());
   const byEvent = $derived.by(() => {
     if (!v) return [];
-    /* an open request of yours, or a Features box of yours ticked */
-    return v.events.filter(e => (e.open > 0 || e.yours) && !e.archived);
+    /* an open request of yours, or a Features box of yours ticked; none that
+     * is over (its day is before today): the Events page still lists those */
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const gone = e => e.over || (e.time !== null && e.time < today.getTime());
+    const list = v.events.filter(e => (e.open > 0 || e.yours) && !e.archived && !gone(e));
+    /* the ones you pinned first, each part still nearest first */
+    return list.filter(e => e.onTop).concat(list.filter(e => !e.onTop));
   });
+  /* pin or unpin an event to the top of this list (for you only, on every device) */
+  async function togglePin(e) {
+    try {
+      await setPinned(e.key, !e.onTop);
+    } catch (err) { store.toast(err.message, { tone: 'bad' }); }
+  }
   /* how your open requests stand, per event, and how many you have bought: the only numbers a card shows */
   const ZERO = { ok: 0, low: 0, bad: 0, none: 0, bought: 0 };
   const counts = $derived.by(() => {
@@ -89,7 +101,8 @@
       <div class="cards">
         {#each byEvent as e (e.key)}
           {@const c = counts[e.key] || ZERO}
-          <a class="evcard {e.tone}" href={href.event(e.key)}>
+          <div class="evwrap">
+          <a class="evcard {e.tone}" class:on-top={e.onTop} href={href.event(e.key)}>
             <DateTile time={e.time} size="fill" />
             <span class="body">
               <span class="head">
@@ -114,6 +127,12 @@
               </span>
             </span>
           </a>
+          <button class="pin" class:on={e.onTop} onclick={() => togglePin(e)}
+            aria-label={e.onTop ? `Unpin ${e.info.name}` : `Pin ${e.info.name} to the top`} aria-pressed={e.onTop}
+            title={e.onTop ? 'Unpin' : 'Pin to the top'}>
+            <Icon name="tack" size={18} filled={e.onTop} />
+          </button>
+          </div>
         {/each}
       </div>
     {/if}
@@ -151,6 +170,16 @@
     background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); color: var(--ink);
   }
   .evcard:active { filter: brightness(.97); }
+  /* the pin button sits in the card's bottom right corner, over the link */
+  .evwrap { position: relative; min-width: 0; }
+  .evwrap .body > :not(.head) { padding-right: 34px; }
+  .pin {
+    position: absolute; right: 6px; bottom: 6px; width: 40px; height: 40px;
+    display: grid; place-items: center; border: 0; border-radius: 99px; background: none; color: var(--muted); cursor: pointer;
+  }
+  .pin:active { background: var(--soft); }
+  .pin.on { color: var(--accent); }
+  .evcard.on-top { box-shadow: 0 0 0 1.5px var(--accent-soft), 0 1px 0 var(--line); }
   /* the worst status of the event as the stripe on the left */
   .evcard::before { content: ''; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--s-none); }
   .evcard.ok::before { background: var(--s-ok); }

@@ -40,7 +40,7 @@
   import { readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
   import { preTicksOf, matchPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
-  import { money, plural } from '../lib/fmt.js';
+  import { money, plural, codeText } from '../lib/fmt.js';
 
   let { purchaseId = null } = $props();
   const P = SK.profit;
@@ -247,7 +247,7 @@
     for (const s of lot0.sales) if (!seen.has(s.sale.id)) { seen.add(s.sale.id); out.push({ value: 's:' + s.sale.id, label: `Sold · sale #${String(s.sale.id).slice(-5)} (${plural(s.sale.tickets || 0, 'ticket')})`, max: s.sale.tickets || 0 }); }
     for (const x of lot0.other) out.push({ value: 'o:' + x.id, label: `Sold elsewhere${x.where ? ' · ' + x.where : ''} (${x.qty})` });
     for (const l of g.listings.filter(l => ['active', 'pending'].includes(l.statusKind))) {
-      out.push({ value: 'l:' + l.id, label: `On listing #${String(l.id).slice(-5)} · ${l.code || l.section || '?'} (${l.tickets ?? '?'} listed)`, max: l.tickets ?? Infinity });
+      out.push({ value: 'l:' + l.id, label: `On listing #${String(l.id).slice(-5)} · ${codeText(l.code, l.section) || '?'} (${l.tickets ?? '?'} listed)`, max: l.tickets ?? Infinity });
     }
     return out;
   });
@@ -331,7 +331,7 @@
 {#if v}
   <Sheet title={into ? 'Upload PDF' : 'New Lot'}>
     {#if step === 'pick'}
-      <p class="muted small center">{into && lot0 ? `${evName} · ${lot0.code || 'no section'} · ${plural(lot0.qty, 'ticket')}` : 'The PDFs the ticket site sent you: one page is one ticket.'}</p>
+      <p class="muted small center">{into && lot0 ? `${evName} · ${codeText(lot0.code, lot0.p && lot0.p.section) || 'no section'} · ${plural(lot0.qty, 'ticket')}` : 'The PDFs the ticket site sent you: one page is one ticket.'}</p>
       <label class="drop">
         <Icon name="file" size={30} />
         <b>Choose the ticket PDFs</b>

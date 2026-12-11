@@ -15,7 +15,7 @@
     reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation,
     soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing, setWhose } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
-  import { ago, lek, money, day, soldDate } from '../lib/fmt.js';
+  import { ago, lek, money, day, soldDate, codeText, secText } from '../lib/fmt.js';
   import MarketChip from '../ui/MarketChip.svelte';
 
   let { requestId = null, listingId = null, tab: firstTab = null } = $props();
@@ -35,7 +35,7 @@
     return listingId ? v.listings.find(x => x.id === listingId) || null : null;
   });
   const ev = $derived(v && (r || l) ? v.events.find(e => e.key === (r ? r.eventKey : l.eventKey)) || null : null);
-  const code = $derived(r ? r.code : l ? l.code : '');
+  const code = $derived(r ? r.code : l ? codeText(l.code, l.section) : '');
   const count = $derived(l && l.tickets !== null ? l.tickets : r ? r.qty : 0);
   const mon = $derived(l && l.money && !l.money.missing ? l.money : null);
   const buy = $derived((l && l.buy) || (r && r.buy) || null);
@@ -482,7 +482,7 @@
           <div class="box">
             {#each covLots as x (x.lot.id)}
               <button class="line buy" onclick={() => openPurchase(x.lot.id)}>
-                <span class="grow lotline"><b>{x.lot.code || 'Lot'} · {x.qty} on this listing</b>
+                <span class="grow lotline"><b>{codeText(x.lot.code, x.lot.p && x.lot.p.section) || 'Lot'} · {x.qty} on this listing</b>
                   <small>{x.sold ? `${x.sold} sold · ` : ''}{x.listed ? `${x.listed} listed · ` : ''}{Number(x.lot.p.price) > 0 ? `${money(x.lot.p.price, x.lot.p.currency)} each` : 'no price'} · {x.email}</small></span>
                 <Icon name="chev" size={16} />
               </button>
@@ -645,7 +645,7 @@
                 <label class="check" class:dim={!!c.on}>
                   <input type="checkbox" checked={chosenT.has(c.e.ticket.id)} disabled={!!c.on || (!chosenT.has(c.e.ticket.id) && live && chosenT.size >= room)}
                     onchange={() => toggleT(c.e.ticket.id)} />
-                  {seatOf(c.e.ticket)}{c.e.ticket.serial ? ` · ${c.e.ticket.serial}` : ''} · {c.lot.code || 'lot'}{c.on ? ` · on #${String(c.on.id).slice(-5)}` : ''}
+                  {seatOf(c.e.ticket)}{c.e.ticket.serial ? ` · ${c.e.ticket.serial}` : ''} · {codeText(c.lot.code, c.lot.p && c.lot.p.section) || 'lot'}{c.on ? ` · on #${String(c.on.id).slice(-5)}` : ''}
                 </label>
               {/each}
               {#if live && room !== Infinity}<p class="tiny muted">The listing holds {l.tickets}: room for {room} more unsold ticket{room === 1 ? '' : 's'}.</p>{/if}
@@ -743,7 +743,7 @@
       </div>
       <div class="box">
         <div class="kv row"><span>Event</span><b>{ev ? `[${ev.num}] ${ev.info.name}` : (l && l.title) || '—'}</b></div>
-        <div class="kv row"><span>Section</span><b>{r ? r.sectorName : l ? l.sectorName || l.section : '—'}</b></div>
+        <div class="kv row"><span>Section</span><b>{r ? r.sectorName : l ? l.sectorName || secText(l.section) : '—'}</b></div>
         <div class="kv row"><span>Request</span><b>{r ? `#${r.num}${r.client ? ' · ' + r.client : ''}` : 'none'}</b></div>
         {#if l}<div class="kv row"><span>Listing</span><b class="num">{l.id}</b></div>{/if}
       </div>

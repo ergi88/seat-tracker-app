@@ -246,8 +246,11 @@ it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has
   and the general-admission names become **GA** (`Floor General Admission`, `General Admission`),
   **FS** (`Floor Standing`, `Standing`) or **US** (`Unreserved Seating`); such a code gets the
   platform's name as its description. Stands and zones keep their names. The platform's full name
-  is kept too: the scans, the market map and the last sales show the short one, the full one in the
-  tooltip; where two names in one list read the same short, each says which, `GA (Floor General
+  is kept too: everywhere a section shows (scans, the market map, last sales, listings, sales, lots,
+  handovers, transfers) the short one shows, the full one in the tooltip; a listing or lot with no
+  sector shows its section's short name. **Last sales on viagogo** and **Just sold on viagogo** show
+  only the short name, with no sector after it, and name the event `Max Amini · Sat 26 Sep` (no
+  #number); where two names in one list read the same short, each says which, `GA (Floor General
   Admission)`. The extension's docs/plans/sector-short-names.md.
 - **Shorten names**: on a venue whose saved codes are long (`Section 101`), shows what the short names
   would be, which codes merge (two that read the same short become one, the one that stays keeps its

@@ -17,7 +17,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { lek, money, win, ago, fromToday, plural } from '../lib/fmt.js';
+  import { lek, money, win, ago, fromToday, plural, codeText } from '../lib/fmt.js';
   import { byNearest, tone, pipelineOf, spentBySeller } from '../lib/model.js';
   import { PLATS } from '../lib/vgview.js';
   import MarketChip from '../ui/MarketChip.svelte';
@@ -172,7 +172,7 @@
           <div class="row static held">
             <span class="dot"></span>
             <span class="grow">
-              <span class="title">{l.code} <span class="muted num">× {l.tickets}{l.wholeTickets > l.tickets ? ` of ${l.wholeTickets}` : ''}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if} <span class="pill accent">listed by {l.heldBy || 'a teammate'}</span></span>
+              <span class="title">{codeText(l.code, l.section)} <span class="muted num">× {l.tickets}{l.wholeTickets > l.tickets ? ` of ${l.wholeTickets}` : ''}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if} <span class="pill accent">listed by {l.heldBy || 'a teammate'}</span></span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'} · your tickets on {l.heldBy ? `${l.heldBy}'s` : 'their'} listing</span>
             </span>
             {#if l.ownMoney && !l.ownMoney.missing}
@@ -184,7 +184,7 @@
           <button class="row" class:others={pt && !(pt.own > 0)} onclick={() => router.openSheet({ kind: 'listing', id: l.id, tab: l.money && l.money.missing === 'buy' ? 'money' : null })}>
             <span class="dot {l.reqStatus ? tone(l.reqStatus) : ''}"></span>
             <span class="grow">
-              <span class="title">{l.code} <span class="muted num">× {l.tickets ?? '?'}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if}{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
+              <span class="title">{codeText(l.code, l.section)} <span class="muted num">× {l.tickets ?? '?'}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if}{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'}{l.num ? ` · #${l.num}` : ''}</span>
             </span>
             {#if l.money && !l.money.missing}

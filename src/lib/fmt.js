@@ -5,6 +5,15 @@ export const lek = (n, signed) => SK.profit.formatLek(n, signed);
 export const money = (n, cur) => SK.profit.formatMoney(n, cur);
 export const win = x => SK.profit.winRateText(x);
 export const plural = (n, w) => SK.util.plural(n, w);
+/* A platform's section name as it is shown everywhere (owner 2026-12-11, the
+ * extension's docs/plans/sector-short-names.md S7): its short name ("General
+ * Admission" -> GA, "Section 104" -> 104). secTitle: the name itself, for the
+ * tooltip ('' when it is the same). codeText: what a listing, lot or sale is
+ * shown by: its sector's code, or with none (the code is then the platform's
+ * section name) the section by its short name. */
+export const secText = s => (s ? SK.layouts.display(String(s)).text || String(s) : '');
+export const secTitle = s => (s ? SK.layouts.display(String(s)).title : '');
+export const codeText = (code, section) => (code && code !== section ? String(code) : secText(section || code));
 
 /* a time as a start New event reads (SK.events.draftFromViagogo): this
  * device's day, "2026-11-12", with "T20:45" when it has a time of day */
