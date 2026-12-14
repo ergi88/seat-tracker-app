@@ -13,6 +13,10 @@ import { pull, supaDb } from './sync.js';
 import { buildView, scanKey } from './model.js';
 import { placeVenues } from './shapes.js';
 import { SK } from './sk.js';
+import { publishOnce } from './notes.js';
+import { updatedNow } from './whatsnew.js';
+import { APP_VERSION } from './version.js';
+import appChangelog from '../changelog.json' with { type: 'json' };
 
 const DEVICE_KEY = 'sk-app-device';
 const SYNC_MS = 15000;
@@ -125,6 +129,17 @@ class Store {
       try { this.mirror = placeVenues((await get('mirror:' + this.user.id)) || null); } catch (e) { this.mirror = null; }
     }
     await this.syncNow({ full: !this.mirror });
+    /* this version's changelog into the team's What's new, once (docs/plans/whats-new-and-notes.md §4) */
+    publishOnce({
+      version: APP_VERSION, entries: appChangelog.entries,
+      get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+      set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode: sent again next time */ } },
+      rpc: (fn, args) => must(supa.rpc(fn, args))
+    }).catch(() => { /* offline, or an older database: tried again next time */ });
+    /* "App updated to …", once per version (never on a first use) */
+    if (updatedNow()) {
+      this.toast(`App updated to ${APP_VERSION}`, { ms: 8000, action: { label: "What's new", run: () => { location.hash = '#/whatsnew'; } } });
+    }
   }
 
   async signIn(email, password) {

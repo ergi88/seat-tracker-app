@@ -26,6 +26,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # every note released first (npm run release on main): a push with notes waiting publishes nothing
+      - run: npm run release -- --check
       # the shared core must match what was copied from the extension (no hand edits)
       - run: npm test
       - run: npm run build

@@ -24,6 +24,8 @@ import '../shared/sk/core-stages.js';
 import '../shared/sk/core-whose.js';
 import '../shared/sk/core-ticketalerts.js';
 import '../shared/sk/core-update.js';
+import '../shared/sk/core-changes.js';
+import '../shared/sk/core-whatsnew.js';
 import '../shared/sk/sites-ebileta.js';
 import '../shared/sk/sites-efinity.js';
 import '../shared/sk/sites-posttick.js';

@@ -10,6 +10,8 @@
   import { canBadge, installed, permission, askPermission } from '../lib/badge.js';
 
   const v = $derived(store.view);
+  /* the newest extension version the team has released (What's new) */
+  const latestExt = $derived(((v && v.whatsNew) || []).find(e => e.product === 'extension')?.version || '');
   const s = $derived(v ? v.settings : null);
   const theme = $derived(store.deviceSettings.theme || 'system');
 
@@ -24,7 +26,8 @@
   function saveScore(key, raw, kind) {
     const n = Number(String(raw).replace(',', '.'));
     if (raw === '' || !Number.isFinite(n)) return;
-    const value = kind === 'pct' ? Math.min(50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
+    /* the margin can be up to 100% (shown + margin = listed), the cut up to 50% */
+    const value = kind === 'pct' ? Math.min(key === 'margin' ? 100 : 50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
     save({ vgScore: { [key]: value } }, 'Saved for the whole team');
   }
   async function rename(name) {
@@ -285,7 +288,7 @@
       <div class="group pad">
         <div class="limits">
           <label class="field"><span>Default margin %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="number" inputmode="decimal" min="0" max="100" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>viagogo cut %</span>
             <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>Profit weight</span>
@@ -324,7 +327,7 @@
           <button class="btn small" onclick={syncNow} disabled={syncing || !store.online}>{syncing ? 'Syncing…' : 'Sync now'}</button>
         </div>
         <div class="row static">
-          <span class="grow"><span class="title">Version {__APP_VERSION__}</span>
+          <span class="grow"><span class="title">App {__APP_VERSION__}{latestExt ? ` · Extension ${latestExt}` : ''}</span>
             <span class="sub">{store.update.ready ? 'A newer version is ready' : 'Built ' + builtAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + clock(builtAt.getTime())}</span></span>
           {#if store.update.ready}
             <button class="btn small primary" onclick={() => store.reloadApp()}>Update</button>
@@ -332,6 +335,11 @@
             <button class="btn small" onclick={() => store.checkForUpdate(false)} disabled={store.update.checking || !store.online}>{store.update.checking ? 'Checking…' : 'Check'}</button>
           {/if}
         </div>
+        <a class="row" href={href.whatsnew()}>
+          <span class="grow"><span class="title">What's new</span>
+            <span class="sub">Every version of the app and the extension: what changed and where</span></span>
+          <Icon name="chev" size={18} />
+        </a>
         <div class="row static">
           <span class="grow"><span class="title">Reload the app</span>
             <span class="sub">Starts it again, like refreshing a browser tab</span></span>

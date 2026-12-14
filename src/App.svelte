@@ -38,6 +38,9 @@
   import FeaturesSheet from './routes/FeaturesSheet.svelte';
   import NameSheet from './routes/NameSheet.svelte';
   import Venues from './routes/Venues.svelte';
+  import WhatsNew from './routes/WhatsNew.svelte';
+  import NotesSheet from './routes/NotesSheet.svelte';
+  import NotesButton from './ui/NotesButton.svelte';
 
   const route = $derived(router.route);
   const sheet = $derived(router.sheet);
@@ -84,10 +87,13 @@
       {:else if route.name === 'accounts'}<Accounts />
       {:else if route.name === 'venues'}<Venues />
       {:else if route.name === 'vg'}<VgScans id={route.arg} />
+      {:else if route.name === 'whatsnew'}<WhatsNew />
       {/if}
     {/key}
   </div>
   {#if route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts' && route.name !== 'venues'}<TabBar />{/if}
+  <!-- the Notes button (docs/plans/whats-new-and-notes.md §6): never over a sheet or the map -->
+  {#if !sheet && route.name !== 'map'}<NotesButton tabbar={route.name !== 'add' && route.name !== 'accounts' && route.name !== 'venues' && route.name !== 'whatsnew'} />{/if}
 
   {#if sheet}
     <div class="sheets" style:--safe-t={top}>
@@ -111,6 +117,7 @@
       {:else if sheet.kind === 'deposit'}<DepositSheet id={sheet?.id} currency={sheet?.currency} saleIds={sheet?.saleIds} />
       {:else if sheet.kind === 'handover'}<HandoverSheet key={sheet?.key} from={sheet?.from} id={sheet?.id} />
       {:else if sheet.kind === 'transfer'}<TransferSheet id={sheet?.id} />
+      {:else if sheet.kind === 'notes'}<NotesSheet page={sheet?.page} />
       {/if}
     {/key}
     </div>
