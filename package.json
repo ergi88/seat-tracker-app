@@ -1,7 +1,7 @@
 {
   "name": "seat-tracker-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "Seat Tracker on the phone: the team's requests, statuses, listings and sales, read from the same Supabase as the Chrome extension.",
   "scripts": {
