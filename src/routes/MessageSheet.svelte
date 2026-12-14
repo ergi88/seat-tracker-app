@@ -6,6 +6,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { messageTeam } from '../lib/actions.js';
+  import { secText } from '../lib/fmt.js';
 
   let { eventKey = null, section = '', to: only = null } = $props();
   const others = $derived(store.view ? store.view.team.filter(t => !t.me) : []);
@@ -32,7 +33,7 @@
 </script>
 
 <Sheet title={only && only.length === 1 ? `Message ${(others.find(t => t.userId === only[0]) || {}).name || 'a teammate'}` : 'Tell the team'}>
-  {#if ev || section}<p class="muted small">{ev ? `[${ev.num}] ${ev.info.name}` : ''}{section ? ` · Section ${section}` : ''}</p>{/if}
+  {#if ev || section}<p class="muted small">{ev ? `[${ev.num}] ${ev.info.name}` : ''}{section ? ` · Section ${secText(section)}` : ''}</p>{/if}
   <div class="to">
     {#each others as t (t.userId)}
       <label class="chip" class:on={to.includes(t.userId)}>

@@ -20,11 +20,24 @@
    * without spaces or case) it is the map of viagogo's last sales instead:
    * each section coloured by how many tickets sold there, darker for more,
    * with the count on it, and nothing of requests or free seats. A section
-   * with sales can be tapped then; `picked` (its code) is outlined. */
+   * with sales can be tapped then; `picked` (its code) is outlined.
+   *
+   * With `market` ({ byCode, range }, lib/vgview.js marketMapOf) it is the
+   * Market map (the extension's docs/plans/stubhub.md phase 3): each section
+   * coloured by its cheapest listing in dollars by quartile of the event's sections,
+   * cheap red to dear green (the owner's pick), with its listings count on
+   * it; a section with listings can be tapped.
+   *
+   * `groups` ([{ key, label, codes, tickets, count }], lib/names.js) are the
+   * team's tribune names (a viagogo name over several sections, core/names.js)
+   * that something sits on: your listings in seats mode, sales in Sales mode.
+   * Each is drawn on its group: its sections outlined together, the name and
+   * the count over them. */
   import { untrack } from 'svelte';
   import { SK } from '../lib/sk.js';
+  import { marketTone } from '../lib/vgview.js';
 
-  let { venue, event, requests = [], listings = [], minBlock = 0, cats = [], scans = {}, sold = null, picked = '', interactive = true, onpick = () => {} } = $props();
+  let { venue, event, requests = [], listings = [], minBlock = 0, cats = [], scans = {}, sold = null, market = null, picked = '', groups = [], interactive = true, onpick = () => {} } = $props();
 
   // svelte-ignore state_referenced_locally
   const [VX, VY, VW, VH] = venue.viewBox;            // a venue never changes under a mounted map
@@ -46,6 +59,19 @@
 
   const info = $derived.by(() => {
     const out = {};
+    if (market) {
+      for (const sec of venue.sections) {
+        const x = (market.byCode || {})[norm(sec.code)];
+        const n = x ? Number(x.listings) || 0 : 0;
+        out[sec.code] = {
+          sector: sectorByCode.get(norm(sec.code)) || null, free: n ? n : null, dots: [], tables: null, perTable: 0, wanted: 0,
+          fill: n ? marketTone(x.cheapest, market.range) : 'nosale', figs: !!(x && x.figures),
+          reqTone: null, reqCount: 0, held: false, tickets: 0, badge: null, dim: false, ticketsOf: '',
+          soldTip: x ? `${sec.code}: ${n} listing${n === 1 ? '' : 's'}${x.cheapest !== null ? `, from $${x.cheapest.toFixed(2)}` : ''}${x.figures ? ' (StubHub figures: outside its scan)' : ''}` : ''
+        };
+      }
+      return out;
+    }
     if (sold) {
       for (const sec of venue.sections) {
         const x = sold[norm(sec.code)];
@@ -114,6 +140,32 @@
     }
     return out;
   });
+
+  /* tribune names: the sections of each, and where its name goes (on the
+   * top edge of the group, so the sections' own codes and counts stay in
+   * sight), with a pill as wide as its text */
+  const boxOf = s => {
+    if (s.shape === 'rect' || s.shape === 'grid') return { x0: s.x, y0: s.y, x1: s.x + s.w, y1: s.y + s.h };
+    const xs = s.points.map(q => q[0]), ys = s.points.map(q => q[1]);
+    return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+  };
+  const drawnGroups = $derived((groups || []).map(g => {
+    const want = new Set((g.codes || []).map(norm));
+    const secs = venue.sections.filter(s => want.has(norm(s.code)));
+    if (!secs.length) return null;
+    const boxes = secs.map(boxOf);
+    const x = (Math.min(...boxes.map(b => b.x0)) + Math.max(...boxes.map(b => b.x1))) / 2;
+    const y = Math.min(...boxes.map(b => b.y0));
+    const size = Math.max(14, Math.min(26, Math.min(...secs.map(s => s.label.size || 16))));
+    const n = Number(g.tickets) || Number(g.count) || 0;
+    const text = `${g.label} · ${n}`;
+    const unit = market ? 'listing' : 'ticket';
+    const w = text.length * size * 0.62 + size;
+    return {
+      key: g.key, secs, x, y, size, text, w, h: size * 1.6,
+      title: `${g.label}: ${n} ${unit}${n === 1 ? '' : 's'} on ${secs.map(s => s.code).join(', ')}${sold ? ' (sold)' : market ? ' (for sale)' : ''}`
+    };
+  }).filter(Boolean));
 
   /* ---------------- pan and zoom ------------------------------------- */
 
@@ -273,7 +325,7 @@
   {/each}
 
   {#each venue.texts || [] as t}
-    <text x={t.x} y={t.y} font-size={t.size || 34} class="floor">{t.text}</text>
+    <text x={t.x} y={t.y} font-size={t.size || 34} class="floor" transform={t.rotate ? `rotate(${t.rotate} ${t.x} ${t.y})` : null}>{t.text}</text>
   {/each}
 
   {#if venue.pitch}
@@ -294,7 +346,7 @@
 
   {#each venue.sections as s (s.code)}
     {@const i = info[s.code]}
-    <g class="sec {i.fill}" class:dim={i.dim} class:pick={sold ? i.free !== null : !!i.sector} class:picked={!!picked && norm(picked) === norm(s.code)} data-code={s.code}>
+    <g class="sec {i.fill}" class:figs={i.figs} class:dim={i.dim} class:pick={sold || market ? i.free !== null : !!i.sector} class:picked={!!picked && norm(picked) === norm(s.code)} data-code={s.code}>
       {#if i.soldTip}<title>{i.soldTip}</title>{/if}
       {#if s.shape === 'grid'}
         {@const cw = s.w / s.cols}
@@ -354,6 +406,22 @@
       {/if}
     </g>
   {/each}
+
+  <!-- tribune names: on their group of sections, over everything else; taps go through -->
+  {#each drawnGroups as g (g.key)}
+    <g class="grp" class:sold={!!sold}>
+      <title>{g.title}</title>
+      {#each g.secs as s (s.code)}
+        {#if s.shape === 'rect' || s.shape === 'grid'}
+          <rect x={s.x} y={s.y} width={s.w} height={s.h} rx="4" class="grp-edge" />
+        {:else}
+          <polygon points={s.points.map(q => q.join(',')).join(' ')} class="grp-edge" />
+        {/if}
+      {/each}
+      <rect x={g.x - g.w / 2} y={g.y - g.h / 2} width={g.w} height={g.h} rx={g.h / 2} class="grp-pill" />
+      <text x={g.x} y={g.y} font-size={g.size} class="grp-n">{g.text}</text>
+    </g>
+  {/each}
 </svg>
 
 <style>
@@ -365,6 +433,8 @@
   .lines * { fill: none; stroke: rgba(255, 255, 255, .8); stroke-width: 2; }
 
   .sec .shape { stroke: var(--map-bg); stroke-width: 2; transition: opacity .2s; }
+  /* Market: StubHub's own figures, for a sector its scoped scan did not read */
+  .sec.figs .shape { stroke: var(--muted); stroke-dasharray: 5 4; }
   .sec.unread .shape { fill: var(--sec-unread); }
   .sec.zero .shape { fill: var(--sec-zero); }
   .sec.l1 .shape { fill: var(--sec-l1); }
@@ -377,6 +447,12 @@
   .sec.h2 .shape { fill: color-mix(in srgb, var(--s-low) 65%, var(--sec-zero)); }
   .sec.h3 .shape { fill: color-mix(in srgb, var(--s-bad) 70%, var(--s-low)); }
   .sec.h4 .shape { fill: var(--s-bad); }
+  /* the Market map: cheap red → dear green */
+  .sec.m1 .shape { fill: var(--s-bad); }
+  .sec.m2 .shape { fill: color-mix(in srgb, var(--s-low) 75%, var(--sec-zero)); }
+  .sec.m3 .shape { fill: color-mix(in srgb, var(--s-ok) 55%, var(--sec-zero)); }
+  .sec.m4 .shape { fill: var(--s-ok); }
+  .m1 .code, .m1 .free, .m4 .code, .m4 .free { fill: #fff; }
   .nosale .code { fill: var(--muted); font-weight: 500; }
   .h3 .code, .h3 .free, .h4 .code, .h4 .free { fill: #fff; }
   .sold-bg { fill: var(--sec-zero); }
@@ -424,4 +500,11 @@
   /* every request here is bought */
   .badge.held { fill: var(--s-bought); }
   .badge-n.held { fill: #fff; }
+  /* a tribune name over its sections */
+  .grp { pointer-events: none; }
+  .grp-edge { fill: none; stroke: var(--map-listing); stroke-width: 5; stroke-dasharray: 14 8; stroke-linejoin: round; }
+  .grp.sold .grp-edge { stroke: var(--s-bad); }
+  .grp-pill { fill: var(--map-listing); stroke: var(--map-bg); stroke-width: 2.5; }
+  .grp.sold .grp-pill { fill: var(--s-bad); }
+  .grp-n { fill: #fff; font-weight: 800; }
 </style>

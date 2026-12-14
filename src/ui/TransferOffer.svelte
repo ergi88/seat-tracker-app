@@ -6,7 +6,7 @@
   import { store } from '../lib/store.svelte.js';
   import { href } from '../lib/router.svelte.js';
   import { acceptTransfer, declineTransfer } from '../lib/actions.js';
-  import { money, plural, when } from '../lib/fmt.js';
+  import { money, plural, when, secText } from '../lib/fmt.js';
 
   let { o } = $props();
   const v = $derived(store.view);
@@ -26,7 +26,7 @@
     try { await declineTransfer(o.id); store.toast(`Declined: ${o.fromName} hears it`); }
     catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { busy = false; }
   }
-  const detail = $derived([o.section, o.seats ? `seats ${o.seats.replace(/row /g, 'R').replace(/seat /g, 'S')}` : '',
+  const detail = $derived([secText(o.section), o.seats ? `seats ${o.seats.replace(/row /g, 'R').replace(/seat /g, 'S')}` : '',
     Number(o.price) > 0 ? `paid ${money(o.price, o.currency)} each` : ''].filter(Boolean).join(' · '));
 </script>
 

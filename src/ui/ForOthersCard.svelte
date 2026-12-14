@@ -14,7 +14,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
-  import { lek, plural } from '../lib/fmt.js';
+  import { lek, plural, secText } from '../lib/fmt.js';
 
   const v = $derived(store.view);
   const mine = $derived((v && v.forOthers) || []);
@@ -28,10 +28,10 @@
   const itemText = i => {
     if (i.kind === 'sale') {
       const s = i.sale || {};
-      return `${s.eventTitle || s.title || 'viagogo sale'} · ${s.section || '?'} · ${i.units === i.total ? plural(i.units, 'ticket') : `${i.units} of ${i.total} tickets`} · sold ${longDate(i.on)}`;
+      return `${s.eventTitle || s.title || 'viagogo sale'} · ${secText(s.section) || '?'} · ${i.units === i.total ? plural(i.units, 'ticket') : `${i.units} of ${i.total} tickets`} · sold ${longDate(i.on)}`;
     }
     const l = i.lot || {};
-    return `${l.eventTitle || 'Lot'}${l.section ? ' · ' + l.section : ''} · ${plural(i.units, 'ticket')} sold outside viagogo · ${longDate(i.on)}`;
+    return `${l.eventTitle || 'Lot'}${l.section ? ' · ' + secText(l.section) : ''} · ${plural(i.units, 'ticket')} sold outside viagogo · ${longDate(i.on)}`;
   };
 </script>
 

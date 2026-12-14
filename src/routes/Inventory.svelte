@@ -30,7 +30,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs, startText } from '../lib/fmt.js';
+  import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs, startText, codeText } from '../lib/fmt.js';
   import { sumOf, stillCounted } from '../lib/lots.js';
   import { makeAllTickets } from '../lib/actions.js';
 
@@ -117,7 +117,8 @@
   }
   /* the seats each sale (and each sale outside viagogo) took, as noted on the lot */
   const soldSeats = lot => [...lot.sales.map(x => x.note), ...lot.other.map(x => x.seats)].map(x => String(x || '').trim()).filter(Boolean).join(', ');
-  const where = x => [x.code || x.section || '?', x.row ? `row ${x.row}` : ''].filter(Boolean).join(' · ');
+  /* a StubHub listing or sale says so, "SH" as the popup's pill (phase 3) */
+  const where = x => (x.market === 'stubhub' ? 'SH ' : '') + [codeText(x.code, x.section) || '?', x.row ? `row ${x.row}` : ''].filter(Boolean).join(' · ');
   /* whose a lot's tickets are when not all yours: "for Ana", "2 for Ana" */
   const forText = lot => (lot.forOthers || []).map(o => `${o.qty >= lot.qty ? '' : o.qty + ' '}for ${SK.whose.labelOf(o.who, v.names)}`).join(' · ');
   /* the lots teammates hold for you (read-only, lib/model.js held) */
@@ -283,7 +284,7 @@
               {#each g.lots as lot (lot.id)}
                 <button class="lot" onclick={() => router.openSheet({ kind: 'purchase', id: lot.id })}>
                   <span class="grow">
-                    <b>{lot.code || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}{#if !lot.mine} <span class="tag shared">shared · {lot.p.owner}'s lot</span>{:else if lot.shares && lot.shares.length} <span class="tag shared">shared</span>{/if}{#if lot.forOthers && lot.forOthers.length} <span class="tag for">{forText(lot)}</span>{/if}</b>
+                    <b>{codeText(lot.code, lot.p.section) || 'no section'}{lot.seats ? ` · ${lot.seats}` : ''} · {plural(lot.qty, 'ticket')}{#if lot.kind === 'tickets'} <span class="tag">PDF</span>{:else if lot.frozen} <span class="tag old">frozen</span>{/if}{#if !lot.mine} <span class="tag shared">shared · {lot.p.owner}'s lot</span>{:else if lot.shares && lot.shares.length} <span class="tag shared">shared</span>{/if}{#if lot.forOthers && lot.forOthers.length} <span class="tag for">{forText(lot)}</span>{/if}</b>
                     <small>{Number(lot.p.price) > 0 ? money(lot.p.price, lot.p.currency) + ' each' : lot.each !== null ? `${lek(lot.each)} each (price list)` : 'no price'} · {shortDate(lot.p.boughtOn)} · {lot.mine ? accountOf(lot.p.accountId) : `bought by ${lot.p.owner}`}</small>
                     <span class="minibar" aria-hidden="true">
                       <i class="sold" style:width="{pct(lot.sold, lot.qty)}%"></i>
@@ -330,7 +331,7 @@
             {@const o = ownOf(lot)}
             <div class="lot static">
               <span class="grow">
-                <b>{g.num ? `[${g.num}] ` : ''}{g.name} · {lot.code || 'no section'} · {plural(o.qty, 'ticket')} <span class="tag for">held by {lot.heldBy || 'a teammate'}</span></b>
+                <b>{g.num ? `[${g.num}] ` : ''}{g.name} · {codeText(lot.code, lot.p.section) || 'no section'} · {plural(o.qty, 'ticket')} <span class="tag for">held by {lot.heldBy || 'a teammate'}</span></b>
                 <small>{timeLine(g)} · {[o.sold ? `${o.sold} sold` : '', o.listed ? `${o.listed} listed` : '', o.free ? `${o.free} not listed` : '', o.unsold ? `${o.unsold} unsold` : ''].filter(Boolean).join(' · ') || 'nothing yet'}{o.costL !== null ? ` · ${lek(o.costL)} of its cost` : ''}</small>
                 <StatusCounts counts={lot.statuses} badges={lot.badges} />
               </span>

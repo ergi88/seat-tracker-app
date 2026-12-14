@@ -15,7 +15,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { saveHandover, dropHandover } from '../lib/actions.js';
-  import { lek, plural } from '../lib/fmt.js';
+  import { lek, plural, secText } from '../lib/fmt.js';
 
   let { key = null, from = null, id = null } = $props();
   const W = SK.whose;
@@ -62,7 +62,7 @@
   function toggle(ref) { const n = new Set(f.picked); if (n.has(ref)) n.delete(ref); else n.add(ref); f.picked = n; }
   const longDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'; };
   const itemTitle = i => (i.kind === 'sale' ? `${(i.sale && (i.sale.eventTitle || i.sale.title)) || 'viagogo sale'}` : `${(i.lot && i.lot.eventTitle) || 'Lot'} · sold outside viagogo`);
-  const itemSub = i => [i.kind === 'sale' ? (i.sale && i.sale.section) || '?' : (i.lot && i.lot.section) || '',
+  const itemSub = i => [i.kind === 'sale' ? secText(i.sale && i.sale.section) || '?' : secText(i.lot && i.lot.section),
     i.units === i.total ? plural(i.units, 'ticket') : `${i.units} of ${i.total} tickets`, `sold ${longDate(i.on)}`,
     i.final ? 'in the bank' : 'at today\'s rate'].filter(Boolean).join(' · ');
 

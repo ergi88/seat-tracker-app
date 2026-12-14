@@ -8,13 +8,17 @@
   import BuysCard from '../ui/BuysCard.svelte';
   import StockCard from '../ui/StockCard.svelte';
   import LastSales from '../ui/LastSales.svelte';
+  import NamesCheck from '../ui/NamesCheck.svelte';
+  import { tribunesOf, onTribune } from '../lib/names.js';
   import { venueFor } from '../lib/venues.js';
   import { PERIODS, inPeriod, bySection, offMap as soldOffMap } from '../lib/sold.js';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { setArchived, deleteEvent, setStagePin } from '../lib/actions.js';
+  import { setArchived, deleteEvent, setStagePin, setEventListScan, listScanPages } from '../lib/actions.js';
   import { listScore } from '../lib/vgview.js';
+  import MarketChip from '../ui/MarketChip.svelte';
+  import { untrack } from 'svelte';
   import { ago, clock, plural, fromToday, longDay, when } from '../lib/fmt.js';
 
   let { key } = $props();
@@ -56,6 +60,13 @@
     try { localStorage.setItem(TAB_KEY, k); } catch (e) { /* this visit only */ }
     if (stuck && sc && anchor) requestAnimationFrame(() => { sc.scrollTop += anchor.getBoundingClientRect().top - stuckAt; });
   }
+  /* bring the tabs to the top, stuck under the bar (Map them) */
+  function toTabs() {
+    const sc = strip && strip.closest('.scroll');
+    if (!sc || !anchor) return;
+    const stuckAt = parseFloat(getComputedStyle(strip).top) + sc.getBoundingClientRect().top;
+    sc.scrollTo({ top: sc.scrollTop + anchor.getBoundingClientRect().top - stuckAt, behavior: 'smooth' });
+  }
   /* the tab shown: an event with no ticket site has no Requests tab */
   const cur = $derived(hand && tab === 'requests' ? 'buy' : tab);
   const TABS = $derived(ev ? [['requests', 'Requests', open.length], ['buy', 'Buy', ev.buys.total], ['sectors', 'Sectors', ev.sectors.length], ['sold', 'Sold', ev.lastSales.length]]
@@ -81,9 +92,12 @@
   /* tickets and sales per section: the tracked sector's code, else viagogo's own name */
   const soldBySection = $derived(bySection(soldList));
   const soldTickets = $derived(soldList.reduce((n, s) => n + (Number(s.tickets) || 0), 0));
-  /* sold in a section the map does not draw */
-  const offMap = $derived(soldOffMap(soldList, venue).length);
+  /* sold in a section the map does not draw (a tribune name is drawn on its group) */
+  const offMap = $derived(soldOffMap(soldList, venue).filter(s => !onTribune(ev, s)).length);
   const myListings = $derived(v ? v.listings.filter(l => l.eventKey === key) : []);
+  /* tribune names (several sectors, core/names.js): your listings and the sales on each, drawn on its group */
+  const listedGroups = $derived(tribunesOf(ev, myListings));
+  const soldGroups = $derived(tribunesOf(ev, soldList));
 
   /* sectors: the searched ones, else the ones with free seats or wanted */
   const sectors = $derived.by(() => {
@@ -107,6 +121,83 @@
   /* the score stored with its newest viagogo scan */
   const stored = $derived(ev && ev.vgScans ? listScore(ev.vgScans) : null);
   const storedPlus = $derived(!!(ev && ev.vgScans && ev.vgScans.latest && ev.vgScans.latest.summary && ev.vgScans.latest.summary.score && ev.vgScans.latest.summary.score.plus));
+
+  /* ---------------- automatic scans ----------------
+   * The extension's docs/plans/listing-scans.md: PCs scan the event's
+   * viagogo and StubHub pages in a background tab on a schedule. Here: how
+   * often (its own, or the team's), what the scans read (D4, D5, D16, D27),
+   * and which of its pages are on the schedule (D35: a page joins once
+   * someone scans it by hand in the PC drawer). */
+  const LS = SK.listScan;
+  let lsBusy = $state(false);
+  let picking = $state(null);            // the sectors being picked (a Set of codes), or null
+  let pickQ = $state('');
+  let enrolled = $state(null);           // listScanPages' answer, null until read
+  let enrolledFailed = $state(false);
+  const pagesSig = $derived(ev && ev.listScan ? ev.listScan.pages.map(p => p.market + ':' + p.ids.join(',')).join('|') : '');
+  $effect(() => {
+    const k = key;
+    if (!pagesSig) { enrolled = []; return; }
+    let gone = false;
+    enrolledFailed = false;
+    untrack(() => listScanPages(k)
+      .then(x => { if (!gone) enrolled = x; })
+      .catch(() => { if (!gone) { enrolled = null; enrolledFailed = true; } }));
+    return () => { gone = true; };
+  });
+  const enrolledOf = (market, id) => (enrolled ? enrolled.find(p => p.market === market && p.id === id) || null : null);
+  const everyValue = $derived(ev && ev.listScan ? (ev.listScan.setting.every === null ? 'team' : String(ev.listScan.setting.every)) : 'team');
+  const scopeShown = $derived(picking ? 'picked' : ev && ev.listScan ? ev.listScan.setting.scope : 'all');
+  const scopeOption = k => (k === 'picked' ? (ev.listScan.setting.scope === 'picked' ? `Picked sectors (${ev.listScan.setting.codes.length})` : 'Pick sectors…') : LS.SCOPE_LABELS[k]);
+  function lsSaid(s) {
+    const min = LS.minutesOf({ extra: { listScan: s } }, v.settings);
+    if (!min) return `Automatic scans of #${ev.num} are off`;
+    return `Automatic scans of #${ev.num}: ${LS.everyText(min, s.every === null)} · ${s.scope === 'picked' ? `${s.codes.length} picked` : LS.SCOPE_LABELS[s.scope].toLowerCase()}`;
+  }
+  async function lsSave(change) {
+    lsBusy = true;
+    try {
+      const s = await setEventListScan(key, change);
+      store.toast(lsSaid(s));
+      return true;
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); return false; } finally { lsBusy = false; }
+  }
+  const setEvery = val => lsSave({ every: val === 'team' ? null : Number(val) });
+  function setScope(k) {
+    if (k === 'picked') { openPick(); return; }
+    picking = null;
+    lsSave({ scope: k });
+  }
+  function openPick() {
+    pickQ = '';
+    picking = new Set(ev.listScan.setting.scope === 'picked' ? ev.listScan.setting.codes.map(c => SK.util.normKey(c)) : []);
+  }
+  function togglePick(codes, on) {
+    const n = new Set(picking);
+    for (const c of codes) { const k = SK.util.normKey(c); if (on) n.add(k); else n.delete(k); }
+    picking = n;
+  }
+  async function savePick() {
+    const codes = ev.sectors.filter(s => picking.has(SK.util.normKey(s.code))).map(s => s.code);
+    if (!codes.length) { store.toast('Pick at least one sector.', { tone: 'bad' }); return; }
+    if (await lsSave({ scope: 'picked', codes })) picking = null;
+  }
+  /* the sectors to pick from, by their venue's stand (no stand last) */
+  const standOf = $derived(ev ? LS.standsOf(ev, ev.venue) : {});
+  const pickGroups = $derived.by(() => {
+    if (!picking || !ev) return [];
+    const k = SK.util.normKey(pickQ);
+    const by = new Map();
+    for (const s of ev.sectors) {
+      if (k && !SK.util.normKey(`${s.code} ${s.name}`).includes(k)) continue;
+      const st = standOf[s.code] || '';
+      if (!by.has(st)) by.set(st, []);
+      by.get(st).push(s);
+    }
+    const num = (a, b) => String(a).localeCompare(String(b), 'en', { numeric: true });
+    return [...by.entries()].sort(([a], [b]) => (a ? 0 : 1) - (b ? 0 : 1) || num(a, b))
+      .map(([stand, list]) => ({ stand, list: list.sort((a, b) => num(a.code, b.code)) }));
+  });
 
   async function archive() {
     try {
@@ -172,6 +263,7 @@
     <div class="chips">
       {#if ev.vgEventId}<a class="chip sell" href={'https://www.viagogo.com/E-' + ev.vgEventId} target="_blank" rel="noopener" title="This event's page on viagogo">viagogo event <Icon name="external" size={14} /></a>{/if}
       {#if ev.sellUrl}<a class="chip sell" href={ev.sellUrl} target="_blank" rel="noopener" title="viagogo's own Sell page for this event">Sell on viagogo <Icon name="external" size={14} /></a>{/if}
+      {#if ev.shSellUrl}<a class="chip sell" href={ev.shSellUrl} target="_blank" rel="noopener" title="StubHub's own Sell page for this event">Sell on StubHub <Icon name="external" size={14} /></a>{/if}
       <!-- Features per event: your checklist (watch seats, alerts, viagogo reminder and pushes) -->
       <button class="chip feat" class:on={ev.features && ev.features.any} type="button" onclick={() => router.openSheet({ kind: 'features', eventKey: key })}
         title="Your features on this event: watch its seats, its alerts, the viagogo reminder and pushes">{#if ev.features && ev.features.any}<Icon name="check" size={14} />{/if} Features</button>
@@ -205,23 +297,95 @@
       <div class="banner low"><span>{#each ev.warnings as w}<span class="warn-line">{w}</span>{/each}
         <button class="btn small" onclick={() => router.openSheet({ kind: 'event', eventKey: key })}>Edit event</button></span></div>
     {/if}
+    {#if ev.namesWarning}
+      <!-- the team's section names: viagogo names no sector is known for (the Sectors tab maps them) -->
+      <div class="banner low names-warn"><span>{ev.namesWarning}: their listings count in no sector.
+        <button class="btn small" onclick={() => { pick('sectors'); requestAnimationFrame(toTabs); }}>Map them</button></span></div>
+    {/if}
     {#if ev.notes}<p class="notes">{ev.notes}</p>{/if}
 
     {#if venue}
       <a class="stadium" href={href.map(key)} aria-label="Open the {venue.name} map">
-        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} interactive={false} /></div>
+        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} groups={listedGroups} interactive={false} /></div>
         <div class="cap"><span><b>{venue.name}</b><span class="muted small">Free seats, your requests and listings by section</span></span><span class="open">Open map <Icon name="chev" size={16} /></span></div>
       </a>
     {/if}
 
-    <!-- the team's stored scans of its viagogo page (from the PC drawers), and its daily records -->
-    {#if ev.vgScans}
+    <!-- the team's stored scans of its viagogo and StubHub pages (from the PC drawers), and their daily records -->
+    {#if ev.vgScans || ev.shScans}
       <div class="group vgscans">
-        <a class="row" href={href.vg(ev.vgScans.vgEventId)}>
-          <span class="grow"><span class="title">viagogo listings</span>
-            <span class="sub">{#if ev.vgScans.latest}stored {when(ev.vgScans.latest.at)} · {plural(ev.vgScans.latest.listings, 'listing')}{ev.vgScans.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(ev.vgScans.days.length, 'daily record')}{/if}</span></span>
-          <Icon name="chev" size={18} />
-        </a>
+        {#each [ev.vgScans, ev.shScans].filter(Boolean) as g (g.key)}
+          <a class="row" href={href.vg(g.key)}>
+            <span class="grow"><span class="title">{g.platform} listings</span>
+              <span class="sub">{#if g.latest}stored {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{g.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(g.days.length, 'daily record')}{/if}</span></span>
+            <Icon name="chev" size={18} />
+          </a>
+        {/each}
+      </div>
+    {/if}
+
+    <!-- automatic scans: how often PCs scan its viagogo and StubHub pages, and what they read -->
+    {#if ev.listScan && ev.listScan.pages.length}
+      {@const L = ev.listScan}
+      <div class="group autoscan">
+        <div class="as-head">
+          <b>Automatic scans</b>
+          <span class="muted small">{ev.status === 'cancelled' ? 'not while cancelled' : L.every ? L.everyText : 'off'}{L.lastAt ? ` · last stored ${ago(L.lastAt)}${L.lastBy ? ' by ' + L.lastBy : ''}` : ''}</span>
+        </div>
+        <div class="as-two">
+          <label class="field"><span>How often</span>
+            <select class="input" value={everyValue} onchange={e => setEvery(e.currentTarget.value)} disabled={lsBusy}>
+              <option value="team">Team default ({LS.everyText(LS.teamMinutes(v.settings))})</option>
+              {#each LS.EVERY_CHOICES as n (n)}<option value={String(n)}>{n ? LS.everyText(n).replace(/^every/, 'Every') : 'Off'}</option>{/each}
+            </select></label>
+          <label class="field"><span>What they read</span>
+            <select class="input" value={scopeShown} onchange={e => setScope(e.currentTarget.value)} disabled={lsBusy}>
+              {#each LS.SCOPES as k (k)}<option value={k}>{scopeOption(k)}</option>{/each}
+            </select></label>
+        </div>
+        {#if L.setting.scope === 'picked' && !picking}
+          <p class="small as-line">{SK.listScan.scopeText({ kind: 'picked', codes: L.setting.codes })} <button class="btn small" onclick={openPick} disabled={lsBusy}>Sectors…</button></p>
+        {/if}
+        {#if L.setting.scope === 'stands' && !L.stands}
+          <p class="small muted as-line">Its venue has no stands yet: give its sections their stands in the venue (Settings → Venues) for this to read anything.</p>
+        {/if}
+        {#if picking}
+          <div class="as-pick">
+            {#if !ev.sectors.length}
+              <p class="small muted">This event has no sectors to pick: give its venue its sections first.</p>
+            {:else}
+              <input class="input" type="search" placeholder="Search a sector" bind:value={pickQ} />
+              <div class="as-list">
+                {#each pickGroups as g (g.stand)}
+                  {@const all = g.list.every(s => picking.has(SK.util.normKey(s.code)))}
+                  <label class="as-stand"><input type="checkbox" checked={all} onchange={e => togglePick(g.list.map(s => s.code), e.currentTarget.checked)} /> {g.stand || 'No stand'} <span class="muted">({g.list.length})</span></label>
+                  {#each g.list as s (s.id)}
+                    <label class="as-sec"><input type="checkbox" checked={picking.has(SK.util.normKey(s.code))} onchange={e => togglePick([s.code], e.currentTarget.checked)} /> <b>{s.code}</b>{#if s.name && s.name !== s.code} <span class="muted">{s.name}</span>{/if}</label>
+                  {/each}
+                {:else}
+                  <p class="small muted">No sector matches "{pickQ.trim()}".</p>
+                {/each}
+              </div>
+            {/if}
+            <div class="as-actions">
+              <span class="muted small grow">{plural(picking.size, 'sector')} picked</span>
+              <button class="btn small" onclick={() => (picking = null)} disabled={lsBusy}>Cancel</button>
+              <button class="btn small primary" onclick={savePick} disabled={lsBusy || !ev.sectors.length}>Save</button>
+            </div>
+          </div>
+        {/if}
+        {#each L.pages as p (p.market)}
+          {#each p.ids as id (id)}
+            {@const en = enrolledOf(p.market, id)}
+            <div class="as-page">
+              <MarketChip market={p.market} />
+              <span class="grow">
+                <span>{id} · {p.why ? `skipped: ${p.why}` : p.text}</span>
+                <span class="muted small">{en ? (en.enrolled ? `on the schedule since ${when(en.since)}` : 'Not on the schedule yet: scan it once by hand in the extension to start') : enrolledFailed ? 'Whether it is on the schedule could not be read' : ''}</span>
+              </span>
+            </div>
+          {/each}
+        {/each}
       </div>
     {/if}
 
@@ -281,7 +445,7 @@
         </div>
         {#if venue}
           <a class="sold-map" href={href.map(key, 'sold')} aria-label="Open the sales map: tap a section for its sales">
-            <div class="pic"><StadiumMap {venue} event={ev} sold={soldBySection} interactive={false} /></div>
+            <div class="pic"><StadiumMap {venue} event={ev} sold={soldBySection} groups={soldGroups} interactive={false} /></div>
             <div class="cap">
               <span><b>{plural(soldTickets, 'ticket')} in {plural(soldList.length, 'sale')}</b>
                 <span class="muted small">Tickets sold per section, darker for more{offMap ? ` · ${offMap} not on the map` : ''} · tap to pick a section</span></span>
@@ -300,6 +464,7 @@
       {/if}
     {:else}
       <div class="sectors-tab">
+        <NamesCheck {ev} />
         <input class="input" type="search" placeholder="Find a sector (E106, tribuna…)" bind:value={q} enterkeyhint="search" />
         <div class="group sectors">
           {#each sectors as s (s.id)}
@@ -357,6 +522,18 @@
   .cap > span:first-child { display: grid; }
   .open { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-weight: 650; font-size: 14px; white-space: nowrap; }
   .vgscans { margin-top: 12px; }
+  .autoscan { margin-top: 12px; padding: 12px 14px; display: grid; gap: 10px; }
+  .as-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .as-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .as-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .as-pick { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .as-list { max-height: 320px; overflow: auto; display: grid; gap: 2px; }
+  .as-stand { font-weight: 650; margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+  .as-sec { display: flex; align-items: center; gap: 6px; padding-left: 18px; font-size: 14px; }
+  .as-actions { display: flex; align-items: center; gap: 8px; }
+  .as-actions .grow { flex: 1; }
+  .as-page { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; border-top: 1px solid var(--line); padding-top: 8px; }
+  .as-page .grow { display: grid; flex: 1; min-width: 0; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
   .stage-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 12px 2px 0; font-size: 14px; }
   .stage-line .lane-review, .stage-line .lane-passed { color: var(--muted); }
@@ -371,6 +548,8 @@
   .feat-line { margin: 8px 2px 0; font-size: 13px; color: var(--muted); }
   .warn-line { display: block; }
   .warn-line + .btn, .warn-line:last-of-type + .btn { margin-top: 8px; }
+  .names-warn { margin-top: 12px; }
+  .names-warn .btn { margin-left: 6px; }
   .notes { margin: 12px 4px 0; white-space: pre-wrap; color: var(--muted); font-size: 14px; }
   .in-use { margin-top: 18px; }
   .twin { margin-top: 28px; }

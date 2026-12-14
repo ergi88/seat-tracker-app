@@ -136,3 +136,27 @@ test('stored viagogo scans say who stored them (userId), for the Not scanned lat
   assert.equal(m.vgScans['9'].userId, ME);
   assert.equal(m.vgScans['9'].by, 'Office PC');
 });
+
+/* ---------------- the extension's docs/plans/stubhub.md phase 5 ---------------- */
+
+test('phase 5: Not scanned lately covers the event\'s StubHub link too, apart from a viagogo scan of the same number', () => {
+  const m = mirror([[ME, HAND, { vgStale: true }]]);
+  m.events[HAND] = Object.assign({}, m.events[HAND], { links: m.events[HAND].links.concat([{ market: 'stubhub', id: '107524102', url: 'https://www.stubhub.ie/x/event/107524102/' }]) });
+  const at = NOW - 5 * 3600e3;
+  m.vgScans = { s1: { dbId: 's1', market: 'stubhub', eventId: '107524102', at, by: 'PC 2' }, s2: { dbId: 's2', market: 'viagogo', eventId: '161600003', at: NOW - 60000, by: 'PC 1' } };
+  const v = view(m);
+  assert.deepEqual(v.stale.map(r => [r.market, r.vgEventId]), [['stubhub', '107524102']], 'viagogo\'s was stored a minute ago');
+  assert.match(v.stale[0].text, /^\[4\] Kosovo vs Sweden · StubHub 107524102 · last stored 5 h ago by PC 2$/);
+  assert.equal(v.stale[0].url, 'https://www.stubhub.ie/x/event/107524102/');
+  m.vgScans.s1 = Object.assign({}, m.vgScans.s1, { market: 'viagogo', eventId: '107524102', at: NOW });
+  assert.match(view(m).stale[0].text, /StubHub 107524102 · never stored$/, 'a viagogo scan of the same number is not StubHub\'s');
+});
+
+test('phase 5: the Marketplace boxes run on a StubHub link alone; Last sale needs viagogo', () => {
+  const m = mirror([[ME, HAND, { vgSales: true }]]);
+  m.events[HAND] = Object.assign({}, m.events[HAND], { links: [{ market: 'stubhub', id: '107524102', url: '' }] });
+  const mine = eventOf(view(m), HAND).features.mine;
+  assert.equal(mine.vgSales.state, 'running');
+  assert.equal(mine.lastSale.state, 'cannot');
+  assert.equal(SK.features.GROUPS.map(g => g.label).join('|'), 'Seats on the ticket site|Marketplace');
+});

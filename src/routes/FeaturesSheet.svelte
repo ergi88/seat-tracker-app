@@ -4,7 +4,8 @@
    * drawer's (ui/components.js featuresForm). A tick turns a feature on for
    * this event with no request needed: the work runs for the whole team, the
    * alerts come only to the people who ticked. A box that can't run here (no
-   * ticket site, no viagogo link) can't be ticked; one already ticked can be
+   * ticket site; no viagogo or StubHub link for the Marketplace boxes, the
+   * extension's docs/plans/stubhub.md phase 5) can't be ticked; one already ticked can be
    * unticked. Each box says whether it runs, and why not, with its fix. */
   import Sheet from '../ui/Sheet.svelte';
   import Icon from '../ui/Icon.svelte';

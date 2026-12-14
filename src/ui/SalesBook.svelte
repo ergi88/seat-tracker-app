@@ -16,11 +16,13 @@
    * greyed. A teammate's sale of your tickets (read-only) says who sold it
    * and counts your share, "With Sam" until Sam hands the money over. */
   import { SK } from '../lib/sk.js';
-  import { lek, money, win, fromToday, eventDate, soldDate, saleRefs } from '../lib/fmt.js';
+  import { lek, money, win, fromToday, eventDate, soldDate, saleRefs, ago } from '../lib/fmt.js';
   import { byNearest } from '../lib/model.js';
+  import { namesShown } from '../lib/vgview.js';
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import EventName from './EventName.svelte';
+  import MarketChip from './MarketChip.svelte';
 
   /* sales: the ones shown (the search may hide some); every: all of yours,
    * for the numbers and the ticked ones, so a search never changes them */
@@ -146,6 +148,7 @@
     <span class="body">
       <span class="l1">
         <span class="sd num" title={s.soldAt ? `Sold ${fmtDate(s.soldAt, true)}` : 'The day it sold'}>{soldDate(s)}</span>
+        {#if s.market === 'stubhub'}<MarketChip market="stubhub" />{/if}
         <span class="sq">{[withSection ? s.section : '', `${s.tickets || '?'} tkt`, s.row ? 'row ' + s.row : '', s.seats ? 'seats ' + s.seats : ''].filter(Boolean).join(' · ')}</span>
         <span class="sp num">{money(s.amount, s.currency)}</span>
       </span>
@@ -167,7 +170,7 @@
           <span>Sold {s.soldAt ? fmtDate(s.soldAt, true) : s.soldOn ? `${fmtDate(s.soldOn)}${s.market === 'stubhub' ? '' : ' (no time yet: Rescan all on a PC\'s My Sales)'}` : '—'}</span>
           {#if s.readOnly}<span>{s.heldBy || 'A teammate'} sold {s.tickets} of {s.wholeTickets ?? s.tickets} ticket{(s.wholeTickets ?? s.tickets) === 1 ? '' : 's'} of yours: what is shown is your share{s.stage === 'to_pass_on' ? `, with ${s.heldBy || 'them'} until handed over (Money → Others selling for you)` : ''}</span>{/if}
           {#if pt}<span>{pt.parts.map(x => `${x.units} ticket${x.units === 1 ? '' : 's'} ${SK.whose.labelOf(x.who, names)}'s`).join(' · ')}: sold for them. {pt.own > 0 ? `Your share (${pt.ownUnits} of ${pt.total}) is in your totals` : 'None of it is in your totals'}.</span>{/if}
-          {#if s.market === 'stubhub'}<span>StubHub order {String(s.id).slice(3)}, typed by hand (Paid on its listing)</span>{/if}
+          {#if s.market === 'stubhub'}<span>StubHub order {String(s.id).slice(3)}, {s.seenBy && s.seenBy !== 'app' ? `read on StubHub ${ago(s.seenAt)}` : 'typed in the app'} (Paid on its listing)</span>{/if}
           <span>{s.status || 'status unknown'}{s.when ? ` · event ${fmtDate(s.when, true)}` : ''}</span>
           <span>{s.buy ? `Bought at ${money(s.buy.amount, s.buy.currency)} a ticket (${s.buy.source || 'buy price'})` : 'No buy price known: type one on the extension\'s sales drawer'}</span>
           {#if m.missing === null}<span>Sold {lek(m.payoutL)} − spent {lek(m.costL)} = {lek(m.profitL, true)} · {win(m.winRate)}</span>
@@ -232,16 +235,18 @@
       {#if viewOf(e) === 'all'}
         <div class="list">{#each e.all as s (s.id)}{@render saleRow(s, true)}{/each}</div>
       {:else}
+        <!-- each section by its short name; two that read the same say which (the extension's sector-short-names.md) -->
+        {@const nm = namesShown(e.sections.map(x => x.section))}
         {#each e.sections as sec (sec.section)}
           {@const k = e.key + '|' + sec.section}
           {@const so = openSec.has(k) || selecting}
           <div class="sec" class:open={so}>
             <div class="sechead">
               {#if selecting}
-                <button class="tickbtn" onclick={() => pickAll(sec.sales)} aria-label="Select every sale in {sec.section}">{@render check(allPicked(sec.sales), somePicked(sec.sales))}</button>
+                <button class="tickbtn" onclick={() => pickAll(sec.sales)} aria-label="Select every sale in {nm(sec.section).text}">{@render check(allPicked(sec.sales), somePicked(sec.sales))}</button>
               {/if}
               <button class="sectop" onclick={() => (openSec = flip(openSec, k))} aria-expanded={so}>
-                <span class="caret" aria-hidden="true">▸</span><b>{sec.section}</b>
+                <span class="caret" aria-hidden="true">▸</span><b title={nm(sec.section).title}>{nm(sec.section).text}</b>
                 {@render sumLine(sec.total)}
               </button>
             </div>
