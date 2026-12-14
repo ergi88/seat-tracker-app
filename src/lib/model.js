@@ -8,6 +8,8 @@
  * no DOM.
  * ------------------------------------------------------------------ */
 import { SK } from './sk.js';
+import appChangelog from '../changelog.json' with { type: 'json' };
+import { mineCount } from './notes.js';
 import { lotsOf, buyOfLots } from './lots.js';
 import { splitOf } from './shares.js';
 import { sharedOf } from './shapes.js';
@@ -386,6 +388,15 @@ export function ticketsX(m, me, now = Date.now()) {
 }
 
 /* -> everything the screens need, for the signed-in person `me` */
+/* What's new (the extension's docs/plans/whats-new-and-notes.md §5): the
+ * team's versions of both products and this app's own changelog, with the
+ * shared notes fixed in each */
+export function whatsNewOf(m, bundled) {
+  const name = uid => ((m.profiles || {})[uid] || {}).displayName || '';
+  const notes = Object.values(m.notes || {}).map(n => ({ kind: n.kind, text: n.text, status: n.status, fixedIn: n.fixedIn, by: name(n.userId) }));
+  return SK.whatsnew.listOf({ rows: Object.values(m.changelog || {}), bundled: [bundled || appChangelog], notes });
+}
+
 export function buildView(m, me, opts = {}) {
   const now = opts.now || Date.now();
   const scans = opts.scans || {};
@@ -1117,6 +1128,11 @@ export function buildView(m, me, opts = {}) {
     fx: Object.assign({ day: today.day, rates: today.rates, manual: today.manual }, SK.profit.fxSource(today.day && (m.fxAt || {})[today.day])),
     /* a price in dollars at the team's rate of its day (docs/plans/stubhub.md phase 3: one list, both platforms) */
     toUsd: SK.lastSales.dollarsWith(m.fx, SK.settings.normalize(m.team || {}).fxOverride),
-    pulledAt: m.pulledAt || 0
+    pulledAt: m.pulledAt || 0,
+    /* What's new and the Notes button (docs/plans/whats-new-and-notes.md §5, §6) */
+    whatsNew: whatsNewOf(m),
+    notes: Object.values(m.notes || {}).filter(n => n.kind !== 'personal' || n.userId === me)
+      .map(n => Object.assign({}, n, { by: ownerName(n.userId), assigneeName: n.assignee ? ownerName(n.assignee) : '' })),
+    notesMine: mineCount(Object.values(m.notes || {}), me)
   };
 }

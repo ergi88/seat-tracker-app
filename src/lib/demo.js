@@ -140,6 +140,16 @@ export function demoMirror(now = Date.now()) {
     [MATE]: { displayName: 'Alex', settings: {}, snoozeUntil: 0 }
   };
   m.members = [{ userId: ME, email: 'me@example.com' }, { userId: MATE, email: 'mate@example.com' }];
+  /* What's new and Notes (docs/plans/whats-new-and-notes.md): one version from the team, three notes */
+  m.changelog = { 'extension 7.18.0': { product: 'extension', version: '7.18.0', released: day, items: [
+    { type: 'feature', where: 'extension', by: 'Sam', text: 'Every multiplier shows what the listing is listed at.' },
+    { type: 'feature', where: 'database', by: 'Sam', text: 'New tables for What\'s new and Notes.' }] } };
+  m.notes = {
+    nb: { id: 'nb', userId: MATE, kind: 'bug', text: 'Price labels overlap on small phones', assignee: ME, status: 'open', fixedIn: null, doneBy: null, doneAt: 0, page: '#/vg', appVersion: '1.0.0', createdAt: now - 2 * 3600000, updatedAt: now - 2 * 3600000 },
+    nd: { id: 'nd', userId: MATE, kind: 'bug', text: 'Price labels overlap on small phones', assignee: ME, status: 'done', fixedIn: 'extension 7.18.0', doneBy: ME, doneAt: now - 3600000, page: '#/vg', appVersion: '1.0.0', createdAt: now - 26 * 3600000, updatedAt: now - 3600000 },
+    ni: { id: 'ni', userId: ME, kind: 'idea', text: 'Sort sections by score', assignee: null, status: 'open', fixedIn: null, doneBy: null, doneAt: 0, page: '', appVersion: '1.0.0', createdAt: now - 5 * 3600000, updatedAt: now - 5 * 3600000 },
+    np: { id: 'np', userId: ME, kind: 'personal', text: 'Call the bank on Monday', assignee: null, status: 'open', fixedIn: null, doneBy: null, doneAt: 0, page: '', appVersion: '1.0.0', createdAt: now - 3600000, updatedAt: now - 3600000 }
+  };
   m.events = {
     'ebileta:2160': {
       key: 'ebileta:2160', num: 1, site: 'ebileta', siteId: '2160', title: 'Albania – Serbia - November 14, 2026, 20:45 - AIR ALBANIA STADIUM', date: '',

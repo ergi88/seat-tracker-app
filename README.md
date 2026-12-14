@@ -14,7 +14,7 @@ says so loudly when no PC is online. Phone alerts keep coming through **ntfy**, 
 | **Inventory** | the lots you bought, across all events: sold, listed, not listed yet, and the money. See [Inventory](#inventory) |
 | **Money** | your viagogo listings and sales with profit in lek, worked out exactly as in the extension, and the price calculator |
 | **Inbox** | the alerts sent to you this week, and team messages; send one with ✈ |
-| **Settings** (👤 on Now) | name, theme, ntfy topic + test, which alerts, quiet hours, defaults, buying accounts and limits, PCs, version |
+| **Settings** (👤 on Now) | name, theme, ntfy topic + test, which alerts, quiet hours, defaults, buying accounts and limits, PCs, **What's new**, the app's and the extension's versions ("App 1.0.0 · Extension 7.18.0") |
 
 How it behaves:
 - Swipe a request right to mark it done, or left to delete it (5 s to Undo).
@@ -855,6 +855,36 @@ The **Buy** tab of an event:
 limit of tickets per account for each site (the whole team's). The extension's eBileta checkout drawer
 fills the ticket holders from these accounts and adds the order as purchases.
 
+## Notes
+
+The round **Notes** button (bottom right, above the tabs; not on the map or over a sheet) is for
+writing things down without leaving the page: a **Bug**, an **Issue**, an **Idea** or a **Personal**
+note. Its number counts the open notes assigned to you.
+
+- **Bugs, issues and ideas are the team's**: everyone sees them. **Personal** notes only you see (the
+  database keeps it so), and they can't be assigned.
+- Each note keeps who wrote it, when, the app's version and the page it was written on (**Written on
+  #/…** goes back there).
+- **Assign to** a teammate, when writing or later, by anyone. **Mark done** asks **Fixed in**: a
+  released version of the app or the extension, or **Not yet released**; **Reopen** takes it back.
+  Done notes fold under **Done**.
+- Only the writer edits or deletes a note (**⋯**). The filters: **Mine** (open, assigned to you; the
+  sheet opens there when there are any), **All**, **Bugs**, **Issues**, **Ideas**, **Personal**.
+
+A shared note marked fixed in a version shows under that version in What's new, as **Fixed from
+Notes**.
+
+## What's new
+
+**Settings → What's new**: every released version of the app and the extension, newest first, with
+All / App / Extension. Each change says where it is (**Extension**, **App**, **Both** or **Database**)
+and who made it. The list comes from the team's database (the `changelog` table; the first phone on a
+new app version adds the app's own entry, `src/changelog.json`, through `changelog_add`) and from the
+app's own changelog, so it shows offline too.
+
+After the app updates, it says **App updated to 1.1.0** once, with **What's new**. The first time it
+runs on a phone it says nothing.
+
 ## What the app writes, and what it never writes
 
 It writes your requests, your settings and profile, mute, buy prices on your listings, team messages,
@@ -868,7 +898,8 @@ your buying accounts and lots (purchases, with where their tickets went and thei
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits and the listing scan interval (team
-settings), your own Features row
+settings), notes (your own; on a shared note anyone may assign it or mark it done, and the database's
+`check_note` holds the rest), the app's own changelog entry (only through `changelog_add`), your own Features row
 per event (`event_features`, never deleted: it goes with its event) and its two fixes (an event's own
 sweep setting back to the default; the team's last-sales scan list), the team's section names (only
 through `map_section_name`, `drop_section_name` and `add_section_names`, which read again what a
@@ -931,6 +962,26 @@ npm run icons              # redraws public/icons (needs Chrome)
 ```
 
 Demo mode exists only in `npm run dev`; the production build does not contain it.
+
+## Releasing the app
+
+The app has its own version (from 1.0.0), apart from the extension's. Branches never change it: every
+change adds a note to `changes/` instead (`changes/<who>-<short-name>.md`: `type` feature or fix,
+`where` app, both, extension or database, `by`, then one to three plain sentences about what someone
+using Seat Tracker sees). `npm test` fails on a branch that changes the app without one; the rules are
+in [CLAUDE.md](CLAUDE.md).
+
+```
+npm run release              # on main, with every branch merged
+npm run release -- --major   # the same, raising the major number
+```
+
+It refuses on any other branch or with uncommitted changes outside `changes/`. The notes pick the
+version (any feature: the next minor, only fixes: the next patch; the first release is 1.0.0), it goes
+into `package.json` and `package-lock.json`, the version's entry goes on top of `src/changelog.json`
+(never edit it by hand), the notes are deleted, and it commits **Release app X** and tags `app-vX`.
+Push `main` and the tag: that publishes the site. The deploy runs `npm run release -- --check` first
+and stops while notes are waiting, so a change never goes out without its version.
 
 ## Publish on GitHub Pages (free account: the repo must be public)
 

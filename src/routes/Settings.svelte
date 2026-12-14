@@ -10,6 +10,8 @@
   import { canBadge, installed, permission, askPermission } from '../lib/badge.js';
 
   const v = $derived(store.view);
+  /* the newest extension version the team has released (What's new) */
+  const latestExt = $derived(((v && v.whatsNew) || []).find(e => e.product === 'extension')?.version || '');
   const s = $derived(v ? v.settings : null);
   const theme = $derived(store.deviceSettings.theme || 'system');
 
@@ -325,7 +327,7 @@
           <button class="btn small" onclick={syncNow} disabled={syncing || !store.online}>{syncing ? 'Syncing…' : 'Sync now'}</button>
         </div>
         <div class="row static">
-          <span class="grow"><span class="title">Version {__APP_VERSION__}</span>
+          <span class="grow"><span class="title">App {__APP_VERSION__}{latestExt ? ` · Extension ${latestExt}` : ''}</span>
             <span class="sub">{store.update.ready ? 'A newer version is ready' : 'Built ' + builtAt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) + ' ' + clock(builtAt.getTime())}</span></span>
           {#if store.update.ready}
             <button class="btn small primary" onclick={() => store.reloadApp()}>Update</button>
@@ -333,6 +335,11 @@
             <button class="btn small" onclick={() => store.checkForUpdate(false)} disabled={store.update.checking || !store.online}>{store.update.checking ? 'Checking…' : 'Check'}</button>
           {/if}
         </div>
+        <a class="row" href={href.whatsnew()}>
+          <span class="grow"><span class="title">What's new</span>
+            <span class="sub">Every version of the app and the extension: what changed and where</span></span>
+          <Icon name="chev" size={18} />
+        </a>
         <div class="row static">
           <span class="grow"><span class="title">Reload the app</span>
             <span class="sub">Starts it again, like refreshing a browser tab</span></span>

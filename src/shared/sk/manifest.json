@@ -24,6 +24,8 @@
     "core/whose.js": "384a3ff6c8460e61407a45255dd94ac2a87317bcaaa0548462a0d8c8f15fe985",
     "core/ticketalerts.js": "6588e6da2ae053eb387dbb5653089802551e074b20875776b37bd75f29520fa4",
     "core/update.js": "c1753e656259a7dac8cc5242d8734f8f2acdf617373fcbacd776ee182314461d",
+    "core/changes.js": "4d94908b734a5128513a2a7b32e3f823072c8c78c74dcb18a94b0e1aa2a0d53f",
+    "core/whatsnew.js": "77626b6141aa296d67f9a1db5fb956515439426f06330bbf6a2e6dac8dc4877c",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
     "sites/posttick.js": "98992513e2537c79ba46daebe8f5e7a6c3697cb830a0eea3da266ba35fbe28c2"

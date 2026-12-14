@@ -39,6 +39,9 @@
 import { SK } from './sk.js';
 import { supa, must } from './supa.js';
 import { store } from './store.svelte.js';
+import { toNote } from './shapes.js';
+import { noteError, KINDS } from './notes.js';
+import { APP_VERSION } from './version.js';
 import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune, sectionsWithStands } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
 import { assignedOf, byPage, stillCounted } from './lots.js';
@@ -2664,3 +2667,68 @@ async function sweepPdfs(now = Date.now()) {
 /* the site's default (null clears it), or one event's own limit (null = back to the site's) */
 export const setSiteBuyLimit = (site, n) => saveSettings({ buyLimits: { [site]: Number(n) > 0 ? Number(n) : 0 } });
 export const setEventBuyLimit = (eventKey, n) => saveSettings({ eventBuyLimits: { [eventKey]: Number(n) > 0 ? Number(n) : 0 } });
+
+/* ---------------- Notes (the extension's docs/plans/whats-new-and-notes.md §6) ----------------
+ * Personal notes are their writer's alone; bug, issue and idea notes are the
+ * team's. The database (supabase/schema.sql check_note and its rules) decides
+ * who may change what; these only say it in plain words. */
+
+const noteSaid = e => {
+  if (e && e.network) throw e;
+  throw new Error(noteError(e && e.message));
+};
+const putNote = row => { const x = toNote(row); store.mutate(m => { (m.notes = m.notes || {})[x.id] = x; }); return x; };
+
+/* fields: { kind, text, assignee, page } */
+export async function addNote(fields) {
+  const userId = me();
+  const kind = KINDS.includes(fields && fields.kind) ? fields.kind : 'bug';
+  const text = String((fields && fields.text) || '').trim();
+  if (!text) throw new Error('Write something first.');
+  const assignee = kind === 'personal' ? null : (fields.assignee || null);
+  const row = await must(supa.from('notes').insert([{
+    user_id: userId, kind, body: text.slice(0, 4000), assignee, page: String(fields.page || '').slice(0, 300) || null, app_version: APP_VERSION
+  }]).select().single()).catch(noteSaid);
+  return putNote(row);
+}
+
+/* the writer only: { kind, text } */
+export async function editNote(id, fields) {
+  me();
+  const patch = {};
+  if (fields && KINDS.includes(fields.kind)) patch.kind = fields.kind;
+  if (fields && fields.text !== undefined) {
+    const text = String(fields.text || '').trim();
+    if (!text) throw new Error('Write something first.');
+    patch.body = text.slice(0, 4000);
+  }
+  if (patch.kind === 'personal') patch.assignee = null;
+  const row = await must(supa.from('notes').update(patch).eq('id', id).select().maybeSingle()).catch(noteSaid);
+  if (!row) throw new Error('That note is gone, or only the person who wrote it can change it.');
+  return putNote(row);
+}
+
+export async function deleteNote(id) {
+  me();
+  const rows = await must(supa.from('notes').delete().eq('id', id).select('id')).catch(noteSaid);
+  if (!rows || !rows.length) throw new Error('Only the person who wrote it can delete it.');
+  store.mutate(m => { delete (m.notes || {})[id]; });
+}
+
+/* anyone, on a shared note: userId or null (nobody) */
+export async function assignNote(id, userId) {
+  me();
+  const row = await must(supa.from('notes').update({ assignee: userId || null }).eq('id', id).select().maybeSingle()).catch(noteSaid);
+  if (!row) throw new Error('That note is gone.');
+  return putNote(row);
+}
+
+/* anyone, on a shared note: done (fixed in 'extension 7.18.0' / 'app 1.0.0' / null) or open again */
+export async function setNoteDone(id, done, fixedIn) {
+  me();
+  const patch = done ? { status: 'done', fixed_in: fixedIn || null } : { status: 'open', fixed_in: null };
+  const row = await must(supa.from('notes').update(patch).eq('id', id).select().maybeSingle()).catch(noteSaid);
+  if (!row) throw new Error('That note is gone.');
+  return putNote(row);
+}
+
