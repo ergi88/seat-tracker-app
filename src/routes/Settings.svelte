@@ -23,7 +23,8 @@
   function saveScore(key, raw, kind) {
     const n = Number(String(raw).replace(',', '.'));
     if (raw === '' || !Number.isFinite(n)) return;
-    const value = kind === 'pct' ? Math.min(50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
+    /* the margin can be up to 100% (shown + margin = listed), the cut up to 50% */
+    const value = kind === 'pct' ? Math.min(key === 'margin' ? 100 : 50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
     save({ vgScore: { [key]: value } }, 'Saved for the whole team');
   }
   async function rename(name) {
@@ -276,7 +277,7 @@
       <div class="group pad">
         <div class="limits">
           <label class="field"><span>Default margin %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="number" inputmode="decimal" min="0" max="100" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>viagogo cut %</span>
             <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>Profit weight</span>

@@ -225,7 +225,8 @@ export async function saveSettings(changes) {
   const parts = SK.settings.splitChanges(changes);
   if (Object.keys(parts.device).length) store.saveDeviceSettings(deepMerge(store.deviceSettings, parts.device));
   if (Object.keys(parts.team).length) {
-    const data = deepMerge(store.mirror.team || {}, parts.team);
+    /* a vgScore stored before × (1 + margin) is brought over first (core settings) */
+    const data = deepMerge(SK.settings.teamUpgraded(store.mirror.team || {}), SK.settings.patchUpgraded(parts.team));
     const row = await must(supa.from('team_settings').update({ data }).eq('id', 1).select().maybeSingle());
     store.mutate(m => { m.team = (row && row.data) || data; });
   }

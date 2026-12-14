@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, ME } from '../src/lib/demo.js';
-import { listingsOf, changesOf, timelineOf, standKey, daysTable, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection } from '../src/lib/vgview.js';
+import { listingsOf, changesOf, timelineOf, standKey, daysTable, scoreOf, teamListingsFor, listScore, sortGroups, SORTS, faceOfSection, multText, faceInfo, listedText, multTitle } from '../src/lib/vgview.js';
 import { sectorPriceOf } from '../src/lib/model.js';
 import { SK } from '../src/lib/sk.js';
 
@@ -131,7 +131,7 @@ const near = (a, b) => Math.abs(a - b) < 0.011;
 test('scans page: section and event scores from the price list', () => {
   const e = scoreOf(newer, scoreCtx());
   assert.equal(e.state, 'scored');
-  assert.deepEqual(e.margin, { pct: 0.0298, from: 'measured', n: 2, at: null }, 'measured on your two listings in the scan: $79 of $84, $61 of $61');
+  assert.deepEqual(e.margin, { pct: 0.0316, from: 'measured', n: 2, at: null }, 'measured on your two listings in the scan, as listed ÷ shown − 1: $84 for $79 (6.3%), $61 for $61 (0%)');
   const e102 = Object.values(e.sections).find(x => x.label === 'E102');
   assert.equal(e102.face, 3500, 'the typed price list beats the site\'s own price');
   assert.equal(e102.faceCur, 'ALL');
@@ -203,7 +203,26 @@ test('a learned price-list row: the app scores with the site\'s own price (listi
   assert.equal(p.source, 'learned');
   assert.equal(p.site && p.site.amount, 2500, 'the site\'s price kept beside it');
   ev.sectors[0].price = p;
-  assert.deepEqual(faceOfSection(ev, 'E106'), { amount: 2500, currency: 'ALL', split: true });
+  const f = faceOfSection(ev, 'E106');
+  assert.deepEqual([f.amount, f.currency, f.split, f.from], [2500, 'ALL', true, 'auto'], 'the site\'s range at its dearest');
+  assert.deepEqual(f.prices.map(p => p.amount), [2500, 2000], 'both ends of it, as labels (listing score 15.2)');
+});
+
+test('scans page: the team\'s price for a viagogo section (Save for team on a tracked event) is the one scored, the event\'s price beside it as a label (listing score 15.3)', () => {
+  const m = demoMirror(NOW);
+  m.events['ebileta:2160'].extra = { idSM: '900', viagogo: { events: ['albania-serbia'], sectors: { e102: '1' },
+    faces: { e102: { amount: 2000, currency: 'ALL', label: 'E102', by: 'u2', at: 1 } } } };
+  const v2 = buildView(m, ME, { now: NOW });
+  const ev2 = v2.events.find(e => e.key === 'ebileta:2160');
+  assert.equal(ev2.vgFaces && ev2.vgFaces.e102 && ev2.vgFaces.e102.amount, 2000, 'the event carries the team\'s section prices');
+  assert.deepEqual({ ...ev2.vgSectors }, { e102: '1' }, 'and the sections viagogo remembered');
+  const f = faceOfSection(ev2, 'E102');
+  assert.deepEqual([f.amount, f.currency, f.picked, f.from], [2000, 'ALL', true, 'team']);
+  assert.deepEqual(f.prices.map(p => p.amount), [3500], 'the price list\'s price stays its label');
+  const e = scoreOf(newer, Object.assign(scoreCtx(), { ev: ev2 }));
+  const e102 = Object.values(e.sections).find(x => x.label === 'E102');
+  assert.equal(e102.face, 2000, 'scored with the team\'s price');
+  assert.equal(e102.from, 'team');
 });
 
 test('scans page: a section priced only on a PC (face code, Use here) is scored from the face value stored with the scan (spec 8)', () => {
@@ -227,4 +246,50 @@ test('scans page: a section priced only on a PC (face code, Use here) is scored 
   assert.equal(after.priced, before.priced + 1, 'and counts as priced, as in the drawer');
   const priced = Object.keys(before.sections).find(x => before.sections[x].face !== null);
   assert.equal(after.sections[priced].face, before.sections[priced].face, 'a section the price list prices keeps the price list\'s');
+});
+
+test('scans page: a multiplier as a range over a section\'s several prices; its face value, why, and known prices as labels (listing score 15.2, 15.3)', () => {
+  assert.equal(multText({ mult: 1.43, range: [0.46, 1.9] }), 'x0.46–1.9', 'against the dearest and the cheapest');
+  assert.equal(multText({ mult: 1.43, range: null }), 'x1.4');
+  assert.equal(multText(null), '—');
+  const money = (n, c) => `${n} ${c}`;
+  assert.deepEqual(faceInfo({ face: 2000, faceCur: 'ALL', from: 'team', split: false, prices: [{ amount: 3500, currency: 'ALL' }] }, money),
+    { face: '2000 ALL', why: "the team's", labels: [{ text: '3500 ALL', on: false }] });
+  const split = faceInfo({ face: 165, faceCur: 'USD', from: 'auto', split: true, prices: [165, 90, 40].map(amount => ({ amount, currency: 'USD' })) }, money);
+  assert.equal(split.why, 'the dearest');
+  assert.deepEqual(split.labels.map(l => l.on), [true, false, false], 'the one in use marked');
+  assert.equal(faceInfo({ face: 50, faceCur: 'EUR', from: 'stored', split: false, prices: [] }, money).why, 'stored with the scan');
+  assert.equal(faceInfo({ face: null }, money), null);
+  assert.equal(faceInfo(null, money), null);
+});
+
+test('scans page: "$80 x1.8 ($100)" — what each listing is listed at, and how its multiplier is made (owner, 2026-12-13)', () => {
+  const money = (n, c) => `${c} ${Math.round(n * 100) / 100}`;
+  const r = { id: 'l1', sprite: '77', section: 'VIP A', price: 80, currency: 'USD' };
+  const S = { margin: { pct: 0.25, from: 'default', n: 0, at: null }, sections: { 77: { face: 50, faceCur: 'USD', from: 'auto', split: false } },
+    listings: { l1: { mult: 1.8, score: 80, plus: false, range: null } } };
+  const settings = { margin: 0.25, cut: 0.1 };
+  assert.equal(listedText(r, S, money), '(USD 100)', 'shown $80 + 25% margin');
+  assert.equal(listedText(Object.assign({}, r, { sold: true }), S, money), '', 'a sold listing: none');
+  assert.equal(listedText(r, null, money), '', 'no score worked out: none');
+  assert.deepEqual(multTitle(r, S, settings, {}, money).split('\n'), [
+    'USD 80 shown + 25% margin = USD 100 listed',
+    "less viagogo's 10% cut = USD 90 to the seller",
+    '÷ face USD 50 = x1.8',
+    'Score 80',
+    'Margin 25% (default) · viagogo cut 10%'
+  ]);
+  const noFace = multTitle(Object.assign({}, r, { sprite: '99' }), S, settings, {}, money).split('\n');
+  assert.equal(noFace[2], 'no face value: no multiplier');
+});
+
+test('scans page: a scan stored before × (1 + margin) gives its measured margin over as the new one', () => {
+  const g = v.vgEvents.find(x => x.vgEventId === '161613530');
+  const scan = structuredClone(newer);
+  scan.rows = scan.rows.map(r => Object.assign({}, r, { mine: false }));
+  const before = [{ at: scan.at - 1000, summary: { kind: scan.summary && scan.summary.kind, score: { v: 1, margin: { pct: 0.2, from: 'measured' } } } }];
+  const kind = SK.market.kindOf({ signedIn: scan.rows.some(r => !r.anon), rows: scan.rows });
+  before[0].summary.kind = kind;
+  const e = scoreOf(scan, Object.assign(scoreCtx(), { scans: before.concat(g.scans.filter(x => x.at > scan.at)) }));
+  assert.deepEqual(e.margin, { pct: 0.25, from: 'snapshot', n: 0, at: scan.at - 1000 }, '20% then is 25% now');
 });

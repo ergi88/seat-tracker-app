@@ -15,7 +15,7 @@
   import { router, href } from '../lib/router.svelte.js';
   import { money, plural, when, day, fromToday } from '../lib/fmt.js';
   import { QTYS, qtyLabel, SORTS, DIFF_KINDS, listingsOf, changesOf, timelineOf, sectorOf, qtyText, qtyWords, ordinal, currencyOf, daysTable,
-    scoreOf, teamListingsFor, listScore, sortGroups } from '../lib/vgview.js';
+    scoreOf, teamListingsFor, listScore, sortGroups, multText, faceInfo, listedText, multTitle } from '../lib/vgview.js';
   import { SK } from '../lib/sk.js';
 
   let { id = '' } = $props();
@@ -308,7 +308,7 @@
                 <div class="lst" class:mine={r.mine}>
                   <span class="n num">{i + 1}</span>
                   <span class="grow">
-                    <span class="l1"><b class="num">{price(r.price)}</b>{#if S && S.listings} <span class="mult {lx ? band(lx.score) : ''}" title="Its sell price (after the margin and viagogo's cut) over the section's face value">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if} · {r.label}{r.row ? ` · Row ${r.row}` : ''}</span>
+                    <span class="l1"><b class="num">{price(r.price)}</b>{#if S && S.listings} <span class="mult {lx ? band(lx.score) : ''}" title={multTitle(r, S, v.settings.vgScore, (v.fx || {}).rates || {}, money)}>{lx ? multText(lx) : '—'} <span class="listed">{listedText(r, S, money)}</span></span>{/if} · {r.label}{r.row ? ` · Row ${r.row}` : ''}</span>
                     <span class="l2">{qtyText(r)} {r.qtyMax === 1 ? 'ticket' : 'tickets'}{[r.mine ? 'yours' : '', ...(r.features || []), ...(r.tags || [])].filter(Boolean).map(x => ' · ' + x).join('')}</span>
                   </span>
                 </div>
@@ -335,11 +335,13 @@
                   <b class="num cheap">{sum.cheapest !== null ? price(sum.cheapest) : '—'}</b>
                 </button>
                 {#if open.has(s.key)}
+                  {@const fi = faceInfo(sx, money)}
                   <div class="ladder">
+                    {#if fi}<p class="small face-line">Face {fi.face}{fi.why ? ` (${fi.why})` : ''}{#if sx.range} · {multText(sx)} across its prices{/if}{#if fi.labels.length} <span class="muted">· {fi.labels.length === 1 ? 'Price' : 'Prices'}</span>{#each fi.labels as l, i (i)} <span class="face-label" class:on={l.on}>{l.text}</span>{/each}{/if}</p>{/if}
                     {#each s.rows.filter(r => !r.sold && r.price > 0).sort((a, b) => a.price - b.price) as r, i (r.id + ':' + i)}
                       {@const lx = lstScore(r)}
                       <div class="lr" class:mine={r.mine}>
-                        <b class="num">{price(r.price)}</b>{#if S && S.listings}<span class="mult {lx ? band(lx.score) : ''}">{lx ? SK.face.multText(lx.mult) : '—'}</span>{/if}
+                        <b class="num">{price(r.price)}</b>{#if S && S.listings}<span class="mult {lx ? band(lx.score) : ''}" title={multTitle(r, S, v.settings.vgScore, (v.fx || {}).rates || {}, money)}>{lx ? multText(lx) : '—'} <span class="listed">{listedText(r, S, money)}</span></span>{/if}
                         <span class="grow">{qtyText(r)} {r.qtyMax === 1 ? 'ticket' : 'tickets'}{r.row ? ` · Row ${r.row}` : ''}{[r.mine ? 'yours' : '', ...(r.features || []), ...(r.tags || [])].filter(Boolean).map(x => ' · ' + x).join('')}</span>
                       </div>
                     {/each}
@@ -519,6 +521,12 @@
   .score-why .muted { width: 100%; }
   .score { margin-left: 8px; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .mult { margin: 0 6px; font-size: 12px; font-weight: 650; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  /* "$80 x1.8 ($100)": what it is listed at (owner, 2026-12-13) */
+  .mult .listed { color: var(--muted); font-weight: 400; }
+  /* an open section's face value and its known prices (listing-score.md 15.3) */
+  .face-line { margin: 2px 0 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 4px; }
+  .face-label { padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+  .face-label.on { border-color: var(--accent); color: var(--accent); }
   .scans .pickline { display: flex; align-items: stretch; }
   .scans .pickline .pick { flex: 1; min-width: 0; }
   .scans .del { flex: none; border: 0; background: none; font: inherit; font-size: 20px; color: var(--muted); padding: 0 14px; cursor: pointer; }

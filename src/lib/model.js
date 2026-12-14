@@ -542,7 +542,10 @@ export function buildView(m, me, opts = {}) {
       buyLimit: (settings.eventBuyLimits || {})[ev.key] || null,
       siteBuyLimit: (settings.buyLimits || {})[ev.site] || null,
       buys: buysOf(accounts, purchases, ev.key, buyLimitOf(ev, settings)),
-      vgSectors: (ev.viagogo && ev.viagogo.sectors) || null,
+      /* what the team keeps for viagogo on the event (events.extra.viagogo):
+         the sections it remembered, and its price per section (listing-score.md 15.3) */
+      vgSectors: ((ev.extra || {}).viagogo || {}).sectors || null,
+      vgFaces: ((ev.extra || {}).viagogo || {}).faces || null,
       priceCurrency: eventCurrencyOf(ev)
     };
   }).sort((a, b) => byNearest(now)(a, b) || a.num - b.num);

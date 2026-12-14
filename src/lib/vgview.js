@@ -116,13 +116,59 @@ export function listingsOf(scan, opts, ctx = {}) {
  * price, never what someone paid (a range: its dearest, as a split
  * section); the margin is measured on the team's listings in the scan, else
  * an earlier stored scan's, else the team's setting; demand from the stored
- * scans before it (their deltas), else viagogo's last sales. A section the
- * team's prices leave out takes the face value stored with the scan (a PC's
- * face code or Use here price). With no tracked event, or without its rows:
+ * scans before it (their deltas), else viagogo's last sales. A section is
+ * scored with the team's price for it, else the dearest of the event's; one
+ * the team's prices leave out takes the face value stored with the scan (a
+ * PC's face code or Use here price). With no tracked event, or without its rows:
  * the score stored with the scan. */
 export function faceOfSection(ev, label) {
+  if (!ev) return null;
+  /* the team's price for the section (Save for team, listing-score.md 15.3),
+     else the dearest the event knows; every known price kept, for the labels */
   const sec = sectorOf(ev, label);
-  return sec ? SK.score.faceOfPrice(sec.price) : null;
+  const t = ev.vgFaces && ev.vgFaces[SK.viagogo.sectionKey(label)];
+  const picked = t && Number(t.amount) > 0 ? { amount: Number(t.amount), currency: t.currency, from: 'team' } : null;
+  return SK.score.sectionFace(sec ? SK.score.knownPricesOf(sec.price) : [], picked);
+}
+
+/* "x0.46–1.9" across a section's several prices (listing-score.md 15.2), else "x1.4" */
+export const multText = x => {
+  if (!x || !Number.isFinite(x.mult)) return '—';
+  return x.range ? `${SK.face.multText(x.range[0])}–${SK.face.multText(x.range[1]).slice(1)}` : SK.face.multText(x.mult);
+};
+
+/* "($100.00)": what a listing is listed at, the shown price plus the
+ * margin the scan is scored with ("$80 x1.8 ($100)", owner 2026-12-13) */
+export function listedText(r, S, money) {
+  if (!r || r.sold || !(r.price > 0) || !S || !S.margin) return '';
+  return `(${money(SK.score.listedPrice(r.price, S.margin.pct), r.currency)})`;
+}
+
+/* how a listing's multiplier is made, for its tooltip: shown + margin =
+ * listed, less the cut, ÷ face; then its score and the margin line */
+export function multTitle(r, S, settings, rates, money) {
+  if (!r || !S || !S.margin) return '';
+  const sec = S.sections ? S.sections[M().keyOf(r)] : null;
+  const lines = SK.score.multWhy({ price: r.price, currency: r.currency, margin: S.margin.pct, cut: settings.cut,
+    face: sec ? sec.face : null, faceCur: sec ? sec.faceCur : null, rates }, money);
+  const x = S.listings && S.listings[String(r.id)];
+  if (x) {
+    if (x.range) lines.push(`${multText(x)} across the section's prices`);
+    const f = sec ? faceInfo(sec, money) : null;
+    lines.push(`Score ${SK.score.text(x.score, x.plus)}${f && f.why ? ` · face (${f.why})` : ''}`);
+  }
+  lines.push(SK.score.marginLine(S.margin, settings));
+  return lines.join('\n');
+}
+
+/* a scored section's face value in words, why it is the one, and the
+ * section's known prices as labels (the one in use marked)
+ * -> { face, why, labels: [{ text, on }] } | null */
+export function faceInfo(x, money) {
+  if (!x || x.face === null || x.face === undefined) return null;
+  const why = x.from === 'team' ? "the team's" : x.from === 'here' ? 'kept on a PC' : x.from === 'stored' ? 'stored with the scan' : x.split ? 'the dearest' : '';
+  const labels = (x.prices || []).map(p => ({ text: money(p.amount, p.currency), on: p.currency === x.faceCur && Math.abs(p.amount - x.face) < 0.005 }));
+  return { face: money(x.face, x.faceCur), why, labels };
 }
 
 /* your viagogo listings on this viagogo event and your teammates' (theirs on
@@ -167,7 +213,7 @@ export function scoreOf(scan, ctx = {}) {
   const before = (ctx.scans || []).filter(x => x.summary && x.summary.kind === kind && x.at <= scan.at);
   const margin = S.marginOf({
     rows, teamListings: ctx.teamListings || [], rates, kind, settings,
-    snapshots: before.filter(x => x.at < scan.at && x.summary.score).map(x => ({ at: x.at, kind, margin: x.summary.score.margin }))
+    snapshots: before.filter(x => x.at < scan.at && x.summary.score).map(x => ({ at: x.at, v: x.summary.score.v, kind, margin: x.summary.score.margin }))
   });
   const recent = before.filter(x => x.at >= scan.at - 7 * 864e5).map(x => x.summary);
   const sales = recent.length < 2 ? ctx.lastSales || null : null;
@@ -180,7 +226,7 @@ export function scoreOf(scan, ctx = {}) {
   const stored = (scan.summary && scan.summary.score && scan.summary.score.sections) || {};
   const storedFace = k => {
     const x = stored[k];
-    return x && Number(x.face) > 0 && x.faceCur ? { amount: Number(x.face), currency: x.faceCur, split: false } : null;
+    return x && Number(x.face) > 0 && x.faceCur ? { amount: Number(x.face), currency: x.faceCur, split: false, from: 'stored' } : null;
   };
   return S.event(store, { faceOf: s => faceOfSection(ctx.ev, s.label) || storedFace(s.key), rates, margin, settings, demand, scanCurrency: currencyOf(scan) });
 }

@@ -696,10 +696,17 @@ and **stored for the whole team** (`vg_scans`): viagogo cannot be read from a ph
   section's **score** from 0 to 100, the event's score line (`Score 82 · best E106 91 · …`, how many
   sections are priced) and the margin line. Tap a score for how it is made. **Score** chips (Any / 50+
   / 80+ / 90+) filter, **Best score** sorts. A stored scan is scored as it stood: its margin from the
-  team's listings in it, else its own snapshot, demand from the stored scans of the 7 days before it.
-  Face values are the team's price list and the ticket site's price; a face-value code linked on a PC
-  or prices kept with Use here are not seen here, so such a section shows the figures stored with the
-  scan. On a linked event with sections unpriced, **Add prices** opens the event's price list.
+  scanner's own listings in it (the rows viagogo marked "Your listing"; a teammate's never counts),
+  else its own snapshot, else the default (25%); demand from the stored scans of the 7 days before it.
+  A listing's sell price is the shown price × (1 + margin) less viagogo's cut; after its multiplier
+  comes what it is listed at (`$80 x1.8 ($100)`), and its tooltip says how the multiplier is made.
+  A section is scored with the team's price for it (the drawer's **Save for team** on an event with a
+  ticket site), else the dearest of the team's price list and the ticket site's price; a face-value
+  code linked on a PC or prices kept with Use here are not seen here, so such a section shows the
+  figures stored with the scan. A section with several prices shows its multipliers as a range
+  (`x0.46–1.9`); an open section says its face value, where it comes from (`the team's`, `the
+  dearest`) and its known prices as labels. On a linked event with sections unpriced, **Add prices**
+  opens the event's price list.
 - **Events → viagogo scans** shows each event's score (stored with its newest scan) and sorts by
   **Newest scan** or **Best score**.
 - **Daily records** (`vg_scan_days`): once a day (UTC) is 7 days old, a PC rolls its stored scans up
@@ -710,9 +717,11 @@ and **stored for the whole team** (`vg_scans`): viagogo cannot be read from a ph
 
 Stored scans are the team's: everyone sees them, including which listings were the scanner's own
 (for 7 days). The drawer's Face value tab and its **Use here** prices are PC-only; **Save for team**
-in its prices panel puts prices on the team's price list, which the app shows.
+in its prices panel keeps the team's price per viagogo section on an event with a ticket site
+(`events.extra.viagogo.faces`, scored here too), or puts prices on the team's price list of a
+hand-made event, which the app shows.
 
-**Settings → viagogo score** (whole team, also in the extension's popup): **Default margin %** (15),
+**Settings → viagogo score** (whole team, also in the extension's popup): **Default margin %** (25, as shown × (1 + margin)),
 **viagogo cut %** (10) and the most points **Profit**, **Demand** and **Competition** can move a score
 (8, 8, 6; 0 to 20, 0 turns one off). Each field saves on its own.
 
