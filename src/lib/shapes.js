@@ -261,6 +261,14 @@ export const toFeatureRow = r => {
 /* one of the team's section names (core/names.js): a viagogo or StubHub name
  * and what it is on the map; keyed by its id */
 export const toSectionName = r => SK.names.fromRow(r);
+/* the app's notes (the extension's docs/plans/whats-new-and-notes.md §6) */
+export const toNote = r => ({
+  id: r.id, userId: r.user_id, kind: r.kind, text: r.body || '', assignee: r.assignee || null, status: r.status || 'open',
+  fixedIn: r.fixed_in || null, doneBy: r.done_by || null, doneAt: time(r.done_at), page: r.page || '', appVersion: r.app_version || '',
+  createdAt: time(r.created_at), updatedAt: time(r.updated_at)
+});
+/* a released version of the extension or the app (What's new, §4) */
+export const toChangelog = r => ({ product: r.product, version: r.version, released: String(r.released || '').slice(0, 10), items: r.items || [] });
 
 export const toAlert = r => ({
   id: Number(r.id), userId: r.user_id, eventKey: r.event_key || null, requestId: r.request_id || null,
@@ -392,7 +400,17 @@ export const SPECS = [
    * it syncs the rest */
   { name: 'sectionNames', table: 'section_names', ts: 'updated_at', idCol: 'id', field: 'sectionNames', optional: true,
     clear: m => { m.sectionNames = {}; },
-    put: (m, r) => { const x = toSectionName(r); if (x.id) (m.sectionNames = m.sectionNames || {})[x.id] = x; } }
+    put: (m, r) => { const x = toSectionName(r); if (x.id) (m.sectionNames = m.sectionNames || {})[x.id] = x; } },
+  /* What's new (the extension's docs/plans/whats-new-and-notes.md §4): every
+   * released version of the extension and the app; entries never change */
+  { name: 'changelog', table: 'changelog', ts: 'added_at', field: 'changelog', optional: true,
+    clear: m => { m.changelog = {}; },
+    put: (m, r) => { const x = toChangelog(r); (m.changelog = m.changelog || {})[`${x.product} ${x.version}`] = x; } },
+  /* the Notes button (§6): what the database lets this member see (never a
+   * teammate's personal note). A deleted one goes (idCol) */
+  { name: 'notes', table: 'notes', ts: 'updated_at', idCol: 'id', field: 'notes', optional: true,
+    clear: m => { m.notes = {}; },
+    put: (m, r) => { const x = toNote(r); if (x.id) (m.notes = m.notes || {})[x.id] = x; } }
 ];
 
 /* what teammates sell for you, as lib/model.js works it out (theirs: read-only) */
@@ -415,7 +433,7 @@ export function emptyMirror() {
     listings: {}, sales: {}, teamPrices: {}, fx: {}, fxAt: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
-    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {}, sectionNames: {},
+    handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {}, sectionNames: {}, changelog: {}, notes: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }
