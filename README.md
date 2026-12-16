@@ -119,7 +119,13 @@ auto-check.
   is traced from StubHub's own map of it (England vs Norway, 30 March 2027): the lower tier's blocks 101–144,
   the club level's 201–252 and the upper tier's 501–552, each in its stand as StubHub zones them (Longside
   and Shortside Lower and Upper, Club Level), north at the top as StubHub draws it; StubHub's "Longside
-  Lower 101" is block 101. Its venue names the drawing, so only the team's own events there show it. Every section is coloured
+  Lower 101" is block 101. Its venue names the drawing, so only the team's own events there show it.
+  **Sphere at The Venetian Resort** (Las Vegas) is traced the same way from StubHub's map of it (Backstreet
+  Boys, 26 December 2026): the four levels every show there has round the stage, 101–110, 201–211, 301–311
+  and 403–409, each in its stand (Level 100 to 400), and Backstreet Boys' floor, GA ("Floor General
+  Admission") with Riser A and B; StubHub's "Section 101" is 101. Only the floor changes from show to show;
+  another show's floor is one more list in `src/lib/venues.js`. Wembley shares 101–110 and 201–211, but the
+  two are never taken for each other. Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
@@ -232,7 +238,7 @@ it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has
 - **Sections**: one a line, `N101` or `E206 · East upper`; `N101-N107` is all seven. A lot on an
   event with no ticket site picks its section from these; a venue with none has the section typed.
   With a drawn map picked, **Take the drawing's sections** fills them in, with each section's stand
-  where the drawing knows it (Wembley's blocks).
+  where the drawing knows it (Wembley's blocks, the Sphere's sections).
 - **Stands** (under the sections): each section's stand, such as `N` or `Corners`; sections with the
   same stand form one **tribune**, which an event's automatic scans can read (Tribunes with listings).
   Type one per section, or set one on many at once (`N101-N107`, **Set**).

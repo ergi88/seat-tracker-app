@@ -309,3 +309,62 @@ test('Wembley: every block inside the bowl, the pitch clear in the middle, the s
   assert.equal(t['WEST STAND'].rotate, -90);
   assert.equal(t['EAST STAND'].rotate, 90);
 });
+
+/* Sphere at The Venetian Resort, Las Vegas (Backstreet Boys, 26 December
+ * 2026), traced from StubHub's own map (venue configuration 1802335): the
+ * four levels every show there has, and Backstreet Boys' floor, the code
+ * StubHub's short name ("Section 101" -> 101), each in its stand, StubHub's zone */
+const SPH = VENUES.find(v => v.id === 'sphere');
+const SPHERE_SEATS = [...range(101, 110), ...range(201, 211), ...range(301, 311), ...range(403, 409)];
+const SPHERE = ['GA', ...SPHERE_SEATS, 'Riser A', 'Riser B'];
+
+test('Sphere: every section drawn exactly once, in its stand', () => {
+  assert.equal(SPHERE_SEATS.length, 39);
+  assert.deepEqual(SPH.sections.map(s => s.code), SPHERE);
+  const count = {};
+  for (const s of SPH.sections) count[s.stand] = (count[s.stand] || 0) + 1;
+  assert.deepEqual(count, { 'Floor General Admission': 1, 'Level 100': 10, 'Level 200': 11, 'Level 300': 11, 'Level 400': 7, Risers: 2 });
+  const stand = code => SPH.sections.find(s => s.code === code).stand;
+  assert.deepEqual(['GA', '101', '211', '301', '409', 'Riser B'].map(stand),
+    ['Floor General Admission', 'Level 100', 'Level 200', 'Level 300', 'Level 400', 'Risers']);
+});
+
+test('Sphere: its events find it, and it is never Wembley or another venue', () => {
+  assert.equal(venueFor({ venue: { mapId: 'sphere' }, sectors: [] }), SPH, 'the team\'s venue naming the drawing decides');
+  assert.equal(venueFor(event(SPHERE)), SPH);
+  assert.equal(venueFor(event(SPHERE_SEATS)), SPH, 'the seats alone, with no floor sold');
+  for (const name of ['Sphere at The Venetian Resort', 'Sphere']) {
+    assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: name } })), SPH, `a few sections and the venue's name: ${name}`);
+  }
+  assert.equal(venueFor(event(['101', '102', '103'])), null, 'a few numbers alone are neither Wembley nor the Sphere');
+  assert.equal(venueFor(event(WEMBLEY)), WEM, 'Wembley\'s blocks (101-110 and 201-211 too) are still Wembley');
+  assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: 'Wembley Stadium' } })), WEM);
+  assert.equal(venueFor(Object.assign(event(SPHERE), { site: 'ebileta' })), null, 'no ticket site sells it');
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+    assert.equal(venueFor(event(codes)), hall, hall.name);
+  }
+});
+
+test('Sphere: every section inside the bowl, the stage at the top, the floor in front of it and the levels behind', () => {
+  sectionsInside(SPH);
+  const n = SPH.outline.match(/-?\d+(\.\d+)?/g).map(Number);
+  const bowl = [];
+  for (let i = 0; i < n.length; i += 2) bowl.push([n[i], n[i + 1]]);
+  for (const s of SPH.sections) assert.ok(s.points.every(([px, py]) => within(bowl, px, py)), `${s.code} inside the bowl`);
+  const stage = SPH.stage.points;
+  assert.ok(stage.every(([px, py]) => within(bowl, px, py)), 'the stage inside the bowl');
+  /* the stage's name on the stage, clear of every section, above them all */
+  assert.ok(within(stage, SPH.stage.lx, SPH.stage.ly), 'STAGE written on the stage');
+  for (const s of SPH.sections) {
+    assert.ok(!within(s.points, SPH.stage.lx, SPH.stage.ly), `the stage clear of ${s.code}`);
+    assert.ok(!within(stage, s.label.x, s.label.y), `${s.code} off the stage`);
+  }
+  const top = Math.min(...stage.map(p => p[1]));
+  for (const s of SPH.sections) assert.ok(s.points.every(p => p[1] >= top), `${s.code} below the stage's top`);
+  /* front to back: the floor, then levels 100, 200, 300, 400, each further from the stage in the middle */
+  const at = code => SPH.sections.find(s => s.code === code).label;
+  const middle = ['GA', '105', '206', '306', '406'].map(c => at(c).y);
+  assert.deepEqual(middle, [...middle].sort((a, b) => a - b), 'the floor nearest the stage, level 400 the farthest');
+  assert.ok(at('101').x < at('GA').x && at('110').x > at('GA').x, '101 on the left, 110 on the right');
+  assert.ok(at('Riser B').x < at('GA').x && at('Riser A').x > at('GA').x, 'Riser B on the left, Riser A on the right');
+});
