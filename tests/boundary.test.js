@@ -18,6 +18,9 @@
  * (platform_layouts, platform_event_layouts) are read only here: a PC
  * stores them (save_vg_scan, put_layout). An event's own setting goes in its
  * extra, through lib/actions.js like every event write.
+ * The scan PC per event (docs/plans/scan-devices.md, 7.18.0): the PC picked
+ * goes in the event's extra too (setEventScanDevice); what each PC can scan
+ * (devices.scan) is written by its own heartbeat, never by the app.
  * Events and venues (2026-12-04): New event, Edit event and the venues are
  * written in lib/actions.js alone; an event is never deleted straight, only
  * through delete_event (it refuses while anyone has something on it).

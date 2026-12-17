@@ -1500,6 +1500,30 @@ export async function setEventListScan(eventKey, change) {
   return LS.settingOf({ extra });
 }
 
+/* The PC that runs an event's scheduled listing scans (the extension's
+ * docs/plans/scan-devices.md P3, P5, T8; as its bg/events.js
+ * setEventScanDevice): one for the team, any team PC seen in the last 30
+ * days (or the one picked now); '' none, the team's PCs scan it. In the
+ * event's extra (extra.device.listScan), the rest kept. The app reads the
+ * PCs (devices) and never writes them. -> { device: the id stored } */
+export async function setEventScanDevice(eventKey, deviceId) {
+  me();
+  await store.syncNow();
+  const ev = store.mirror.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const LS = SK.listScan;
+  const id = String(deviceId || '').trim();
+  if (id && !LS.pickable(store.mirror.devices || [], Date.now(), LS.deviceOf(ev)).some(d => d.id === id)) {
+    throw new Error('That PC is not on the team list, or has not run Seat Tracker for 30 days.');
+  }
+  if (id === LS.deviceOf(ev)) return { device: id };
+  const extra = LS.deviceValue(ev.extra, id);
+  const saved = await must(supa.from('events').update({ extra }).eq('key', eventKey).select().maybeSingle()).catch(said);
+  if (!saved) throw new Error('That event no longer exists.');
+  putEvent(saved);
+  return { device: LS.deviceOf({ extra }) };
+}
+
 /* The event's viagogo and StubHub pages and whether the schedule may open
  * each (someone scanned it by hand once, D35).
  * -> [{ market, id, enrolled, since }] */

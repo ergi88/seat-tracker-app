@@ -15,7 +15,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { setArchived, deleteEvent, setStagePin, setEventListScan, listScanPages } from '../lib/actions.js';
+  import { setArchived, deleteEvent, setStagePin, setEventListScan, setEventScanDevice, listScanPages } from '../lib/actions.js';
   import { listScore } from '../lib/vgview.js';
   import MarketChip from '../ui/MarketChip.svelte';
   import { untrack } from 'svelte';
@@ -163,6 +163,16 @@
     } catch (e) { store.toast(e.message, { tone: 'bad' }); return false; } finally { lsBusy = false; }
   }
   const setEvery = val => lsSave({ every: val === 'team' ? null : Number(val) });
+  /* the PC that runs them (the extension's docs/plans/scan-devices.md P11) */
+  async function setPc(id) {
+    lsBusy = true;
+    try {
+      const r = await setEventScanDevice(key, id);
+      const pc = r.device ? (ev.listScan.pcs || []).find(p => p.id === r.device) : null;
+      store.toast(!r.device ? `Automatic scans of #${ev.num} are back with the team's PCs`
+        : `Automatic scans of #${ev.num} run on ${pc ? pc.label.split(' · ')[0] : 'that PC'}${pc && !pc.can ? ": it can't scan now, so the team's PCs do until it can" : ''}`);
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { lsBusy = false; }
+  }
   function setScope(k) {
     if (k === 'picked') { openPick(); return; }
     picking = null;
@@ -343,6 +353,15 @@
               {#each LS.SCOPES as k (k)}<option value={k}>{scopeOption(k)}</option>{/each}
             </select></label>
         </div>
+        <label class="field" title="The PC that runs them, in a background tab (shared with the team). Its 'Take part in scheduled listing scans' switch must be on. While it is offline (15 min) or can't scan, the team's PCs take over and its owner is told."><span>Which PC scans</span>
+          <select class="input" value={L.device || ''} onchange={e => setPc(e.currentTarget.value)} disabled={lsBusy}>
+            <option value="">The team's PCs (none picked)</option>
+            {#each L.pcs as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+            {#if L.device && !L.pcs.some(p => p.id === L.device)}<option value={L.device}>A PC no longer on the list</option>{/if}
+          </select></label>
+        {#if L.pc && L.pc.text && L.every}
+          <p class="small as-line" class:as-warn={L.pc.mode === 'takeover'}>{L.pc.mode === 'takeover' ? L.pc.text : `Scans run ${L.pc.text}`}</p>
+        {/if}
         {#if L.setting.scope === 'picked' && !picking}
           <p class="small as-line">{SK.listScan.scopeText({ kind: 'picked', codes: L.setting.codes })} <button class="btn small" onclick={openPick} disabled={lsBusy}>Sectors…</button></p>
         {/if}
@@ -526,6 +545,7 @@
   .as-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .as-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .as-line { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .as-warn { color: var(--low); }
   .as-pick { display: grid; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
   .as-list { max-height: 320px; overflow: auto; display: grid; gap: 2px; }
   .as-stand { font-weight: 650; margin-top: 6px; display: flex; align-items: center; gap: 6px; }

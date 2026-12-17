@@ -156,7 +156,7 @@ export function demoMirror(now = Date.now()) {
       sectors: airAlbaniaSectors(),
       /* its viagogo page, scanned on the schedule every 2 h, the sectors the team lists in (the extension's listing-scans plan) */
       venueId: DEMO_VENUE, links: [{ market: 'viagogo', id: '161613530', url: 'https://www.viagogo.com/E-161613530' }],
-      extra: { idSM: '900', listScan: { scope: 'listed', every: 120 } }, cats: {}, autoMin: null
+      extra: { idSM: '900', listScan: { scope: 'listed', every: 120 }, device: { listScan: 'pc1' } }, cats: {}, autoMin: null
     },
     [MAX_KEY]: {
       key: MAX_KEY, num: 2, site: 'posttick', siteId: 'max-amini-tirana', title: 'Max Amini - 27.11.2026 - 18:30 - Pallati i Kongreseve - Tirana - Albania', date: '',
@@ -269,9 +269,12 @@ export function demoMirror(now = Date.now()) {
   };
   m.fx = { [day]: { USD: 83.36, EUR: 96.5, RSD: 0.82, GBP: 111.2 } };
   m.fxAt = { [day]: { source: 'iliria98.com', ratesAt: now - 2 * 3600000 } };
+  /* scan: what each PC can scan now (the extension's docs/plans/scan-devices.md);
+   * Albania vs Serbia is picked to scan on the Office PC */
+  const can = { on: true, pausedUntil: 0, since: now - 86400000 };
   m.devices = [
-    { id: 'pc1', userId: ME, name: 'Office PC', lastSeen: now - 20000, version: '3.0.0' },
-    { id: 'pc2', userId: MATE, name: "Alex's laptop", lastSeen: now - 3 * 3600000, version: '3.0.0' }
+    { id: 'pc1', userId: ME, name: 'Office PC', lastSeen: now - 20000, version: '3.0.0', scan: { viagogo: can, stubhub: Object.assign({ site: true }, can) } },
+    { id: 'pc2', userId: MATE, name: "Alex's laptop", lastSeen: now - 3 * 3600000, version: '3.0.0', scan: { viagogo: can, stubhub: Object.assign({ site: false }, can, { on: false }) } }
   ];
   m.alerts = [
     { id: 41, userId: ME, eventKey: 'ebileta:2160', requestId: 'r2', type: 'low', title: 'Running low · E105', message: 'Albania – Serbia\n🟠 E105 ×4 LOW — 2 options · Besi', click: '', createdAt: now - 4 * min },
