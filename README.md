@@ -26,6 +26,9 @@ How it behaves:
 - The home-screen icon shows how many requests need you.
 - Every top bar has an **Online | N** pill: tap it for which PCs are online and when the others were
   last seen.
+- **Settings → PCs** also says how many events each PC is picked to scan, and whether it can run
+  listing scans now (or why not: offline, listing scans switched off, StubHub off, paused after a
+  robot check, an extension before 7.18.0).
 - **Settings → PCs** shows each PC's Seat Tracker version. The extension comes from the Chrome Web
   Store, which updates it by itself. A version required in a PC's **Updates** section counts 10
   minutes later: a PC on an older version gets a red dot and **needs update**, and does nothing for
@@ -125,7 +128,13 @@ auto-check.
   and 403–409, each in its stand (Level 100 to 400), and Backstreet Boys' floor, GA ("Floor General
   Admission") with Riser A and B; StubHub's "Section 101" is 101. Only the floor changes from show to show;
   another show's floor is one more list in `src/lib/venues.js`. Wembley shares 101–110 and 201–211, but the
-  two are never taken for each other. Every section is coloured
+  two are never taken for each other. **The O2** (London) is traced the same way from StubHub's standing
+  layout of it (Chase Atlantic, 13 May 2027), the stage on the left as StubHub draws it: the standing floor
+  FS ("Floor Standing"), the lower tier 101–118 round it and the upper tier 401–422 behind, and 30
+  hospitality sections under StubHub's names (Club, Deck, Lounge, Suite, Terrace, A101, The NinetyThird),
+  each in its stand (Floor, Lower, Upper, Premium); StubHub's "Lower 101" is 101, as viagogo writes it. A
+  seated show's floor blocks (A1–D2) are not drawn, so they are listed under the map. Labels on the thin
+  hospitality strips are turned along them. Every section is coloured
   by its free seats, with your requests and listings on it; tap one for its sheet (blocks row by row,
   the site's price, your requests and listings there, and what teammates list there). **Together**
   fades the sections whose longest block is too short for the group. On Posttick, price chips recount
@@ -147,7 +156,9 @@ auto-check.
   with a search), for the whole team, the same settings as on a PC. Under them, what the scope comes
   to on each page right now, and each page's place: *on the schedule since …*, or *Not on the
   schedule yet: scan it once by hand in the extension to start*. Tribunes need the venue's stands
-  ([Venues](#venues)).
+  ([Venues](#venues)). **Which PC scans** picks the PC that runs this event's scheduled scans, for the
+  whole team (any PC seen in the last 30 days, or the team's PCs); the line under it says *Scans run
+  on Home laptop*, or, when that PC can't, *Home laptop offline since 14:05 · team PCs scanning*.
 - **Requests**: your open requests with status chips to filter them, then the done ones.
 - **Buy**: the stock card, your lots per account, and the price list. See [Buying](#buying).
 - **Sectors**: on top, the event's **section names** (see below); then every sector with its free
@@ -781,7 +792,10 @@ differences:
   scans**). A page joins the schedule once someone has scanned it by hand in the drawer; pages with
   scans from before extension 7.17.0 are in already. PCs take part with the extension's popup →
   Settings → On-site panels → **Take part in scheduled viagogo listing scans** (on by default;
-  StubHub's has its own). See the extension's README, *Scheduled listing scans*.
+  StubHub's has its own). An event can have a picked PC (**Which PC scans** on its page): that PC
+  scans it while it can, and the team's PCs take over when it has been offline for 15 minutes or can't
+  scan, with a **Scan PC offline** push to its owner. See the extension's README, *Scheduled listing
+  scans*.
 - **By hand**: **Scan** in the drawer, with what to read next to it (Everything, Sectors with
   listings, Tribunes with listings, Pick sectors…). Every complete scan is stored, whatever changed.
 - **Some sectors only**: a scan of some sectors opens the page filtered on them, so only their
@@ -897,7 +911,7 @@ It writes your requests, your settings and profile, mute, buy prices on your lis
 events (New event and Edit event; an event is deleted only through the database's `delete_event`, which
 refuses while anyone has something on it; what carries a viagogo link new to an event moves onto it only
 through `link_event_items`, after **Link and save**; a hand-made event goes into a ticket-site event only
-through `merge_into_site_event`, after **Merge**; an event's automatic scans in its `extra`) and venues
+through `merge_into_site_event`, after **Merge**; an event's automatic scans and its scan PC in its `extra`) and venues
 (with their sections' stands; a venue's codes are shortened, with everything on them, only through
 `rename_venue_sections`, after **Shorten names**),
 your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,

@@ -250,7 +250,9 @@ export const toLastSale = r => ({
   firstSeen: time(r.first_seen), lastSeen: time(r.last_seen), seenCount: Number(r.seen_count) || 1, seenBy: r.seen_by || ''
 });
 
-export const toDevice = r => ({ id: r.id, userId: r.user_id, name: r.name || '', lastSeen: time(r.last_seen), version: r.version || '' });
+/* scan: what the PC can scan now, from its heartbeat (the extension's
+ * docs/plans/scan-devices.md P9); {} for a PC before 7.18.0 */
+export const toDevice = r => ({ id: r.id, userId: r.user_id, name: r.name || '', lastSeen: time(r.last_seen), version: r.version || '', scan: r.scan && typeof r.scan === 'object' ? r.scan : {} });
 
 /* one person's Features on one event (core/features.js): the 8 boxes and the two numbers */
 export const toFeatureRow = r => {

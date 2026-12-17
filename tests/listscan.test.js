@@ -2,12 +2,15 @@
  * docs/plans/listing-scans.md, step 7): each event's setting and what its
  * scans would read, the venue's stands kept when its sections are edited,
  * Fill from a platform's layout, stored scans with a scope compared on what
- * both read, and StubHub's own figures outside a scan on the Market map. */
+ * both read, and StubHub's own figures outside a scan on the Market map.
+ * The scan PC per event (the extension's docs/plans/scan-devices.md,
+ * 7.18.0): the pick, who scans now, the PCs that can be picked, and each
+ * PC's events and readiness in Settings. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildView } from '../src/lib/model.js';
 import { demoMirror, demoVgScans, demoLayouts, ME } from '../src/lib/demo.js';
-import { placeVenues, sectionsWithStands } from '../src/lib/shapes.js';
+import { placeVenues, sectionsWithStands, toDevice } from '../src/lib/shapes.js';
 import { outsideOf, marketMapOf, mergedOf, changesOf } from '../src/lib/vgview.js';
 import { SK } from '../src/lib/sk.js';
 
@@ -144,4 +147,50 @@ test('Market map: StubHub\'s own figures colour the sectors a scoped StubHub sca
   assert.equal(map.range[0], 40, 'the figures count in the colour range');
   /* without the figures, as before */
   assert.equal(marketMapOf(merged).byCode.N101, undefined);
+});
+
+/* ---------------- the scan PC per event (docs/plans/scan-devices.md) ------- */
+
+test('a PC\'s row brings what it can scan (devices.scan); a PC before 7.18.0 has none', () => {
+  const scan = { viagogo: { on: true, pausedUntil: 0, since: 5 }, stubhub: { on: false, pausedUntil: 0, since: 5, site: false } };
+  assert.deepEqual(toDevice({ id: 'pc9', user_id: ME, name: 'Den', last_seen: '2026-11-12T13:00:00Z', version: '7.18.0', scan }).scan, scan);
+  assert.deepEqual(toDevice({ id: 'pc9', user_id: ME, last_seen: '2026-11-12T13:00:00Z' }).scan, {});
+});
+
+test('the event\'s scan PC (P3, P22): the one picked, who scans now, and the PCs that can be picked with what they can do (P5, P6)', () => {
+  const L = evOf(demoMirror(NOW)).listScan;
+  assert.equal(L.device, 'pc1');
+  assert.deepEqual([L.pc.mode, L.pc.name, L.pc.text], ['picked', 'Office PC', 'on Office PC']);
+  assert.deepEqual(L.pcs.map(p => p.id), ['pc2', 'pc1'], 'by name');
+  assert.match(L.pcs.find(p => p.id === 'pc1').label, /^Office PC · .+ · online$/);
+  assert.match(L.pcs.find(p => p.id === 'pc2').label, /^Alex's laptop · .+ · offline/);
+  assert.deepEqual(L.pcs.map(p => p.can), [false, true], 'Alex\'s laptop is offline');
+});
+
+test('the picked PC offline over 15 minutes: the team\'s PCs scan it, and the page says so (P2)', () => {
+  const m = demoMirror(NOW);
+  m.events[KEY].extra.device = { listScan: 'pc2' };
+  const L = evOf(m).listScan;
+  assert.equal(L.pc.mode, 'takeover');
+  assert.equal(L.pc.why, 'offline');
+  assert.match(L.pc.text, /^Alex's laptop offline since .*\d\d:\d\d · team PCs scanning$/);
+  delete m.events[KEY].extra.device;
+  const none = evOf(m).listScan;
+  assert.equal(none.device, '');
+  assert.equal(none.pc, null, 'none picked: the team\'s PCs, no line');
+});
+
+test('online but switched off, or before 7.18.0: taken over at once (P6, P10)', () => {
+  const m = demoMirror(NOW);
+  m.devices[0].scan = { viagogo: { on: false, pausedUntil: 0, since: NOW - 60000 }, stubhub: { on: false, pausedUntil: 0, since: NOW - 60000, site: true } };
+  assert.match(evOf(m).listScan.pc.text, /^Office PC has listing scans switched off since .* · team PCs scanning$/);
+  m.devices[0].scan = {};
+  assert.equal(evOf(m).listScan.pc.why, 'old');
+});
+
+test('Settings → PCs: each PC\'s picked events and whether it can run listing scans now', () => {
+  const v = viewOf(demoMirror(NOW));
+  const pc = id => v.devices.find(d => d.id === id);
+  assert.deepEqual([pc('pc1').assigned, pc('pc1').scanWhy], [1, '']);
+  assert.deepEqual([pc('pc2').assigned, pc('pc2').scanWhy], [0, 'offline']);
 });

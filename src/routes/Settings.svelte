@@ -5,7 +5,7 @@
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
   import { saveSettings, setDisplayName, testPhone } from '../lib/actions.js';
-  import { ago, clock } from '../lib/fmt.js';
+  import { ago, clock, plural } from '../lib/fmt.js';
   import TimeField from '../ui/TimeField.svelte';
   import { canBadge, installed, permission, askPermission } from '../lib/badge.js';
 
@@ -305,7 +305,8 @@
         {#each v.devices as d (d.id)}
           <div class="row static">
             <span class="dot {d.blocked ? 'bad' : d.online ? 'ok' : ''}"></span>
-            <span class="grow"><span class="title">{d.name}</span><span class="sub">{d.owner} · {d.version ? 'Seat Tracker ' + d.version + ' · ' : ''}{d.online ? 'online' : 'seen ' + ago(d.lastSeen)}</span></span>
+            <span class="grow"><span class="title">{d.name}</span><span class="sub">{d.owner} · {d.version ? 'Seat Tracker ' + d.version + ' · ' : ''}{d.online ? 'online' : 'seen ' + ago(d.lastSeen)}</span>
+              <span class="sub" class:pc-warn={d.assigned && d.scanWhy}>{d.assigned ? `picked to scan ${plural(d.assigned, 'event')}` : 'no event picked'} · {d.scanWhy === '' ? 'can run listing scans now' : d.scanWhy === 'offline' ? (d.assigned ? 'offline: the team\'s PCs scan its events' : 'offline') : `can't run listing scans: it ${SK.listScan.PC_WHY[d.scanWhy] || 'is not ready'}`}</span></span>
             {#if d.blocked}<span class="pill bad" title="The team requires {v.requiredUpdate ? v.requiredUpdate.version : 'a newer version'}: this PC does nothing until it is updated">needs update</span>{/if}
           </div>
         {:else}
@@ -355,6 +356,7 @@
 </Page>
 
 <style>
+  .pc-warn { color: var(--low); }
   .pad { padding: 14px 16px; display: grid; gap: 12px; }
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }

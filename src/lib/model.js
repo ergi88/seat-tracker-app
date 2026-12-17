@@ -474,10 +474,15 @@ export function buildView(m, me, opts = {}) {
    * (core/update.js). Its version is the one it last said it runs. */
   const shared = (m.team || {}).update || null;
   const required = SK.update.requiredFrom(shared) ? { version: shared.version, url: shared.url, from: SK.update.requiredFrom(shared) } : null;
+  /* scanWhy: why it can't run listing scans now ('' it can, SK.listScan.PC_WHY);
+   * assigned: the events it is picked to scan (the extension's
+   * docs/plans/scan-devices.md P22) */
+  const pickedFor = SK.listScan.assignedCounts(m.events);
   const devices = m.devices.map(d => ({
     id: d.id, name: d.name || 'unnamed PC', owner: ownerName(d.userId), lastSeen: d.lastSeen,
     online: now - d.lastSeen < ONLINE_MS, version: d.version || '',
-    blocked: SK.update.blocks(shared, d.version || '', now)
+    blocked: SK.update.blocks(shared, d.version || '', now),
+    scanWhy: SK.listScan.canScan(d, 'viagogo', now).why, assigned: pickedFor[d.id] || 0
   })).sort((a, b) => b.lastSeen - a.lastSeen);
   const deviceName = id => ((devices.find(d => d.id === id) || {}).name) || 'another PC';
 
@@ -797,8 +802,19 @@ export function buildView(m, me, opts = {}) {
       pages.push({ market, ids, text: LS.scopeText(r), why: r.why ? LS.WHY[r.why] || r.why : '' });
     }
     const last = [ev.vgScans, ev.shScans].filter(g => g && g.latest).map(g => g.latest).sort((a, b) => b.at - a.at)[0] || null;
+    /* the PC picked to run them (docs/plans/scan-devices.md P3, P22): who
+     * scans each page now, a takeover on any page winning; and the PCs that
+     * can be picked, with what they can do (P5, P6) */
+    const device = LS.deviceOf(raw);
+    let pc = null;
+    if (device) {
+      const runners = (pages.length ? pages.map(p => p.market) : ['viagogo']).map(market => Object.assign({ market }, LS.runnerOf(raw, market, m.devices, now)));
+      const r = runners.find(x => x.mode === 'takeover') || runners[0];
+      pc = { deviceId: device, name: r.device ? LS.pcName(r.device) : '', mode: r.mode, why: r.why, since: r.since, market: r.market, text: LS.runnerText(r) };
+    }
+    const pcs = LS.pickable(m.devices, now, device).map(d => ({ id: d.id, label: LS.pickLabel(d, ownerName(d.userId), now), can: !LS.canScan(d, 'viagogo', now).why }));
     ev.listScan = {
-      setting, every, own: setting.every !== null,
+      setting, every, own: setting.every !== null, device, pc, pcs,
       everyText: LS.everyText(every, setting.every === null),
       scopeLabel: setting.scope === 'picked' ? `${LS.SCOPE_LABELS.picked} (${setting.codes.length})` : LS.SCOPE_LABELS[setting.scope],
       stands: Object.keys(LS.standsOf(raw, raw.venue || null)).length,

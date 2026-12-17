@@ -368,3 +368,82 @@ test('Sphere: every section inside the bowl, the stage at the top, the floor in 
   assert.ok(at('101').x < at('GA').x && at('110').x > at('GA').x, '101 on the left, 110 on the right');
   assert.ok(at('Riser B').x < at('GA').x && at('Riser A').x > at('GA').x, 'Riser B on the left, Riser A on the right');
 });
+
+/* The O2, London (Chase Atlantic, 13 May 2027), traced from StubHub's own map
+ * (venue configuration 467178, "GENERIC Standing"): the standing floor, the
+ * lower tier 101-118, the upper tier 401-422 (StubHub's "Lower 101" -> 101)
+ * and 30 hospitality sections under StubHub's names, each in its stand */
+const O2 = VENUES.find(v => v.id === 'the-o2');
+const O2_SEATS = [...range(101, 118), ...range(401, 422)];
+const O2_PREMIUM = ['A101', 'Club 101', 'Deck 101', 'Deck 102', 'Deck 105', 'Deck 106', 'Deck 107', 'Deck 109', 'Deck 111', 'Deck 112',
+  'Deck 113', 'Deck 118', 'Lounge 104', 'Lounge 110', 'Lounge 112', 'Suite 201', 'Suite 248', 'Suite 301', 'Suite 302', 'Suite 304',
+  'Suite 318', 'Suite 337', 'Suite 338', 'Suite 339', 'Suite 347', 'Terrace A', 'Terrace B',
+  'The NinetyThird - RES 1', 'The NinetyThird - RES 2', 'The NinetyThird - RES 3'];
+const THE_O2 = ['FS', ...O2_SEATS, ...O2_PREMIUM];
+
+test('The O2: every section drawn exactly once, in its stand', () => {
+  assert.equal(THE_O2.length, 71);
+  assert.deepEqual(O2.sections.map(s => s.code), THE_O2);
+  const count = {};
+  for (const s of O2.sections) count[s.stand] = (count[s.stand] || 0) + 1;
+  assert.deepEqual(count, { Floor: 1, Lower: 18, Upper: 22, Premium: 30 });
+  const stand = code => O2.sections.find(s => s.code === code).stand;
+  assert.deepEqual(['FS', '101', '118', '401', '422', 'Deck 106', 'Suite 347', 'The NinetyThird - RES 2'].map(stand),
+    ['Floor', 'Lower', 'Lower', 'Upper', 'Upper', 'Premium', 'Premium', 'Premium']);
+});
+
+test('The O2: its events find it, and it is never Wembley, the Sphere or another venue', () => {
+  assert.equal(venueFor({ venue: { mapId: 'the-o2' }, sectors: [] }), O2, 'the team\'s venue naming the drawing decides');
+  assert.equal(venueFor(event(THE_O2)), O2);
+  assert.equal(venueFor(event(O2_SEATS)), O2, 'the two tiers alone, with no floor or hospitality sold');
+  for (const name of ['The O2', 'The O2 Arena']) {
+    assert.equal(venueFor(Object.assign(event(['101', '401']), { info: { venue: name } })), O2, `a few sections and the venue's name: ${name}`);
+  }
+  assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: 'O2 Arena Prague' } })), null, 'Prague\'s O2 Arena is not The O2');
+  assert.equal(venueFor(event(['101', '102', '103'])), null, 'a few numbers alone are not The O2');
+  assert.equal(venueFor(event(WEMBLEY)), WEM, 'Wembley (101-118 too) is still Wembley');
+  assert.equal(venueFor(event(SPHERE)), SPH, 'the Sphere (101-110 and 403-409 too) is still the Sphere');
+  assert.equal(venueFor(event(SPHERE_SEATS)), SPH);
+  assert.equal(venueFor(Object.assign(event(THE_O2), { site: 'ebileta' })), null, 'no ticket site sells it');
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+    assert.equal(venueFor(event(codes)), hall, hall.name);
+  }
+});
+
+test('The O2: every section inside the bowl, the stage on the left, the floor in front of it, the tiers round it', () => {
+  sectionsInside(O2);
+  const n = O2.outline.match(/-?\d+(\.\d+)?/g).map(Number);
+  const bowl = [];
+  for (let i = 0; i < n.length; i += 2) bowl.push([n[i], n[i + 1]]);
+  for (const s of O2.sections) assert.ok(s.points.every(([px, py]) => within(bowl, px, py)), `${s.code} inside the bowl`);
+  /* the stage: inside the bowl, clear of every section, left of them all but the lower tier behind it (114-117) */
+  const st = O2.stage;
+  const corners = [[st.x, st.y], [st.x + st.w, st.y], [st.x, st.y + st.h], [st.x + st.w, st.y + st.h]];
+  assert.ok(corners.every(([px, py]) => within(bowl, px, py)), 'the stage inside the bowl');
+  for (const s of O2.sections) {
+    assert.ok(!within(s.points, st.x + st.w / 2, st.y + st.h / 2), `the stage clear of ${s.code}`);
+    assert.ok(!(s.label.x > st.x && s.label.x < st.x + st.w && s.label.y > st.y && s.label.y < st.y + st.h), `${s.code} off the stage`);
+  }
+  const fs = O2.sections.find(s => s.code === 'FS');
+  const box = s => {
+    const xs = s.points.map(p => p[0]), ys = s.points.map(p => p[1]);
+    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  };
+  const floor = box(fs);
+  assert.ok(st.x + st.w <= floor.x0, 'the stage left of the floor');
+  for (const s of O2.sections) if (s !== fs) assert.ok(!within(fs.points, s.label.x, s.label.y), `${s.code} off the floor`);
+  /* round the floor: 111 above it, 102 below, 107 right of it, 116 left (behind the stage); each upper block beyond its lower one */
+  const at = code => O2.sections.find(s => s.code === code).label;
+  assert.ok(at('111').y < floor.y0 && at('102').y > floor.y1 && at('107').x > floor.x1 && at('116').x < st.x,
+    '111 above the floor, 102 below, 107 right of it, 116 behind the stage');
+  assert.ok(at('420').y < at('111').y && at('403').y > at('102').y && at('411').x > at('107').x, 'the upper tier beyond the lower one');
+  /* a badge placed by hand: on its own section, or just beside it on no other one; every turned label has one */
+  for (const s of O2.sections) {
+    if (s.label.bx === undefined) continue;
+    assert.ok(within(s.points, s.label.bx, s.label.by) || !O2.sections.some(o => o !== s && within(o.points, s.label.bx, s.label.by)),
+      `${s.code}'s badge on it, or beside it on no other section`);
+  }
+  const turned = O2.sections.filter(s => s.label.rotate);
+  assert.ok(turned.length >= 8, 'labels on the thin strips are turned along them');
+  assert.ok(turned.every(s => s.label.bx !== undefined), 'each turned label says where its badge goes');
+});

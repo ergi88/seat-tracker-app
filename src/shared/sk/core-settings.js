@@ -23,6 +23,9 @@
     { key: 'vgSales', title: 'Estimated sales', label: 'Tickets gone between two stored viagogo scans', priority: 4, tags: ['chart_with_downwards_trend'], desktop: true, phone: true },
     { key: 'vgPrice', title: 'Cheapest moved', label: 'A section\'s cheapest viagogo price moved', priority: 3, tags: ['chart_with_upwards_trend'], desktop: true, phone: true },
     { key: 'vgStale', title: 'Not scanned lately', label: 'A viagogo event you ticked has no stored scan for 3 h', priority: 2, tags: ['hourglass'], desktop: true, phone: true },
+    /* the scan PC picked for an event (docs/plans/scan-devices.md P16-P18): to that PC's owner */
+    { key: 'scanTakeover', title: 'Scan PC offline', label: "The PC picked to scan an event couldn't, so the team's PCs scanned it (to the PC's owner, once per outage)", priority: 3, tags: ['computer'], desktop: true, phone: true },
+    { key: 'scanFailedPc', title: 'Scheduled scan failed', label: 'A scheduled scan on a PC you picked for an event failed (once until it works again)', priority: 3, tags: ['warning'], desktop: true, phone: true },
     /* about the tickets you bought (core/ticketalerts.js): yours alone */
     { key: 'noTickets', title: 'No tickets yet', label: 'Tickets not here yet, 7 and 2 days before the event', priority: 4, tags: ['tickets'], desktop: true, phone: true },
     { key: 'reservedLong', title: 'Reservation not confirmed', label: 'A reservation not confirmed after 48 hours', priority: 4, tags: ['hourglass'], desktop: true, phone: true },
