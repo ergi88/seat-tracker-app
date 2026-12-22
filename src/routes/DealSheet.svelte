@@ -13,7 +13,7 @@
   import { router } from '../lib/router.svelte.js';
   import { updateRequest, setDone, setBought, setListingBuy, editListing, addRequest, linkTickets, unlinkTicket, setTicketSale,
     reserveTickets, pickReserved, confirmReservation, joinReservation, cancelReservation,
-    soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing, setWhose } from '../lib/actions.js';
+    soldOnStubhub, editStubhubSale, deleteStubhubSale, endStubhubListing, setWhose, setMinProfit } from '../lib/actions.js';
   import { listingSyncPlan } from '../lib/model.js';
   import { ago, lek, money, day, soldDate, codeText, secText } from '../lib/fmt.js';
   import MarketChip from '../ui/MarketChip.svelte';
@@ -233,6 +233,22 @@
       if (r) await updateRequest(r.id, { buyPrice: price, buyCurrency: currency });
     }, 'Buy price saved');
   }
+
+  /* ---------------- minimum profit (the extension's docs/plans/min-profit.md) ---------------- */
+  /* yours alone; empty = x1.3 of what a ticket cost; the listing's wins, so one field saves both */
+  const mp = $derived((l && l.minProfit) || (r && r.minProfit) || null);
+  const minPlaceholder = $derived(mp && mp.source === 'default' && mp.perTicket !== null ? `x1.3 default: ${P.formatLek(mp.perTicket)}` : mp && mp.missing === 'buy' ? 'add a buy price first' : 'lek a ticket');
+  const minNote = $derived.by(() => {
+    if (!mp) return '';
+    if (mp.locked) return mp.why === 'over' ? 'Locked: the event is over.' : 'Locked: the whole listing is sold.';
+    if (mp.missing === 'buy') return 'Add a buy price to check this.';
+    if (mp.reached) return "Already reached by what's sold: any price keeps it.";
+    if (!l) return `${P.formatLek(mp.perTicket)} a ticket${mp.source === 'default' ? ' (x1.3 default)' : ''}. Checked on viagogo's price pages once you list.`;
+    if (!mp.price) return mp.missing === 'rate' ? `No ${l.currency || ''} rate yet, so it can't be checked.` : '';
+    const sold = mp.soldTickets ? ` · ${mp.left} left, ${P.formatLek(mp.earnedL)} already in` : '';
+    return `Lowest price for your minimum: ${money(mp.price, mp.currency)}${sold}${mp.below ? ` · your ${money(l.price, l.currency)} is ${P.pctText(mp.pct)} under` : ''}`;
+  });
+  const setMin = value => act(() => setMinProfit(l ? 'listing' : 'request', l ? l.id : r.id, value), value === '' ? 'Minimum profit: x1.3 again' : 'Minimum profit saved');
 
   /* ---------------- the listing: edit -> confirm -> linked request ---------------- */
   const STATUSES = SK.viagogo.LISTING_STATUSES.filter(x => x.key !== 'other');
@@ -706,6 +722,11 @@
           </select></label>
       </div>
       <p class="tiny muted pad">{#if buy && buy.fromLots}Uses {buy.source}: {money(buy.amount, buy.currency)} a ticket.{Number(typedBuy) > 0 ? ' Your typed price counts only for tickets no lot covers.' : ''}{:else}{Number(typedBuy) > 0 ? 'Typed by you.' : buy ? `Empty uses the ${buy.source}: ${money(buy.amount, buy.currency)}.` : 'Type what one ticket cost to see the profit and the multiplier, also for an event nobody tracks.'}{/if}{l && r ? ' One price for the request and its listing.' : ''}</p>
+
+      <label class="field"><span>Minimum profit a ticket (L)</span>
+        <input class="input num" type="number" inputmode="decimal" min="0" step="any" value={mp && mp.typed !== null ? mp.typed : ''} placeholder={minPlaceholder}
+          disabled={busy || !!(mp && mp.locked)} onchange={e => setMin(e.currentTarget.value)} /></label>
+      <p class="tiny pad {mp && mp.below ? 'bad' : 'muted'}">{minNote}{mp && !mp.locked ? ' Only you see it.' : ''}</p>
 
       <h3 class="section-title">Calculator</h3>
       <div class="calc">

@@ -30,6 +30,7 @@
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import ExpectField from '../ui/ExpectField.svelte';
   import EventPicker from '../ui/EventPicker.svelte';
   import SellerField from '../ui/SellerField.svelte';
   import { SK } from '../lib/sk.js';
@@ -198,6 +199,8 @@
       accountId: '', boughtOn: x.boughtOn || today(), orderRef: files.map(y => orderRefFromName(y.name)).find(Boolean) || '', notes: '',
       currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec,
       spentAll: null, spentAuto: true,
+      /* what you expect the whole lot to pay out (lot review, LR1) */
+      expectPayout: '',
       /* Bought on: the event's ticket site, else where you bought last */
       boughtFrom: SK.events.sellerDefault(hit, v ? v.lastSeller : '')
     };
@@ -313,7 +316,7 @@
         const p = await createTicketLot({
           eventKey: ev ? ev.key : null, vgEventId: vgId, eventTitle: evName, accountId: f.accountId, sectorId: f.sectorId,
           section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, boughtFrom: f.boughtFrom, orderRef: f.orderRef, notes: f.notes, currency: f.currency,
-          spentAll: f.spentAll, spentAuto: f.spentAuto
+          spentAll: f.spentAll, spentAuto: f.spentAuto, expectPayout: f.expectPayout
         }, list);
         store.toast(`Lot saved: ${plural(list.length, 'ticket')}, each with its PDF`);
         router.sheet = { kind: 'purchase', id: p.id };
@@ -409,6 +412,7 @@
       {#if !into && kept.length}
         <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} {autoL} qty={kept.length} {foreign} currency={f.currency} day={f.boughtOn} />
         {#if kept.length > 1}<p class="tiny muted pad spentnote">A total you type is shared over the tickets by their price.</p>{/if}
+        <ExpectField bind:value={f.expectPayout} currency={f.currency} qty={kept.length} costL={f.spentAuto ? autoL : f.spentAll} day={f.boughtOn} />
       {/if}
       {#if mismatch}
         <div class="warn">

@@ -40,6 +40,8 @@
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import ExpectField from '../ui/ExpectField.svelte';
+  import ReviewCard from '../ui/ReviewCard.svelte';
   import StatusPill from '../ui/StatusPill.svelte';
   import StatusCounts from '../ui/StatusCounts.svelte';
   import EventPicker from '../ui/EventPicker.svelte';
@@ -49,13 +51,14 @@
   import { store } from '../lib/store.svelte.js';
   import { router } from '../lib/router.svelte.js';
   import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
-    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere, setWhose } from '../lib/actions.js';
+    makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere, setWhose, saveLotExpect } from '../lib/actions.js';
   import ShareCard from '../ui/ShareCard.svelte';
   import { isReceived } from '../lib/tickets.js';
   import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
-  import { assignedOf, placedOf } from '../lib/lots.js';
+  import { assignedOf, placedOf, expectLocked } from '../lib/lots.js';
+  import { lotReview } from '../lib/reviews.js';
   import { transferable, offerOn } from '../lib/transfers.js';
   import { money, lek, plural, fromToday, eventDate, soldDate, saleRefs, secText, secTitle, codeText } from '../lib/fmt.js';
   import { href } from '../lib/router.svelte.js';
@@ -116,6 +119,8 @@
       boughtFrom: SK.events.sellerDefault(ev, v.lastSeller),
       assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] },
       spentAll: null, spentAuto: true,
+      /* what you expect the whole lot to pay out (lot review, LR1) */
+      expectPayout: '',
       /* its tickets are made with the lot, each waiting for this */
       delivery: 'pdf'
     };
@@ -187,6 +192,18 @@
     if (ok !== undefined) spending = false;
   }
   const spentTag = x => (x.spentL !== null ? (x.spentAuto ? 'auto' : 'as charged') : x.estimate ? 'estimate' : '');
+  /* Expected payout (the extension's docs/plans/lot-review.md): typed on
+   * its line until a ticket of the lot is sold, then locked (LR4) */
+  let expecting = $state(false);
+  let ex = $state('');
+  function startExpect() { ex = Number(p.expectPayout) > 0 ? p.expectPayout : ''; expecting = true; }
+  async function saveExpect() {
+    const amount = ex === '' || ex === null || !(Number(ex) > 0) ? null : Number(ex);
+    const ok = await run(() => saveLotExpect(p.id, amount), amount === null ? 'Expected payout cleared' : 'Expected payout saved');
+    if (ok !== undefined) expecting = false;
+  }
+  /* How it went: the lot's review (lib/reviews.js) */
+  const review = $derived(p && v && !partner ? lotReview(v, store.mirror, p.id) : null);
   /* this event's listings: active ones, ones with sales, ones this lot is on; your section first */
   const lst = $derived(!g || !f ? [] : g.listings
     .filter(l => ['active', 'pending'].includes(l.statusKind) || f.assigned.listings[l.id] || g.sales.some(s => s.listingId === l.id))
@@ -733,6 +750,25 @@
           <b class="num">{x.costL !== null ? lek(x.costL) : '—'}{#if spentTag(x)}<small class="tag" class:charged={x.spentL !== null && !x.spentAuto}>{spentTag(x)}</small>{/if}<Icon name="edit" size={14} /></b>
         </button>
       {/if}
+      {#if !partner && !p.held}
+        {#if expecting}
+          <div class="spentedit" use:reveal={'center'}>
+            <ExpectField bind:value={ex} currency={p.currency} qty={x.qty} costL={x.costL} day={p.boughtOn} />
+            <div class="sellbtns">
+              <button class="btn" onclick={() => (expecting = false)} disabled={busy}>Cancel</button>
+              <button class="btn primary grow1" onclick={saveExpect} disabled={busy}>{busy ? 'Saving…' : 'Save expected payout'}</button>
+            </div>
+          </div>
+        {:else if expectLocked(x)}
+          <div class="line"><span>Expected payout</span>
+            <b class="num">{Number(p.expectPayout) > 0 ? money(p.expectPayout, p.currency) : 'none'}<small class="tag">locked: sold</small></b></div>
+        {:else}
+          <button class="line link" onclick={startExpect} disabled={busy || selling || placing} aria-label="Expected payout: what you expect the whole lot to pay out">
+            <span>Expected payout</span>
+            <b class="num">{Number(p.expectPayout) > 0 ? money(p.expectPayout, p.currency) : 'add'}<Icon name="edit" size={14} /></b>
+          </button>
+        {/if}
+      {/if}
       <div class="line"><span>Bought</span><b>{shortDate(p.boughtOn) || '—'}{p.orderRef ? ` · ${p.orderRef}` : ''}</b></div>
       {#if p.notes}<div class="line"><span>Notes</span><b class="wrap">{p.notes}</b></div>{/if}
     </div>
@@ -744,6 +780,7 @@
         <b class="num" class:ok={netL !== null && netL >= 0} class:bad={netL !== null && netL < 0}>{netL === null ? '—' : lek(netL, true)}</b></div>
     </div>
     {#if splits.length}<p class="tiny muted pad">{partner ? 'These tickets\' money as a whole' : 'The whole lot\'s money'}: the share above says each one's.</p>{/if}
+    <ReviewCard r={review} />
 
     {#if isTickets}
       <div class="sechead"><h3 class="section-title">Tickets · {x.qty}</h3>
@@ -1055,6 +1092,7 @@
     </div>
     {#if autoPrice && priceAuto && f.price !== ''}<p class="tiny muted src">{SOURCE[autoPrice.source]}{autoPrice.range ? ` (${money(autoPrice.range[0], autoPrice.currency)} – ${money(autoPrice.range[1], autoPrice.currency)})` : ''}</p>{/if}
     <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} autoL={formAutoL} qty={f.qty} foreign={foreignOf(f.price, f.qty)} currency={f.currency} day={f.boughtOn} />
+    {#if !id}<ExpectField bind:value={f.expectPayout} currency={f.currency} qty={f.qty} costL={f.spentAuto ? formAutoL : f.spentAll} day={f.boughtOn} />{/if}
     <h3 class="section-title">Account</h3>
     <div class="accounts" role="radiogroup" aria-label="Account">
       {#each rows as r (r.account.id)}

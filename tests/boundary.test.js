@@ -49,7 +49,21 @@
  * Short sector names (2026-12-11, the extension's
  * docs/plans/sector-short-names.md S9): a venue's codes, and everything on
  * them, are renamed only through rename_venue_sections, called from
- * lib/actions.js alone (the venue form's Shorten names). */
+ * lib/actions.js alone (the venue form's Shorten names).
+ * Price watch (2026-12-17, the extension's docs/plans/price-watch.md): the
+ * comparisons and the price updates are written by your price watch PC
+ * alone (save_price_comparisons, set_price_update); the app reads them and
+ * asks for an update only through request_price_update, from lib/actions.js.
+ * Minimum profit (2026-12-18, the extension's docs/plans/min-profit.md):
+ * your own min_profits rows, written in lib/actions.js alone (setMinProfit).
+ * Get last sale now (2026-12-22): the asks (last_sale_asks) are never
+ * written straight; a press goes through ask_last_sale, from lib/actions.js
+ * alone; only a PC takes an ask and answers it (claim_last_sale_ask,
+ * finish_last_sale_ask).
+ * Sync listings (2026-12-22, the extension's core/listingsync.js): the jobs
+ * (listing_syncs) are never written straight; a press goes through
+ * request_listing_sync, from lib/actions.js alone; only your PCs move a job
+ * on (set_listing_sync). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -71,7 +85,7 @@ const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'd
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
   'vg_scans', 'vg_scan_days', 'vg_scan_enrolled', 'platform_layouts', 'platform_event_layouts',
   'handovers', 'handover_items', 'held_lots', 'held_tickets', 'held_links', 'held_listings', 'held_sales',
-  'transfers', 'transfer_offers', 'section_names'];
+  'transfers', 'transfer_offers', 'section_names', 'price_comparisons', 'price_updates', 'last_sale_asks', 'listing_syncs'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 
@@ -94,6 +108,24 @@ test('scans are stored and rolled up by the PCs alone: no file calls save_vg_sca
   const calls = [];
   for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*(?:vg_|market_scan)[a-z_]*)['"`]/g)) calls.push(m[1]);
   assert.deepEqual([...new Set(calls)], ['delete_vg_scan']);
+});
+
+test('Price watch: the app asks request_price_update from lib/actions.js alone, and never calls the PC\'s functions', () => {
+  const calls = [];
+  for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*price[a-z_]*)['"`]/g)) calls.push([f.includes(ACTIONS) ? ACTIONS : f, m[1]]);
+  assert.deepEqual(calls, [[ACTIONS, 'request_price_update']]);
+});
+
+test('Get last sale now: the app asks ask_last_sale from lib/actions.js alone, and never calls the PC\'s functions', () => {
+  const calls = [];
+  for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*last_sale[a-z_]*)['"`]/g)) calls.push([f.includes(ACTIONS) ? ACTIONS : f, m[1]]);
+  assert.deepEqual(calls, [[ACTIONS, 'ask_last_sale']]);
+});
+
+test('Sync listings: the app asks request_listing_sync from lib/actions.js alone, and never moves a job on', () => {
+  const calls = [];
+  for (const f of files) for (const m of readFileSync(f, 'utf8').matchAll(/\.rpc\(\s*['"`]([a-z_]*listing_sync[a-z_]*)['"`]/g)) calls.push([f.includes(ACTIONS) ? ACTIONS : f, m[1]]);
+  assert.deepEqual(calls, [[ACTIONS, 'request_listing_sync']]);
 });
 
 test('layouts are stored by the PCs alone: no file calls put_layout', () => {
@@ -209,4 +241,10 @@ test('features per event: your own row, written by lib/actions.js alone, never d
   assert.ok(w.length > 0, 'event_features is written somewhere');
   assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `event_features is written only in ${ACTIONS}`);
   assert.deepEqual(w.filter(x => /\.delete\(/.test(x)), [], 'never deleted: a row goes with its event');
+});
+
+test('minimum profit: your own rows, written by lib/actions.js alone', () => {
+  const w = writesTo('min_profits');
+  assert.ok(w.length > 0, 'min_profits is written somewhere');
+  assert.deepEqual(w.filter(x => !x.includes(ACTIONS)), [], `min_profits is written only in ${ACTIONS}`);
 });

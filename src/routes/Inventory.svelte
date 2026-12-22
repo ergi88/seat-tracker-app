@@ -21,7 +21,11 @@
    * tickets in one go, on top.
    * Selling for someone else (SK.whose): a lot holding someone else's
    * tickets says so ("2 for Ana") and counts yours only; the lots teammates
-   * hold for you are at the bottom, read-only (Held for you). */
+   * hold for you are at the bottom, read-only (Held for you).
+   * Sync listings (top right; the extension's core/listingsync.js): asks
+   * your Listings sync PC to read all your viagogo listings now, so one
+   * added or changed on the phone shows here without going to a PC. A line
+   * under the title says how it goes; the PC pushes when it starts and ends. */
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import DateTile from '../ui/DateTile.svelte';
@@ -32,7 +36,7 @@
   import { router, href } from '../lib/router.svelte.js';
   import { lek, money, plural, fromToday, win, eventDate, soldDate, saleEvent, saleRefs, startText, codeText } from '../lib/fmt.js';
   import { sumOf, stillCounted } from '../lib/lots.js';
-  import { makeAllTickets } from '../lib/actions.js';
+  import { makeAllTickets, requestListingSync } from '../lib/actions.js';
 
   const KEY = 'st:inventory';
   const DISMISS = 'st:uploaded-ok';
@@ -124,12 +128,40 @@
   /* the lots teammates hold for you (read-only, lib/model.js held) */
   const heldGroups = $derived(v && v.held ? v.held.inventory.groups.filter(g => g.lots.length) : []);
   const ownOf = lot => lot.own || lot;
+
+  /* Sync listings: what the button says, and a line while it runs or just after */
+  const ls = $derived(v ? v.listingSync : null);
+  const LS = SK.listingSync;
+  let pressing = $state(false);
+  const syncLabel = $derived(!ls ? 'Sync listings' : ls.open ? (ls.open.status === 'running' ? 'Reading…' : 'Waiting…') : ls.why === 'cooldown' ? 'Just synced' : 'Sync listings');
+  const syncTitle = $derived(!ls ? '' : ls.open || ls.why === 'cooldown' ? ls.button
+    : ls.why ? `Can't sync now: ${LS.reasonText(ls.why)}` : `Ask ${ls.pc ? ls.pc.name : 'your PC'} to read all your viagogo listings now`);
+  const syncLine = $derived(!ls ? '' : ls.open ? `${ls.button} You get a push when it ends.`
+    : ls.last && Date.now() - (Date.parse(ls.last.finished_at || ls.last.created_at) || 0) < 30 * 60000 ? `Last sync: ${ls.lastLine}` : '');
+  async function syncListings() {
+    if (!ls || ls.open || ls.why === 'busy' || ls.why === 'cooldown') return;
+    if (ls.why === 'no_pc' || ls.why === 'pc_gone') {
+      store.toast(`Pick a Listings sync PC first (Settings → Sync listings): ${LS.reasonText(ls.why)}.`, { tone: 'bad', ms: 6000 });
+      return;
+    }
+    pressing = true;
+    try { await requestListingSync(); store.toast(`Asked ${ls.pc ? ls.pc.name : 'your PC'} to read your viagogo listings`); }
+    catch (e) { store.toast(e.message, { tone: 'bad', ms: 6000 }); }
+    finally { pressing = false; }
+  }
 </script>
 
 <Page title="Inventory" subtitle={inv ? `${plural(inv.total.inHand, 'ticket')} in hand · ${plural(inv.total.lots, 'lot')}` : ''}>
+  {#snippet actions()}
+    {#if ls}
+      <button class="btn small sync" class:busy={!!ls.open} onclick={syncListings} title={syncTitle} aria-label={syncTitle}
+        disabled={pressing || !store.online || !!ls.open || ls.why === 'cooldown'}><Icon name="refresh" size={16} /> {pressing ? 'Asking…' : syncLabel}</button>
+    {/if}
+  {/snippet}
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else}
+    {#if syncLine}<p class="tiny muted sync-line">{syncLine}</p>{/if}
     {#if vital.groups.length}
       <!-- the double-sale alarm (lib/model.js vitalOf, the PCs' own rule): sold, still on another active listing -->
       <div class="card up alarm">
@@ -377,6 +409,10 @@
 </Page>
 
 <style>
+  .sync { gap: 6px; white-space: nowrap; }
+  .sync.busy :global(svg) { animation: spin 1.2s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sync-line { margin: 0 2px 10px; }
   .filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 0 12px; padding-bottom: 2px; }
   .filters::-webkit-scrollbar { display: none; }
   .filters button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--panel); box-shadow: 0 1px 0 var(--line); font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }

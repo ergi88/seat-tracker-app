@@ -74,6 +74,9 @@
     <div class="line2">
       <span class="muted small num">{freeText}{!bought && r.preview ? ' · preview' : ''}{!bought && r.pendingGone ? ' · checking' : ''}</span>
       <span class="spacer"></span>
+      {#if r.minProfit && r.minProfit.below}
+        <span class="pill bad small" title="Its listing's price is under the lowest that keeps your minimum profit">Below minimum −{SK.profit.pctText(r.minProfit.pct)}</span>
+      {/if}
       {#if profit}
         <span class="small num profit {profit.total >= 0 ? 'ok' : 'bad'}">{SK.profit.formatLek(profit.total, true)} {SK.profit.winRateText(profit.winRate)}</span>
       {/if}

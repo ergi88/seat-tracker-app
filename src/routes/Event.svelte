@@ -8,6 +8,7 @@
   import BuysCard from '../ui/BuysCard.svelte';
   import StockCard from '../ui/StockCard.svelte';
   import LastSales from '../ui/LastSales.svelte';
+  import SoldCharts from '../ui/SoldCharts.svelte';
   import NamesCheck from '../ui/NamesCheck.svelte';
   import { tribunesOf, onTribune } from '../lib/names.js';
   import { venueFor } from '../lib/venues.js';
@@ -15,11 +16,12 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { setArchived, deleteEvent, setStagePin, setEventListScan, setEventScanDevice, listScanPages } from '../lib/actions.js';
+  import { setArchived, deleteEvent, setStagePin, setEventListScan, setEventScanDevice, listScanPages, setPriceWatch, requestPriceUpdate, askLastSale } from '../lib/actions.js';
   import { listScore } from '../lib/vgview.js';
   import MarketChip from '../ui/MarketChip.svelte';
   import { untrack } from 'svelte';
   import { ago, clock, plural, fromToday, longDay, when } from '../lib/fmt.js';
+  import { asksFor, isOpen, askLine } from '../lib/lastsaleask.js';
 
   let { key } = $props();
   let q = $state('');
@@ -86,9 +88,31 @@
     return null;
   });
 
-  /* the Sold tab: a period, the map of what sold where in it, then the list */
+  /* the Sold tab: a period, the sectors, the map of what sold where in them, then the list */
   let soldPeriod = $state('all');                 // all | today | week
-  const soldList = $derived(ev ? inPeriod(ev.lastSales, soldPeriod) : []);
+  const soldInPeriod = $derived(ev ? inPeriod(ev.lastSales, soldPeriod) : []);
+  /* the per-sector filter (core lastsales.js): every sector this event sold in,
+   * with the tickets sold in it in the period; several can be on, none is all */
+  let soldSecs = $state({ key: '', keys: [] });   // the picked sectors, of this event only
+  const soldSectors = $derived.by(() => {
+    if (!ev) return [];
+    const now = Object.fromEntries(SK.lastSales.sectorsIn(soldInPeriod).map(s => [s.key, s.tickets]));
+    return SK.lastSales.sectorsIn(ev.lastSales).map(s => ({ ...s, tickets: now[s.key] || 0 }));
+  });
+  const soldPicked = $derived(soldSecs.key === key ? soldSecs.keys.filter(k => soldSectors.some(s => s.key === k)) : []);
+  const soldList = $derived(SK.lastSales.inSectors(soldInPeriod, soldPicked));
+  /* the sales as a list or as charts (src/ui/SoldCharts.svelte), remembered on this phone */
+  const SOLD_VIEW_KEY = 'sk.soldView';
+  let soldView = $state((() => { try { return localStorage.getItem(SOLD_VIEW_KEY) === 'charts' ? 'charts' : 'list'; } catch (e) { return 'list'; } })());
+  function setSoldView(k) {
+    soldView = k;
+    try { localStorage.setItem(SOLD_VIEW_KEY, k); } catch (e) { /* private mode: not remembered */ }
+  }
+  function toggleSoldSector(k) {
+    const next = new Set(soldPicked);
+    if (next.has(k)) next.delete(k); else next.add(k);
+    soldSecs = { key, keys: [...next] };
+  }
   /* tickets and sales per section: the tracked sector's code, else viagogo's own name */
   const soldBySection = $derived(bySection(soldList));
   const soldTickets = $derived(soldList.reduce((n, s) => n + (Number(s.tickets) || 0), 0));
@@ -98,6 +122,31 @@
   /* tribune names (several sectors, core/names.js): your listings and the sales on each, drawn on its group */
   const listedGroups = $derived(tribunesOf(ev, myListings));
   const soldGroups = $derived(tribunesOf(ev, soldList));
+
+  /* ---------------- Get last sale now ----------------
+   * As the extension drawer's button. The phone cannot ask viagogo (only a
+   * PC's browser may, with its viagogo cookies), so a press asks a PC to
+   * (askLastSale -> last_sale_asks): the one doing the team's last-sales
+   * scan, else any PC taking part. The ask and viagogo's answer come back
+   * through the sync, every 5 s while one is open; a new sale lands in the
+   * list below as any other. Anyone's ask of the last 10 minutes is shown. */
+  const lsIds = $derived(store.mirror && store.mirror.events[key] ? SK.features.vgIds(store.mirror.events[key]).map(String) : []);
+  let lsPressing = $state(false);
+  const lsAsks = $derived(asksFor(store.mirror && store.mirror.lastSaleAsks, lsIds, store.now));
+  const lsWaiting = $derived(lsAsks.some(a => isOpen(a, store.now)));
+  const lsLine = a => askLine(a, { now: store.now, many: lsIds.length > 1, devices: store.mirror && store.mirror.devices });
+  $effect(() => {
+    if (!lsWaiting) return;
+    const t = setInterval(() => { store.syncNow().catch(() => {}); }, 5000);
+    return () => clearInterval(t);
+  });
+  async function lsPress() {
+    lsPressing = true;
+    try {
+      await askLastSale(key);
+      store.toast('Asked: a PC asks viagogo for the latest sale now. The answer shows in the Sold tab.');
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { lsPressing = false; }
+  }
 
   /* sectors: the searched ones, else the ones with free seats or wanted */
   const sectors = $derived.by(() => {
@@ -121,6 +170,33 @@
   /* the score stored with its newest viagogo scan */
   const stored = $derived(ev && ev.vgScans ? listScore(ev.vgScans) : null);
   const storedPlus = $derived(!!(ev && ev.vgScans && ev.vgScans.latest && ev.vgScans.latest.summary && ev.vgScans.latest.summary.score && ev.vgScans.latest.summary.score.plus));
+
+  /* ---------------- Price watch ----------------
+   * The extension's docs/plans/price-watch.md: your price watch PC compares
+   * your viagogo listings here with the cheapest competitors in their
+   * section and tells you when one is ahead. Yours only. Here: on or off,
+   * how often, its line, each listing's latest comparison and Update price. */
+  const PW = SK.pricewatch;
+  let pwBusy = $state('');
+  const pwValue = $derived(ev && ev.priceWatch ? (!ev.priceWatch.ticked ? 'off' : ev.priceWatch.own ? String(ev.priceWatch.every) : '') : 'off');
+  async function pwSet(val) {
+    pwBusy = 'set';
+    try {
+      const on = val !== 'off';
+      await setPriceWatch(key, on, on ? (val === '' ? null : Number(val)) : undefined);
+      const pc = v.priceWatch && v.priceWatch.device;
+      store.toast(!on ? `Price watch off for #${ev.num}` : !pc ? 'Price watch on: pick your price watch PC in Settings → Price watch to start it' : `Price watch on: ${pc.name} compares your listings here`);
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { pwBusy = ''; }
+  }
+  async function pwPress(l) {
+    pwBusy = l.id;
+    try {
+      await requestPriceUpdate(l.cmp.id);
+      store.toast(`Asked: listing ${l.id} to ${PW.cash(Number(l.cmp.suggest), l.cmp.currency)}. Your price watch PC changes it now.`);
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { pwBusy = ''; }
+  }
+  const pwAhead = c => (!c ? 'not compared yet' : !c.ahead_n ? `cheapest in ${c.section} · ${PW.cash(Number(c.own_shown), c.currency)} shown`
+    : `${plural(c.ahead_n, 'listing')} ahead · cheapest ${PW.cash(Number(c.best ? c.best.shown : 0), c.currency)} vs your ${PW.cash(Number(c.own_shown), c.currency)}`);
 
   /* ---------------- automatic scans ----------------
    * The extension's docs/plans/listing-scans.md: PCs scan the event's
@@ -408,6 +484,35 @@
       </div>
     {/if}
 
+    <!-- Price watch (yours): your listings here against the cheapest competitors in their section -->
+    {#if ev.priceWatch}
+      {@const P = ev.priceWatch}
+      <div class="group autoscan pricewatch">
+        <div class="as-head">
+          <b>Price watch</b>
+          <span class="muted small">yours only</span>
+        </div>
+        <label class="field" title="Your price watch PC compares your viagogo listings here with the cheapest competitors in their section, tells you when one is ahead, and offers Update price (Settings → Price watch)"><span>Price watch</span>
+          <select class="input" value={pwValue} onchange={e => pwSet(e.currentTarget.value)} disabled={!!pwBusy || !store.online}>
+            <option value="off">Off</option>
+            <option value="">On · every {PW.settingsOf(v.settings).everyMin} min (your setting)</option>
+            {#each PW.EVERY_CHOICES as n (n)}<option value={String(n)}>On · every {n} min</option>{/each}
+          </select></label>
+        {#if P.line}<p class="small as-line" class:as-warn={P.state === 'waiting'}>{P.line}</p>{/if}
+        {#if P.ticked}
+          {#each P.listings as l (l.id)}
+            <div class="as-page">
+              <span class="grow">
+                <span>{l.section || '—'} · {l.id} · {PW.cash(Number(l.price), l.currency)} listed</span>
+                <span class="muted small">{pwAhead(l.cmp)}{l.cmp ? ` · ${when(Date.parse(l.cmp.at))}` : ''}{l.job && (l.job.status === 'queued' || l.job.status === 'running') ? ` · updating to ${PW.cash(Number(l.job.to_price), l.job.currency)}…` : l.job && l.job.status === 'failed' && l.cmp && String(l.job.comparison_id) === String(l.cmp.id) ? ` · update failed: ${PW.reasonText(l.job.reason)}` : ''}</span>
+              </span>
+              {#if l.button}<button class="btn small primary" onclick={() => pwPress(l)} disabled={!!pwBusy || !store.online}>{l.button}</button>{/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {/if}
+
     {#if ev.health && ev.health.failing}
       <div class="banner bad"><span><b>Scans failing since {clock(ev.health.firstFailAt)}</b>{ev.health.lastError || ''}</span></div>
     {/if}
@@ -456,12 +561,34 @@
     {:else if cur === 'sold'}
       <!-- viagogo's "just sold" toasts for this event, saved by the extension on its sell pages -->
       <h2 class="section-title">Last sales on viagogo{ev.lastSales.length ? ` · ${ev.lastSales.length}` : ''}</h2>
+      {#if lsIds.length}
+        <div class="ls-ask">
+          <button class="btn small primary" onclick={lsPress} disabled={lsPressing || lsWaiting || !store.online || store.demo}
+            title="A PC asks viagogo for this event's latest sale now: saved if it is new, skipped if it is the one already saved">
+            {lsPressing ? 'Asking…' : lsWaiting ? 'Asking viagogo…' : 'Get last sale now'}</button>
+          {#each lsAsks as a (a.id)}
+            {@const line = lsLine(a)}
+            <p class="small ls-line {line.tone}">{line.text}</p>
+          {/each}
+        </div>
+      {/if}
       {#if ev.lastSales.length}
         <div class="filters" role="group" aria-label="Which sales">
           {#each PERIODS as [k, label] (k)}
             <button class:on={soldPeriod === k} onclick={() => (soldPeriod = k)}>{label}</button>
           {/each}
         </div>
+        {#if soldSectors.length > 1}
+          <div class="filters" role="group" aria-label="Sales per sector: pick one or more">
+            <button class:on={!soldPicked.length} aria-pressed={!soldPicked.length} onclick={() => (soldSecs = { key, keys: [] })}>All sectors</button>
+            {#each soldSectors as s (s.key)}
+              {@const d = SK.layouts.display(s.section)}
+              <button class:on={soldPicked.includes(s.key)} aria-pressed={soldPicked.includes(s.key)} class:dim={!s.tickets}
+                title={`${d.title || s.section}: ${plural(s.tickets, 'ticket')} in this period · tap again to take it off; several can be on`}
+                onclick={() => toggleSoldSector(s.key)}>{d.text || s.section} <span class="num">{s.tickets}</span></button>
+            {/each}
+          </div>
+        {/if}
         {#if venue}
           <a class="sold-map" href={href.map(key, 'sold')} aria-label="Open the sales map: tap a section for its sales">
             <div class="pic"><StadiumMap {venue} event={ev} sold={soldBySection} groups={soldGroups} interactive={false} /></div>
@@ -473,13 +600,19 @@
           </a>
         {/if}
       {/if}
-      {#if ev.lastSales.length && !soldList.length}
-        <p class="muted small sold-note">No sale in this period.</p>
+      <div class="filters sold-view" role="group" aria-label="Show the sales as">
+        <button class:on={soldView === 'list'} aria-pressed={soldView === 'list'} onclick={() => setSoldView('list')}>List</button>
+        <button class:on={soldView === 'charts'} aria-pressed={soldView === 'charts'} onclick={() => setSoldView('charts')}>Charts</button>
+      </div>
+      {#if soldView === 'charts'}
+        <SoldCharts sales={soldList} all={ev.lastSales} toUsd={v.toUsd} />
+      {:else if ev.lastSales.length && !soldList.length}
+        <p class="muted small sold-note">No sale {soldPicked.length ? `in ${soldPicked.length === 1 ? 'this sector' : 'these sectors'} ` : ''}in this period.</p>
       {:else}
         <LastSales sales={soldList} />
       {/if}
       {#if ev.lastSales.length}
-        <p class="muted small sold-note">The time is when the sale was first read. The price is the one viagogo showed for the sale, with what each ticket comes to under it.</p>
+        <p class="muted small sold-note">The time is when the sale was first read. {soldView === 'charts' ? 'Prices are per ticket, in dollars: tap a dot, a bar or a sector for its figures; the List shows every sale.' : 'The price is the one viagogo showed for the sale, with what each ticket comes to under it.'}</p>
       {/if}
     {:else}
       <div class="sectors-tab">
@@ -603,6 +736,10 @@
   }
   @media (max-width: 370px) { .tabs button .num { display: none; } }
   .sold-note { margin-top: 8px; }
+  .ls-ask { display: grid; justify-items: start; gap: 6px; margin: 0 0 12px; }
+  .ls-ask .ls-line { margin: 0; color: var(--muted); }
+  .ls-ask .ls-line.ok { color: var(--ok); }
+  .ls-ask .ls-line.warn { color: var(--bad); }
   .sold-map { display: block; color: inherit; text-decoration: none; margin: 4px 0 12px; border-radius: var(--r-card); overflow: hidden; background: var(--panel); box-shadow: 0 1px 0 var(--line); }
   .sold-map .pic { height: 240px; }
   .sold-map .cap span:first-child { display: grid; }
@@ -623,6 +760,7 @@
   .filters button .num { color: var(--muted); font-weight: 500; }
   .filters button.on { background: var(--ink); color: var(--bg); }
   .filters button.on .num { color: inherit; opacity: .7; }
+  .filters button.dim:not(.on) { opacity: .5; }
   .filters button.bad.on { background: var(--badbg); color: var(--bad); box-shadow: inset 0 0 0 1.5px var(--bad); }
   .filters button.low.on { background: var(--lowbg); color: var(--low); box-shadow: inset 0 0 0 1.5px var(--low); }
   .filters button.ok.on { background: var(--okbg); color: var(--ok); box-shadow: inset 0 0 0 1.5px var(--ok); }

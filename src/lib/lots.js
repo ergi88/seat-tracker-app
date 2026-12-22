@@ -96,6 +96,11 @@ const byAge = (a, b) => String(a.p.boughtOn).localeCompare(String(b.p.boughtOn))
 /* a lot's tickets in the order of their PDF */
 export const byPage = (a, b) => (a.page ?? 1e9) - (b.page ?? 1e9) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
 
+/* Expected payout (the extension's docs/plans/lot-review.md LR4): locked
+ * once a ticket of the lot is sold (on viagogo, StubHub or elsewhere), so
+ * the review stays honest. A lot you hold for nobody: yours to type. */
+export const expectLocked = lot => !!lot && (Number(lot.sold) || 0) > 0;
+
 export const assignedOf = p => {
   const a = (p && p.assigned) || {};
   return {

@@ -314,6 +314,34 @@ function moneyOf(m, listing, buy, now) {
   });
 }
 
+/* One request's or listing's minimum profit (SK.profit.minState), as the
+ * extension's background.js minStateOf works it out. x = { l, r, buy, money, sales, ev } */
+export function minStateOf(m, x, now = Date.now()) {
+  const P = SK.profit;
+  const mins = m.minProfits || {};
+  const { l, r, buy, money } = x;
+  const at = ratesAt(m, now, now);
+  const has = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
+  let costL = money && Number.isFinite(money.costL) ? money.costL : null;
+  if (costL === null && buy && Number(buy.lek) > 0) costL = Number(buy.lek);
+  if (costL === null && buy && Number(buy.amount) > 0) {
+    const rate = P.rateOf(at.rates, buy.currency || P.BASE);
+    if (rate) costL = Number(buy.amount) * rate;
+  }
+  const sold = (x.sales || []).filter(s => Number(s.tickets) > 0 && s.money && Number.isFinite(s.money.payoutL))
+    .map(s => ({ tickets: Number(s.tickets), payoutL: s.money.payoutL }));
+  return P.minState({
+    listing: l ? has(mins.listing, String(l.id)) : null,
+    request: r ? has(mins.request, String(r.id)) : null,
+    costL,
+    price: l ? l.price : null, currency: l ? l.currency : '', market: l ? l.market : 'viagogo',
+    left: l ? l.tickets : (r ? r.qty : 0), sold,
+    ratio: money && money.ratio, sellRate: l ? P.rateOf(at.rates, l.currency) : null,
+    status: l ? l.status : '',
+    over: SK.stages.eventOver(x.ev, l ? l.when : '', now)
+  });
+}
+
 function listingState(l, request, event) {
   if (request && request.bought && !request.done) return 'bought';
   if (l.track === 'off') return 'ignored';
@@ -395,6 +423,106 @@ export function whatsNewOf(m, bundled) {
   const name = uid => ((m.profiles || {})[uid] || {}).displayName || '';
   const notes = Object.values(m.notes || {}).map(n => ({ kind: n.kind, text: n.text, status: n.status, fixedIn: n.fixedIn, by: name(n.userId) }));
   return SK.whatsnew.listOf({ rows: Object.values(m.changelog || {}), bundled: [bundled || appChangelog], notes });
+}
+
+/* ---------------- Price watch (the extension's docs/plans/price-watch.md) --
+ * Yours only: your price watch PC, your listings' latest comparisons
+ * (m.priceCmp, by listing) and your price updates (m.priceJobs). The app
+ * reads them; a press goes through request_price_update (lib/actions.js). */
+
+/* your active viagogo listings on an event, with tickets and a price (as bg/pricewatch.js listingsOn) */
+export function pwListingsOn(m, ev, me) {
+  if (!ev) return [];
+  const ids = new Set(SK.events.vgIdsOf(ev));
+  return Object.values(m.listings || {}).filter(l => l && l.userId === me && (l.market || 'viagogo') === 'viagogo'
+    && SK.viagogo.listingStatus(l.status) === 'active' && Number(l.tickets) > 0 && Number(l.price) > 0
+    && (l.eventKey === ev.key || (l.vgEventId && ids.has(String(l.vgEventId)))));
+}
+function pwTeamListingsOn(m, ev, uid) {
+  if (!ev) return 0;
+  const ids = new Set(SK.events.vgIdsOf(ev));
+  return Object.values(m.teamPrices || {}).filter(t => t && t.userId === uid && (t.market || 'viagogo') === 'viagogo'
+    && SK.viagogo.listingStatus(t.status) === 'active' && Number(t.tickets) > 0
+    && (t.eventKey === ev.key || (t.vgEventId && ids.has(String(t.vgEventId))))).length;
+}
+
+/* -> { settings, device: { id, name, online, since } | null, pcs: your PCs, jobs: newest first } */
+function priceWatchView(m, me, settings, now) {
+  const pw = SK.pricewatch.settingsOf(settings);
+  const mine = (m.devices || []).filter(d => d && d.userId === me);
+  const d = pw.device ? (m.devices || []).find(x => x && x.id === pw.device) : null;
+  return {
+    settings: pw,
+    device: pw.device ? { id: pw.device, name: d ? d.name || 'unnamed PC' : 'a PC no longer listed', online: !!d && now - d.lastSeen < ONLINE_MS, since: d ? d.lastSeen : 0 } : null,
+    pcs: mine.map(x => ({ id: x.id, name: x.name || 'unnamed PC', online: now - x.lastSeen < ONLINE_MS, lastSeen: x.lastSeen }))
+      .sort((a, b) => b.lastSeen - a.lastSeen),
+    jobs: Object.values(m.priceJobs || {}).filter(j => j && j.user_id === me).sort((a, b) => b.id - a.id)
+  };
+}
+
+/* ---------------- Sync listings (the extension's core/listingsync.js) --
+ * Yours only: the PC the Inventory tab's Sync listings asks (your Listings
+ * sync PC, else your Price watch PC), your PCs to pick from, and where the
+ * button stands. The app reads the jobs (m.listSyncs); a press goes through
+ * request_listing_sync (lib/actions.js).
+ * -> { settings, pc, pcs, open, last, can, why, waitMs, button, lastLine } */
+export function listingSyncView(m, me, settings, now) {
+  const LS = SK.listingSync;
+  const s = LS.stateOf({ cfg: settings, devices: m.devices || [], jobs: m.listSyncs || {}, me, now });
+  const pcs = (m.devices || []).filter(d => d && d.userId === me)
+    .map(x => ({ id: x.id, name: x.name || 'unnamed PC', online: now - x.lastSeen < ONLINE_MS, lastSeen: x.lastSeen }))
+    .sort((a, b) => b.lastSeen - a.lastSeen);
+  return {
+    settings: LS.settingsOf(settings.listingSync), pc: s.pc, pcs, open: s.open, last: s.last,
+    can: s.can, why: s.why, waitMs: s.waitMs, button: LS.buttonText(s, now), lastLine: LS.lastLine(s.last)
+  };
+}
+
+/* one event's Price watch: the box, its line, your listings and their comparisons, its jobs */
+function pwEventOf(m, ev, me, settings, all, now) {
+  if (!ev.vgEventIds || !ev.vgEventIds.length) return null;
+  const PW = SK.pricewatch;
+  const box = (ev.features && ev.features.mine && ev.features.mine.priceWatch) || { ticked: false, state: 'cannot', text: '' };
+  const numbers = (ev.features && ev.features.numbers) || {};
+  const every = PW.everyOf(numbers, settings);
+  const listings = pwListingsOn(m, m.events[ev.key], me).map(l => {
+    const cmp = (m.priceCmp || {})[l.id] || null;
+    const job = all.jobs.find(j => String(j.listing_id) === String(l.id)) || null;
+    return {
+      id: l.id, section: l.section, price: l.price, currency: l.currency, tickets: l.tickets, cmp, job,
+      button: cmp && PW.canUpdate(cmp, all.settings.maxDrop) && !(job && (job.status === 'queued' || job.status === 'running') && String(job.comparison_id) === String(cmp.id))
+        ? PW.buttonLabel(cmp) : ''
+    };
+  });
+  const last = Math.max(0, ...listings.map(l => (l.cmp ? Date.parse(l.cmp.at) || 0 : 0)));
+  const running = box.ticked && box.state === 'running';
+  const line = !box.ticked ? '' : running || box.state === 'waiting'
+    ? PW.statusLine({ listings, device: all.device, next: running && last ? last + every * 60000 : null })
+    : `Price watch · ${box.text}`;
+  return {
+    ticked: !!box.ticked, state: box.state, text: box.text || '', every, own: !!numbers.priceWatchMin, line, listings,
+    jobs: all.jobs.filter(j => j.event_key === ev.key), lastAt: last
+  };
+}
+
+/* A Competitor ahead alert's Update button (the extension's T8, T9): the
+ * comparison it was sent for, while it is the listing's latest, within your
+ * max drop and no update of it is under way.
+ * -> { cmpId, state: 'ready' | 'stale' | 'over' | 'running' | 'done' | 'failed' | 'none', label, note } */
+export function priceButtonOf(m, a, settings) {
+  const PW = SK.pricewatch;
+  const id = a && a.data ? a.data.comparisonId : null;
+  if (!id) return { cmpId: null, state: 'none', label: '', note: '' };
+  const listing = String((a.data && a.data.listingId) || '');
+  const latest = listing ? (m.priceCmp || {})[listing] : Object.values(m.priceCmp || {}).find(c => String(c.id) === String(id));
+  const job = Object.values(m.priceJobs || {}).filter(j => String(j.comparison_id) === String(id)).sort((x, y) => y.id - x.id)[0] || null;
+  if (job && (job.status === 'queued' || job.status === 'running')) return { cmpId: id, state: 'running', label: 'Updating…', note: `${PW.cash(Number(job.from_price), job.currency)} → ${PW.cash(Number(job.to_price), job.currency)}` };
+  if (job && job.status === 'done') return { cmpId: id, state: 'done', label: 'Updated', note: `now ${PW.cash(Number(job.to_price), job.currency)}` };
+  if (job && job.status === 'failed') return { cmpId: id, state: 'failed', label: 'Update failed', note: PW.reasonText(job.reason) };
+  if (!latest || String(latest.id) !== String(id)) return { cmpId: id, state: 'stale', label: 'Out of date', note: 'a newer comparison came since' };
+  if (!(Number(latest.suggest) > 0)) return { cmpId: id, state: 'none', label: '', note: '' };
+  if (!PW.canUpdate(latest, PW.settingsOf(settings).maxDrop)) return { cmpId: id, state: 'over', label: '', note: 'over your max drop: change it by hand' };
+  return { cmpId: id, state: 'ready', label: PW.buttonLabel(latest), note: '' };
 }
 
 export function buildView(m, me, opts = {}) {
@@ -498,7 +626,12 @@ export function buildView(m, me, opts = {}) {
     team: m.team || {}, now,
     requested: new Set(Object.values(m.requests).filter(r => !r.done && !muffled(m, r)).map(r => r.eventKey)),
     archivedOf: (uid, key) => theirs(uid).archivedEvents.includes(key),
-    summaryDaily: uid => theirs(uid).summaryMode === 'daily'
+    summaryDaily: uid => theirs(uid).summaryMode === 'daily',
+    /* Price watch (the extension's docs/plans/price-watch.md T2): whose
+     * price watch PC, and their active viagogo listings on the event (yours
+     * from your listings, a teammate's from the team's prices) */
+    pricePcOf: uid => SK.pricewatch.settingsOf(theirs(uid)).device,
+    vgListingsOf: (uid, key) => (uid === me ? pwListingsOn(m, m.events[key], me).length : pwTeamListingsOn(m, m.events[key], uid))
   };
   const watched = new Set(F.sweptKeys(ticks, m.events, fctx));
   const events = Object.values(m.events).map(ev => {
@@ -625,6 +758,9 @@ export function buildView(m, me, opts = {}) {
     ev.shEventId = SK.events.shIdsOf(ev)[0] || '';
     ev.shSellUrl = ev.shEventId ? SK.stubhub.sellUrl(ev.shEventId) : '';
   }
+  /* Price watch, yours: per event (its block on the Event page) and overall (Settings, Inbox) */
+  const priceWatch = priceWatchView(m, me, settings, now);
+  for (const ev of events) ev.priceWatch = pwEventOf(m, ev, me, settings, priceWatch, now);
 
   /* Features: "Not scanned lately": your running Scan reminders whose
    * viagogo or StubHub event has no stored scan in 3 hours (the newest of the
@@ -921,6 +1057,21 @@ export function buildView(m, me, opts = {}) {
   /* a listing's money that is yours: per ticket the same, its tickets and total your share */
   for (const l of listings) l.ownMoney = W.listingShare(l.money, l.part);
 
+  /* Minimum profit (the extension's docs/plans/min-profit.md): what you typed
+   * (yours alone, m.minProfits), the cost the deal uses, and for a listing its
+   * price, the tickets left and what its sales brought (C2); locked once all
+   * of it sold or its event is over. A listing's request shows the same one;
+   * a request alone has no price. The extension's background.js minStateOf
+   * builds it the same way. */
+  for (const l of listings) {
+    const r = l.requestId ? requests.find(x => x.id === l.requestId) : null;
+    l.minProfit = minStateOf(m, { l, r, buy: l.buy, money: l.money, sales: sales.filter(s => s.listingId === l.id), ev: m.events[l.eventKey] || null }, now);
+  }
+  for (const r of requests) {
+    const l = r.listing ? listings.find(x => x.id === r.listing) : null;
+    r.minProfit = l ? l.minProfit : minStateOf(m, { r, buy: r.buy, ev: m.events[r.eventKey] || null }, now);
+  }
+
   /* where each sale's money stands (core/stages.js); one all someone else's
    * is To pass on once in your bank, until a handover covers it */
   for (const s of sales) {
@@ -1140,7 +1291,10 @@ export function buildView(m, me, opts = {}) {
     requiredUpdate: required,
     snoozeUntil: (m.profiles[me] || {}).snoozeUntil || 0,
     displayName: ownerName(me),
-    alerts: m.alerts || [],
+    alerts: (m.alerts || []).map(a => (a.type === 'priceAhead' ? Object.assign({}, a, { price: priceButtonOf(m, a, settings) }) : a)),
+    priceWatch,
+    /* Sync listings, yours: the Inventory tab's button and Settings */
+    listingSync: listingSyncView(m, me, settings, now),
     fx: Object.assign({ day: today.day, rates: today.rates, manual: today.manual }, SK.profit.fxSource(today.day && (m.fxAt || {})[today.day])),
     /* a price in dollars at the team's rate of its day (docs/plans/stubhub.md phase 3: one list, both platforms) */
     toUsd: SK.lastSales.dollarsWith(m.fx, SK.settings.normalize(m.team || {}).fxOverride),

@@ -13,6 +13,8 @@
   import Calculator from './Calculator.svelte';
   import SalesBook from '../ui/SalesBook.svelte';
   import BankBook from '../ui/BankBook.svelte';
+  import ReturnBook from '../ui/ReturnBook.svelte';
+  import ReviewBook from '../ui/ReviewBook.svelte';
   import ShareCard from '../ui/ShareCard.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
@@ -51,6 +53,11 @@
   }
   const listingHit = l => onPlat(l) && matches(l.code, l.section, [l.id], `${l.title} ${l.eventTitle || ''}`, q);
   const saleHit = s => onPlat(s) && matches(s.section, s.section, [s.id, s.listingId], `${s.title} ${s.eventTitle || ''}`, q);
+  /* Return (lib/returns.js): a sale as on Sales; a lot's row (sold outside
+   * viagogo, not sold) by its section or event, and only under "All" */
+  const returnHit = x => (x.sale ? saleHit(x.sale) : plat === 'all' && matches(x.lot && x.lot.code, x.section, [], x.label || '', q));
+  /* Review (lot review): a lot by its section, event or venue */
+  const reviewHit = r => matches(r.code, r.section, [r.id], `${r.eventName || ''} ${r.venue || ''}`, q);
 
   /* yours, then the listings teammates hold your tickets on (read-only) */
   const listingsAll = $derived(v ? v.listings.concat((v.held && v.held.listings) || []) : []);
@@ -106,15 +113,17 @@
   <div class="seg" role="tablist">
     <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => setTab('listings')}>Listings</button>
     <button role="tab" class:on={tab === 'sales'} aria-selected={tab === 'sales'} onclick={() => setTab('sales')}>Sales</button>
+    <button role="tab" class:on={tab === 'return'} aria-selected={tab === 'return'} onclick={() => setTab('return')}>Return</button>
+    <button role="tab" class:on={tab === 'review'} aria-selected={tab === 'review'} onclick={() => setTab('review')}>Review</button>
     <button role="tab" class:on={tab === 'bank'} aria-selected={tab === 'bank'} onclick={() => setTab('bank')}>Bank</button>
     <button role="tab" class:on={tab === 'calc'} aria-selected={tab === 'calc'} onclick={() => setTab('calc')}>Calculator</button>
   </div>
 
-  {#if tab === 'listings' || tab === 'sales'}
+  {#if tab === 'listings' || tab === 'sales' || tab === 'return' || tab === 'review'}
   <label class="search">
     <Icon name="search" size={18} />
     <input class="input" type="search" bind:value={q} enterkeyhint="search" autocapitalize="characters" autocomplete="off"
-      placeholder={tab === 'listings' ? 'Section, listing number or event' : 'Section, sale number or event'} />
+      placeholder={tab === 'listings' ? 'Section, listing number or event' : tab === 'review' ? 'Section, event or venue' : 'Section, sale number or event'} />
   </label>
   {#if hasSh}
   <div class="seg periods plat" role="radiogroup" aria-label="Platform">
@@ -131,6 +140,10 @@
     <div class="skeleton"></div>
   {:else if tab === 'calc'}
     <Calculator />
+  {:else if tab === 'return'}
+    <ReturnBook filter={returnHit} />
+  {:else if tab === 'review'}
+    <ReviewBook filter={reviewHit} />
   {:else if tab === 'bank'}
     <BankBook />
     {#if (v.forOthers && v.forOthers.length) || (v.held && v.held.forMe.length)}
@@ -184,7 +197,7 @@
           <button class="row" class:others={pt && !(pt.own > 0)} onclick={() => router.openSheet({ kind: 'listing', id: l.id, tab: l.money && l.money.missing === 'buy' ? 'money' : null })}>
             <span class="dot {l.reqStatus ? tone(l.reqStatus) : ''}"></span>
             <span class="grow">
-              <span class="title">{codeText(l.code, l.section)} <span class="muted num">× {l.tickets ?? '?'}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if}{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}</span>
+              <span class="title">{codeText(l.code, l.section)} <span class="muted num">× {l.tickets ?? '?'}</span>{#if mk(l) === 'stubhub'} <MarketChip market="stubhub" />{/if}{#if l.forTag}{' '}<span class="pill for-other" title={pt ? `${pt.total - pt.ownUnits} of ${pt.total} tickets are someone else's: their money is theirs, left out of your totals` : 'Sold for someone else: its money is theirs'}>{l.forTag}{pt && pt.own > 0 ? ` · ${pt.total - pt.ownUnits} of ${pt.total}` : ''}</span>{/if}{#if l.minProfit && l.minProfit.below}{' '}<span class="pill bad" title="Its price is under the lowest that keeps your minimum profit">Below minimum −{SK.profit.pctText(l.minProfit.pct)}</span>{/if}</span>
               <span class="sub num">{money(l.price, l.currency)} · {l.status || '—'}{l.num ? ` · #${l.num}` : ''}</span>
             </span>
             {#if l.money && !l.money.missing}
@@ -282,4 +295,7 @@
   .group.shares { padding: 0 14px; }
   .seg.periods { grid-template-columns: repeat(3, 1fr); margin: 0 0 10px; }
   .seg.plat { margin: 10px 0 0; }
+  /* six tabs: Listings, Sales, Return, Review, Bank, Calculator */
+  .seg[role='tablist'] { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .seg[role='tablist'] button { font-size: 12px; padding: 0 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>

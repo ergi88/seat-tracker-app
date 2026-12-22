@@ -35,6 +35,9 @@
   --badge-req: #2b3040; --badge-req-ink: #ffffff; --badge-list: #f2b705; --badge-list-ink: #241a00;
   --map-stage: #9b9da3; --map-stage-ink: #111317;
   --sec-off: #f4f5f7; --sec-standing: #e9e4f6;
+  /* the Sold tab's charts: a sale's dot, the top 5 sectors in a fixed order, the rest */
+  --chart-dot: #4b5563;
+  --chart-1: #257de0; --chart-2: #f47230; --chart-3: #00b894; --chart-4: #f2a600; --chart-5: #ee7fac; --chart-other: #b9bec7;
 
   --r-card: 14px;
   --r-sheet: 18px;
@@ -67,6 +70,8 @@
     --badge-req: #e8eaf0; --badge-req-ink: #16181d; --badge-list: #fbbf24; --badge-list-ink: #241a00;
     --map-stage: #4a4e57; --map-stage-ink: #e8eaf0;
     --sec-off: #1f2229; --sec-standing: #2c2740;
+    --chart-dot: #aab2c0;
+    --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #d28e05; --chart-5: #e24d8b; --chart-other: #5b6270;
   }
 }
 
@@ -89,6 +94,8 @@
   --badge-req: #e8eaf0; --badge-req-ink: #16181d; --badge-list: #fbbf24; --badge-list-ink: #241a00;
   --map-stage: #4a4e57; --map-stage-ink: #e8eaf0;
   --sec-off: #1f2229; --sec-standing: #2c2740;
+  --chart-dot: #aab2c0;
+  --chart-1: #338ced; --chart-2: #e76624; --chart-3: #00a888; --chart-4: #d28e05; --chart-5: #e24d8b; --chart-other: #5b6270;
 }
 
 *, *::before, *::after { box-sizing: border-box; }

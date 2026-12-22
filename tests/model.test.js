@@ -473,3 +473,42 @@ test('stage: your own StubHub listing is Listed for you, and Passed and Undo pas
   assert.equal(ev.pinned, true, 'the pin was set over what the team sees (Under review), so Undo passed is offered');
   assert.equal(handIn(m, MATE).lane, 'passed', 'a teammate does not see your StubHub listing: Passed');
 });
+
+/* Minimum profit (the extension's docs/plans/min-profit.md): yours alone,
+ * the listing's wins and its request shows the same one; counted over the
+ * whole listing (C2); locked once all of it sold or its event is over (M6) */
+test('minimum profit: typed or x1.3, the floor, below, sold in parts, locked', () => {
+  const v = view();
+  const typed = v.listings.find(l => l.id === '20000000002');
+  assert.equal(typed.minProfit.typed, 3000);
+  assert.equal(typed.minProfit.source, 'listing');
+  assert.equal(typed.minProfit.price, 93.31, '(4,000 + 3,000) L ÷ 83.36 ÷ 90 %, rounded up');
+  assert.equal(typed.minProfit.below, true);
+  assert.equal(typed.minProfit.pct, 34.6);
+  const dflt = v.listings.find(l => l.id === '20000000001');
+  assert.equal(dflt.minProfit.source, 'default');
+  assert.equal(dflt.minProfit.perTicket, 1200);
+  assert.equal(dflt.minProfit.below, false);
+  const r1 = v.requests.find(r => r.id === 'r1');
+  assert.equal(r1.minProfit, dflt.minProfit, 'a request shows its listing\'s');
+
+  /* sold in parts: what its sales brought counts, the floor for the rest drops */
+  const m = demoMirror(NOW);
+  m.sales.s1.listingId = '20000000001';
+  const part = buildView(m, ME, { now: NOW }).listings.find(l => l.id === '20000000001').minProfit;
+  assert.equal(part.soldTickets, 2);
+  assert.ok(part.earnedL > 12000 && part.price < dflt.minProfit.price, part);
+  assert.equal(part.locked, false);
+
+  /* sold whole, then the event over */
+  const sold = demoMirror(NOW);
+  Object.assign(sold.listings['20000000002'], { status: 'Sold', tickets: 0 });
+  sold.sales.s4.listingId = '20000000002';
+  assert.equal(buildView(sold, ME, { now: NOW }).listings.find(l => l.id === '20000000002').minProfit.why, 'sold');
+  const later = Date.parse('2026-12-01T12:00:00Z');
+  const over = buildView(demoMirror(later), ME, { now: later }).listings.find(l => l.id === '20000000002').minProfit;
+  assert.equal(over.locked, true);
+  assert.equal(over.why, 'over');
+  assert.equal(over.below, false, 'no Below minimum once nothing can be done');
+  assert.equal(over.typed, 3000, 'kept, shown read-only');
+});

@@ -9,7 +9,7 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { addRequest } from '../lib/actions.js';
+  import { addRequest, setMinProfit } from '../lib/actions.js';
 
   /* qty and cats (comma list) come from a sector's sheet: what was counted there */
   let { eventKey = '', sec = '', qty: qtyIn = '', cats: catsIn = '' } = $props();
@@ -32,6 +32,7 @@
   let listing = $state('');
   let together = $state(true);
   let more = $state(false);
+  let minLek = $state('');                           // minimum profit a ticket, lek; empty = x1.3 of the cost
   let warn = $state(null);
   let opts = $state(null);
   let busy = $state(false);
@@ -69,6 +70,11 @@
     busy = true;
     try {
       const req = await addRequest({ eventKey: ev.key, sec: secId && picked && picked.code === secText ? secId : secText, qty, cats, client, listing, together, warn, opts });
+      /* yours alone, in its own table: saved once the request is there */
+      if (String(minLek).trim() !== '') {
+        try { await setMinProfit('request', req.id, minLek); }
+        catch (e) { store.toast(`Added #${req.num}, but its minimum profit wasn't saved: ${e.message}`, { tone: 'bad' }); }
+      }
       navigator.vibrate?.(12);
       store.toast(`Added #${req.num}. A PC judges it at the next scan (every ${ev.autoEvery || '—'} min).`);
       router.back(href.event(ev.key));
@@ -139,12 +145,15 @@
         <label class="field"><span>Client</span><input class="input" bind:value={client} placeholder="optional" /></label>
         <label class="field"><span>viagogo Listing ID</span><input class="input" bind:value={listing} inputmode="numeric" placeholder="optional" /></label>
 
-        <button type="button" class="more" onclick={() => (more = !more)}>{more ? 'Fewer options' : 'Warnings…'}</button>
+        <button type="button" class="more" onclick={() => (more = !more)}>{more ? 'Fewer options' : 'Warnings, minimum profit…'}</button>
         {#if more}
           <div class="two">
             <label class="field"><span>Block warn</span><input class="input" type="number" inputmode="numeric" min="0" bind:value={warn} /></label>
             <label class="field"><span>Options warn</span><input class="input" type="number" inputmode="numeric" min="0" bind:value={opts} /></label>
           </div>
+          <label class="field"><span>Minimum profit a ticket (L)</span>
+            <input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={minLek} placeholder="empty = x1.3 of what a ticket cost" /></label>
+          <p class="hint">The least profit you accept. Seat Tracker warns on viagogo's price pages when a price would earn less. Only you see it.</p>
         {/if}
       {/if}
 

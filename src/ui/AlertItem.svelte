@@ -2,7 +2,8 @@
   /* One inbox alert. Swipe left: delete (with Undo). Tap: its link, when
    * it has one. */
   import { when } from '../lib/fmt.js';
-  import { deleteAlertsWithUndo } from '../lib/actions.js';
+  import { deleteAlertsWithUndo, requestPriceUpdate } from '../lib/actions.js';
+  import { store } from '../lib/store.svelte.js';
 
   let { a, emoji = '🔔', fresh = false } = $props();
 
@@ -32,6 +33,16 @@
     dx = 0;
     if (d <= -TRIGGER) deleteAlertsWithUndo([a.id], 'Alert deleted');
   }
+  /* Competitor ahead's Update button (Price watch): its state comes from
+   * lib/model.js priceButtonOf; a press asks request_price_update */
+  let pressing = $state(false);
+  async function press() {
+    pressing = true;
+    try {
+      await requestPriceUpdate(a.price.cmpId);
+      store.toast('Asked. Your price watch PC changes the price now; "Price updated" follows.');
+    } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { pressing = false; }
+  }
   /* a swipe is not a tap: keep the link from opening */
   function click(e) {
     if (moved) { e.preventDefault(); moved = false; }
@@ -50,6 +61,16 @@
       <span class="msg">{a.message}</span>
     </span>
   </svelte:element>
+  {#if a.price && a.price.state !== 'none'}
+    <div class="pw" style:transform="translateX({dx}px)">
+      {#if a.price.state === 'ready'}
+        <button class="btn small primary" type="button" onclick={press} disabled={pressing || !store.online}>{a.price.label}</button>
+      {:else if a.price.label}
+        <span class="pw-state" class:bad={a.price.state === 'failed'}>{a.price.label}</span>
+      {/if}
+      {#if a.price.note}<span class="muted small">{a.price.note}</span>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -70,4 +91,8 @@
   .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
   .top { display: flex; justify-content: space-between; gap: 8px; }
   .msg { white-space: pre-line; font-size: 14px; }
+  .pw { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 14px 12px 48px; margin-top: -6px;
+    background: var(--panel); border-radius: 0 0 var(--r-card) var(--r-card); transition: transform .3s var(--ease); }
+  .pw-state { font-weight: 650; font-size: 14px; }
+  .pw-state.bad { color: var(--low); }
 </style>

@@ -375,7 +375,7 @@
       {/if}
       {#if s.shape !== 'grid'}
       <text x={s.label.x} y={s.label.y} font-size={s.label.size} transform={s.label.rotate ? `rotate(${s.label.rotate} ${s.label.x} ${s.label.y})` : null}
-        class="code" dy={(i.free !== null || i.fill === 'standing') && s.label.size >= 16 ? -6 : 0}>{s.code}</text>
+        class="code" dy={(i.free !== null || i.fill === 'standing') && s.label.size >= 16 ? -6 : 0}>{s.label.text || s.code}</text>
       {/if}
       {#if i.fill === 'standing' && s.label.size >= 16}
         <text x={s.label.x} y={s.label.y} dy={s.label.size * 0.85} font-size={s.label.size * 0.6} class="note"

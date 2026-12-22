@@ -206,10 +206,67 @@ test('Hamburg: every Max Amini section drawn exactly once', () => {
   assert.equal(venueFor({ venue: { mapId: 'cch-hamburg' }, sectors: [] }), CCH);
 });
 
-test('the four Posttick halls are never taken for each other', () => {
-  for (const [codes, hall] of [[HAMBURG, CCH], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG]]) {
+/* Max Amini at the Tonhalle Düsseldorf on Posttick (5 January 2027): the 36
+ * blocks as stored, posttick's names as they are (their odd spaces too); a
+ * centre block posttick draws in two halves is one sector, drawn once */
+const TON = VENUES.find(v => v.id === 'tonhalle-duesseldorf');
+const TONHALLE = ['1. Parkett A', '1. Parkett G',
+  '2. Parkett B links', '2. Parkett B rechts', '2. Parkett C links', '2. Parkett C rechts', '2. Parkett D links', '2. Parkett D rechts',
+  '2. Parkett E links', '2. Parkett E rechts', '2. Parkett F links', '2. Parkett F rechts',
+  '3. Parkett A links (Podium)', '3 . Parkett A rechts', '3 . Parkett B links', '3 . Parkett B rechts', '3 . Par kett C links',
+  '3 . Parkett C rechts', '3 . Parkett D rechts', '3 . Parkett E links', '3 . Parkett E rechts', '3. Parkett F links',
+  '3. Parkett F rechts', '3 . Parkett G links', '3. Parkett G rechts (Podium)',
+  'Rang A rechts', 'Rang B links', 'Rang B rechts', 'Rang C links', 'Rang C rechts', 'Rang D links', 'Rang E links',
+  'Rang E rechts', 'Rang F links', 'Rang F rechts', 'Rang G links'];
+
+test('Tonhalle: every Max Amini block drawn exactly once, each with a short name to write on it', () => {
+  assert.equal(TONHALLE.length, 36);
+  assert.deepEqual(TON.sections.map(s => s.code).sort(), [...TONHALLE].sort());
+  assert.equal(venueFor(Object.assign(event(TONHALLE), { site: 'posttick' })), TON);
+  assert.equal(venueFor(Object.assign(event(TONHALLE), { site: 'ebileta' })), null, 'only on Posttick');
+  assert.equal(venueFor({ venue: { mapId: 'tonhalle-duesseldorf' }, sectors: [] }), TON, 'the team\'s venue naming the drawing decides');
+  const text = code => TON.sections.find(s => s.code === code).label.text;
+  assert.deepEqual(['1. Parkett A', '2. Parkett F rechts', '3 . Par kett C links', '3 . Parkett D rechts', 'Rang D links', '3. Parkett A links (Podium)'].map(text),
+    ['1A', '2F rechts', '3C links', '3D', 'Rang D', '3A Podium']);
+  assert.equal(new Set(TON.sections.map(s => s.label.text)).size, 36, 'no two blocks written the same');
+});
+
+test('Tonhalle: a few blocks with the hall\'s name find it; with the city alone they do not', () => {
+  const few = ['Rang D links', 'Rang E links'];
+  assert.equal(venueFor(Object.assign(event(few), { site: 'posttick', info: { venue: 'Tonhalle Düsseldorf' } })), TON);
+  assert.equal(venueFor(Object.assign(event(few), { site: 'posttick', info: { venue: 'Düsseldorf, Germany' } })), null,
+    'the title\'s city is both Düsseldorf halls');
+});
+
+test('the five Posttick halls are never taken for each other', () => {
+  for (const [codes, hall] of [[TONHALLE, TON], [HAMBURG, CCH], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG]]) {
     assert.equal(venueFor(Object.assign(event(codes), { site: 'posttick' })), hall, hall.name);
   }
+});
+
+test('Tonhalle: every block inside the round hall and clear of the stage, its writing and badge on it', () => {
+  sectionsInside(TON);
+  const n = TON.outline.match(/-?\d+(\.\d+)?/g).map(Number);
+  const hall = [];
+  for (let i = 0; i < n.length; i += 2) hall.push([n[i], n[i + 1]]);
+  const st = TON.stage;
+  assert.ok(st.points.every(([px, py]) => within(hall, px, py)), 'the stage inside the hall');
+  assert.ok(within(st.points, st.lx, st.ly), 'the stage word on the stage');
+  for (const s of TON.sections) {
+    assert.ok(s.points.every(([px, py]) => within(hall, px, py)), `${s.code} inside the hall`);
+    /* each corner pulled a little toward the label, so a corner shared with the stage counts as outside it */
+    const inner = s.points.map(([px, py]) => [px + (s.label.x - px) * 0.1, py + (s.label.y - py) * 0.1]);
+    assert.ok(inner.every(([px, py]) => !within(st.points, px, py)), `${s.code} clear of the stage`);
+    /* big enough that the free count shows under the name; the badge on its own block, on no other */
+    assert.ok(s.label.size >= 16, `${s.code} shows its free count`);
+    assert.ok(within(s.points, s.label.bx, s.label.by), `${s.code}'s badge on it`);
+    assert.ok(!TON.sections.some(o => o !== s && within(o.points, s.label.bx, s.label.by)), `${s.code}'s badge on no other block`);
+  }
+  /* the floor in front of the stage, the Podium blocks behind it */
+  const ys = st.points.map(p => p[1]);
+  const at = code => TON.sections.find(s => s.code === code).label;
+  for (const code of ['1. Parkett A', '1. Parkett G']) assert.ok(at(code).y > Math.max(...ys), `${code} in front of the stage`);
+  for (const code of ['3. Parkett A links (Podium)', '3. Parkett G rechts (Podium)']) assert.ok(at(code).y < Math.min(...ys), `${code} behind the stage`);
 });
 
 test('Hamburg: Parkett on the left, Rang on the right, each inside its own hall and clear of its stage', () => {
@@ -273,7 +330,7 @@ test('Wembley: its events find it, and it is never another venue', () => {
   assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: 'Wembley Stadium' } })), WEM, 'a few blocks and the venue\'s name');
   assert.equal(venueFor(event(['101', '102', '103'])), null, 'a few numbers alone are not Wembley');
   assert.equal(venueFor(Object.assign(event(WEMBLEY), { site: 'ebileta' })), null, 'no ticket site sells it');
-  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH], [TONHALLE, TON]]) {
     assert.equal(venueFor(event(codes)), hall, hall.name);
   }
 });
@@ -340,7 +397,7 @@ test('Sphere: its events find it, and it is never Wembley or another venue', () 
   assert.equal(venueFor(event(WEMBLEY)), WEM, 'Wembley\'s blocks (101-110 and 201-211 too) are still Wembley');
   assert.equal(venueFor(Object.assign(event(['101', '102']), { info: { venue: 'Wembley Stadium' } })), WEM);
   assert.equal(venueFor(Object.assign(event(SPHERE), { site: 'ebileta' })), null, 'no ticket site sells it');
-  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH], [TONHALLE, TON]]) {
     assert.equal(venueFor(event(codes)), hall, hall.name);
   }
 });
@@ -405,7 +462,7 @@ test('The O2: its events find it, and it is never Wembley, the Sphere or another
   assert.equal(venueFor(event(SPHERE)), SPH, 'the Sphere (101-110 and 403-409 too) is still the Sphere');
   assert.equal(venueFor(event(SPHERE_SEATS)), SPH);
   assert.equal(venueFor(Object.assign(event(THE_O2), { site: 'ebileta' })), null, 'no ticket site sells it');
-  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH]]) {
+  for (const [codes, hall] of [[REAL, AIR], [DUESSELDORF, DUS], [ISTANBUL, ICC], [MAX, KONG], [HAMBURG, CCH], [TONHALLE, TON]]) {
     assert.equal(venueFor(event(codes)), hall, hall.name);
   }
 });

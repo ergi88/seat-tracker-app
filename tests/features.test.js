@@ -49,7 +49,7 @@ test('every event carries your boxes, who else has each, and its Features line',
   assert.equal(e.features.mine.seats.state, 'cannot');
   assert.equal(e.features.mine.seats.text, 'needs a ticket site');
   assert.equal(e.features.mine.seats.fix, 'addSite');
-  assert.deepEqual(e.features.numbers, { vgSalesMin: 4, vgPricePct: 10 });
+  assert.deepEqual(e.features.numbers, { vgSalesMin: 4, vgPricePct: 10, priceWatchMin: null });
   assert.equal(e.features.any, true);
 });
 
@@ -122,7 +122,7 @@ test('the sync stores the rows whole, keyed by person and event, and drops those
   const row = m.eventFeatures[`${ME}|${HAND}`];
   assert.equal(row.features.lastSale, true);
   assert.equal('bogus' in row.features, false, 'unknown boxes are dropped');
-  assert.deepEqual(row.numbers, { vgSalesMin: 6, vgPricePct: 10 });
+  assert.deepEqual(row.numbers, { vgSalesMin: 6, vgPricePct: 10, priceWatchMin: null });
   assert.equal(Object.keys(m.eventFeatures).length, 2, 'a row with no person is not kept');
   prune(m);
   assert.deepEqual(Object.keys(m.eventFeatures), [`${ME}|${HAND}`], 'the gone event\'s row goes');

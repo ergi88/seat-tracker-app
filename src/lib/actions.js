@@ -42,9 +42,9 @@ import { store } from './store.svelte.js';
 import { toNote } from './shapes.js';
 import { noteError, KINDS } from './notes.js';
 import { APP_VERSION } from './version.js';
-import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune, sectionsWithStands } from './shapes.js';
+import { toRequest, toListing, toSale, toTeamPrice, toAccount, toPurchase, toSectorPrice, toTicket, toTicketLink, toDeposit, toDepositSale, toReservation, toShare, toEvent, toVenue, toHandover, toHandoverItem, toTransfer, toFeatureRow, toSectionName, prune, sectionsWithStands, putMinProfit } from './shapes.js';
 import { settingsFor, eventUrlOf, autoSpentOf, ticketsX } from './model.js';
-import { assignedOf, byPage, stillCounted } from './lots.js';
+import { assignedOf, byPage, stillCounted, expectLocked } from './lots.js';
 import { autoSellPlan, expiredFiles, orphanFiles, preTicksOf, blankTickets, isReceived } from './tickets.js';
 import { transferable, offerOn, strayFiles, inUseKept } from './transfers.js';
 
@@ -289,6 +289,54 @@ export async function setListingBuy(id, price, currency) {
   };
   const row = await must(supa.from('listings').update(body).eq('listing_id', l.id).select().maybeSingle());
   if (row) store.mutate(m => { m.listings[row.listing_id] = toListing(row); if (teamPriceOf(row)) m.teamPrices[row.listing_id] = toTeamPrice(row); });
+}
+
+/* ---------------- minimum profit ------------------------------------ */
+
+/* Your minimum profit per ticket, in lek, on a request or a listing (the
+ * extension's docs/plans/min-profit.md; its bg/events.js setMinProfit does
+ * the same). Yours alone (min_profits, RLS). On a request with your listing
+ * linked it is saved on both, as the buy price is; null or '' clears it and
+ * x1.3 of the cost counts again. Locked once the whole listing is sold or
+ * the event is over (M6). kind 'request' | 'listing'. */
+export async function setMinProfit(kind, id, lek) {
+  const m = store.mirror;
+  const uid = me();
+  const k = kind === 'listing' ? 'listing' : 'request';
+  const key = String(id || '');
+  const n = lek === null || lek === undefined || lek === '' ? null : Number(lek);
+  if (n !== null && !(Number.isFinite(n) && n >= 0)) throw new Error('The minimum profit is lek per ticket: 0 or more.');
+  let r = null, l = null;
+  if (k === 'request') {
+    r = ownRequest(key);
+    const linked = r.listing ? m.listings[String(r.listing)] : null;
+    l = linked && linked.userId === uid ? linked : null;
+  } else {
+    l = m.listings[key] || null;
+    if (!l) throw new Error('That listing is not saved yet: read your viagogo listings page on a PC first.');
+    if (l.userId !== uid) throw new Error('That listing belongs to someone else.');
+    r = Object.values(m.requests).find(x => x.userId === uid && x.listing === l.id) || null;
+  }
+  const ev = m.events[r ? r.eventKey : (l && l.eventKey)] || null;
+  const soldTickets = l ? Object.values(m.sales || {}).filter(s => s.userId === uid && s.listingId === l.id).reduce((t, s) => t + (Number(s.tickets) || 0), 0) : 0;
+  const lock = SK.profit.minLocked({
+    status: l ? l.status : '', left: l ? l.tickets : null, soldTickets,
+    over: SK.stages.eventOver(ev, l ? l.when : '', Date.now())
+  });
+  if (lock.locked) throw new Error(lock.why === 'over' ? 'The event is over: the minimum profit is kept as it was.' : 'The whole listing is sold: the minimum profit is kept as it was.');
+  const rows = [];
+  if (l) rows.push({ kind: 'listing', ref: String(l.id) });
+  if (r) rows.push({ kind: 'request', ref: String(r.id) });
+  for (const x of rows) {
+    if (n === null) {
+      await must(supa.from('min_profits').delete().eq('kind', x.kind).eq('ref', x.ref));
+      store.mutate(mm => { const all = mm.minProfits || {}; if (all[x.kind]) delete all[x.kind][x.ref]; });
+    } else {
+      const row = await must(supa.from('min_profits').upsert([{ kind: x.kind, ref: x.ref, lek: Math.round(n * 100) / 100 }], { onConflict: 'user_id,kind,ref' }).select().maybeSingle());
+      store.mutate(mm => putMinProfit(mm, row || { kind: x.kind, ref: x.ref, lek: n }));
+    }
+  }
+  return n === null ? null : Math.round(n * 100) / 100;
 }
 
 /* Your saved copy of one listing, gone: hidden at once, deleted once the
@@ -1214,7 +1262,8 @@ export async function mergeEvents(from, into) {
  * the boxes and numbers sent change, the rest stay. A box that can't run on
  * this event (no ticket site, no viagogo link) can't be newly ticked; one
  * already ticked can be unticked. Your own row only (RLS: own_rows).
- * features: { [box]: true|false } | null; numbers: { vgSalesMin, vgPricePct } | null */
+ * features: { [box]: true|false } | null; numbers: { vgSalesMin, vgPricePct, priceWatchMin } | null
+ * (priceWatchMin null: your Price watch setting, not a number of its own) */
 export async function saveFeatures(eventKey, features, numbers) {
   const userId = me();
   const m = store.mirror;
@@ -1234,14 +1283,117 @@ export async function saveFeatures(eventKey, features, numbers) {
   for (const k of Object.keys(F.NUMBERS)) {
     if (!numbers || !(k in numbers)) continue;
     const bad = F.numberError(k, numbers[k]);
-    if (bad) throw new Error(`${k === 'vgSalesMin' ? 'Tickets' : 'Percent'}: ${bad}.`);
-    nums[k] = Number(numbers[k]);
+    if (bad) throw new Error(`${k === 'vgSalesMin' ? 'Tickets' : k === 'priceWatchMin' ? 'Price watch every' : 'Percent'}: ${bad}.`);
+    nums[k] = F.NUMBERS[k].dflt === null && (numbers[k] === null || numbers[k] === '') ? null : Number(numbers[k]);
   }
   const row = F.toRow(userId, ev.key, want, nums);
   const saved = await must(supa.from('event_features').upsert([row], { onConflict: 'user_id,event_key' }).select().maybeSingle()).catch(said);
   const x = toFeatureRow(saved || row);
   store.mutate(mm => { (mm.eventFeatures = mm.eventFeatures || {})[F.rowKey(userId, ev.key)] = x; });
   return x;
+}
+
+/* ---------------- Price watch (the extension's docs/plans/price-watch.md) --
+ * The 9th Features box and its minutes, your settings, and Update price.
+ * The app never writes price_comparisons or price_updates: a press asks
+ * request_price_update, and your price watch PC does the rest. */
+
+/* Price watch on or off for an event; every: its own minutes (10-30), or
+ * null for your setting (undefined: left as it is) */
+export async function setPriceWatch(eventKey, on, every) {
+  return saveFeatures(eventKey, { priceWatch: !!on }, every === undefined ? null : { priceWatchMin: every === null || every === '' ? null : Number(every) });
+}
+
+/* Settings → Price watch: { device, everyMin, gap, maxDrop }, any of them.
+ * The PC must be one of yours. */
+export async function savePriceWatchSettings(changes) {
+  const userId = me();
+  const c = Object.assign({}, changes || {});
+  if (c.device) {
+    const d = (store.mirror.devices || []).find(x => x.id === c.device);
+    if (!d || d.userId !== userId) throw new Error('Pick one of your own PCs.');
+  }
+  if (c.maxDrop !== undefined) c.maxDrop = Math.min(0.25, Math.max(0.01, Number(c.maxDrop) || 0.10));
+  return saveSettings({ priceWatch: c });
+}
+
+/* Update price on a Competitor ahead (its alert's button, or the Event
+ * page): asked through request_price_update as you, from the app. The
+ * database refuses a press that is out of date, over your max drop, already
+ * under way or past 6 an hour on your PC. -> the job's id */
+export async function requestPriceUpdate(comparisonId) {
+  me();
+  const id = Number(comparisonId);
+  if (!(id > 0)) throw new Error('That alert has no price to set.');
+  if (store.demo) throw new Error('The demo changes no price.');
+  const PW = SK.pricewatch;
+  const jobId = await must(supa.rpc('request_price_update', { p_comparison: id, p_via: 'app' }))
+    .catch(e => { throw new Error(`Nothing was changed: ${PW.reasonText(PW.reasonOf(e))}.`); });
+  await store.syncNow().catch(() => {});
+  return jobId;
+}
+
+/* ---------------- Sync listings (the extension's core/listingsync.js) --
+ * The Inventory tab's Sync listings asks your Listings sync PC (else your
+ * Price watch PC) to read all your viagogo listings now, through
+ * request_listing_sync, as you, from the app. The app never writes
+ * listing_syncs: the PC moves the job on and tells you when it starts and
+ * how it ended. */
+
+/* Settings → Sync listings: { device } ('' = your Price watch PC). The PC
+ * must be one of yours. */
+export async function saveListingSyncSettings(changes) {
+  const userId = me();
+  const device = String((changes && changes.device) || '').trim();
+  if (device) {
+    const d = (store.mirror.devices || []).find(x => x.id === device);
+    if (!d || d.userId !== userId) throw new Error('Pick one of your own PCs.');
+  }
+  return saveSettings({ listingSync: { device } });
+}
+
+/* A Sync listings notice from the app itself, as the PC words it (Notify
+ * with the kind's own switches; through mute and quiet hours): the Inbox
+ * row when its desktop switch is on, and the push */
+async function tellListingSync(uid, type, text) {
+  const m = store.mirror;
+  const cfg = settingsFor(m, uid, {});
+  const route = cfg.notify[type] || {};
+  const def = SK.settings.notifyType(type) || {};
+  const click = 'https://my.viagogo.com/listings/';
+  if (route.desktop) {
+    await must(supa.from('alerts').insert([{
+      user_id: uid, event_key: null, request_id: null, type, title: text.title, message: text.message, click,
+      data: { buttons: [] }, created_by: 'app'
+    }])).catch(() => {});
+  }
+  if (route.phone) await publish(cfg, { title: text.title, message: text.message, priority: def.priority, tags: def.tags, click });
+}
+
+/* Sync listings pressed -> the job's id. The database refuses a press with
+ * no PC, one under way, within 2 minutes of the last run, or a PC not seen
+ * for 2 minutes. That last one fails at once (it never waits for the PC),
+ * so the app tells you itself, as the PC would have. */
+export async function requestListingSync() {
+  const uid = me();
+  if (store.demo) throw new Error('The demo reads no listings from viagogo.');
+  const LS = SK.listingSync;
+  let id;
+  try {
+    id = Number(await must(supa.rpc('request_listing_sync', { p_via: 'app' })));
+  } catch (e) {
+    const reason = LS.reasonOf(e);
+    if (reason === 'pc_offline') {
+      const s = LS.stateOf({ cfg: settingsFor(store.mirror, uid, {}), devices: store.mirror.devices || [], jobs: {}, me: uid });
+      await tellListingSync(uid, 'listSyncFailed', LS.failedText(s.pc ? s.pc.name : '', reason)).catch(() => {});
+    }
+    if (reason === 'other' && /listing_sync|schema cache|does not exist|404/i.test((e && e.message) || '')) {
+      throw new Error('The database has no Sync listings yet: run supabase/schema.sql again in Supabase.');
+    }
+    throw new Error(`Nothing was synced: ${LS.reasonText(reason)}.`);
+  }
+  await store.syncNow().catch(() => {});
+  return id;
 }
 
 /* Watch seats' "Sweep: Default": the event's own sweep setting goes, so the
@@ -1286,6 +1438,28 @@ export async function lastSalePutBack(eventKey) {
   const row = await must(supa.from('team_settings').update({ data }).eq('id', 1).select().maybeSingle());
   store.mutate(mm => { mm.team = (row && row.data) || data; });
   return true;
+}
+
+/* Get last sale now (the Sold tab), as the extension's drawer button: the
+ * phone cannot ask viagogo, so this asks ask_last_sale for each of the
+ * event's viagogo events, and a PC asks viagogo (bg/lastsalescan.js asks).
+ * An event already being asked about gives that ask back. -> the asks' ids */
+export async function askLastSale(eventKey) {
+  me();
+  if (store.demo) throw new Error('The demo asks viagogo nothing.');
+  const ev = store.mirror.events[eventKey];
+  if (!ev) throw new Error('That event no longer exists.');
+  const ids = SK.features.vgIds(ev);
+  if (!ids.length) throw new Error('This event has no viagogo link to ask about.');
+  const out = [];
+  for (const id of ids) {
+    out.push(Number(await must(supa.rpc('ask_last_sale', { p_vg_event_id: String(id), p_event_key: eventKey })).catch(e => {
+      if (/ls_limit/.test((e && e.message) || '')) throw new Error('The team asked 30 times this hour already: try again later.');
+      return said(e);
+    })));
+  }
+  await store.syncNow().catch(() => {});
+  return out;
 }
 
 /* New venue / Edit venue: fields left out stay as they are; sections from
@@ -1409,10 +1583,8 @@ export async function mapName(eventKey, label, codes, how = 'picked', opts = {})
   if (kind === 'picked' && !list.length) throw new Error('Pick at least one sector, or mark it Not a section.');
   if (list.length > NM().MAX_CODES) throw new Error(`A name covers ${NM().MAX_CODES} sectors at most.`);
   const scope = opts.only || !ev.venueId ? { venueId: null, eventKey: ev.key } : NM().scopeOf(ev);
-  const was = NM().find(ev, name, market);
   const r = await must(supa.rpc('map_section_name', {
-    p_venue: scope.venueId, p_event: scope.eventKey, p_market: market, p_label: name, p_codes: list, p_how: kind,
-    p_platform: opts.platformId || (was && was.platformId) || ''
+    p_venue: scope.venueId, p_event: scope.eventKey, p_market: market, p_label: name, p_codes: list, p_how: kind
   })).catch(said);
   const row = r && r.row ? putName(r.row) : null;
   await store.syncNow().catch(() => {});      // the listings, sales and last sales read again
@@ -1451,7 +1623,7 @@ export async function useAsVenueSections(eventKey, sections) {
     .filter(r => r.how === 'auto' && !r.codes.length)
     .map(r => ({ r, hit: NM().match(r.label, fresh.sectors, fresh.site) }))
     .filter(x => x.hit.how === 'matched')
-    .map(x => ({ label: x.r.label, platform_id: x.r.platformId, codes: x.hit.codes }));
+    .map(x => ({ label: x.r.label, codes: x.hit.codes }));
   const scope = NM().scopeOf(fresh);
   const r = rows.length
     ? await must(supa.rpc('add_section_names', { p_venue: scope.venueId, p_event: scope.eventKey, p_market: 'viagogo', p_names: rows })).catch(said)
@@ -1620,8 +1792,10 @@ export async function setSectorPrice(eventKey, sectorId, amount, currency, sourc
 }
 
 /* the database before the inventory's columns: say what to do, not PostgREST's words */
+const NO_EXPECT = 'Run schema.sql again in Supabase: this database cannot keep an expected payout yet.';
 const needSchema = e => {
   if (/bought_from/i.test(String(e && e.message))) throw new Error('Run schema.sql again in Supabase: this database has no "Bought on" yet (2026-12-04).');
+  if (/expect_(payout|at)/i.test(String(e && e.message))) throw new Error(NO_EXPECT);
   if (/assigned|vg_event_id|event_title|'section'|purchases_event_check|event_key.*null/i.test(String(e && e.message))) {
     throw new Error('Run schema.sql again in Supabase: this database has no inventory lots yet.');
   }
@@ -1738,7 +1912,8 @@ function purchaseRow(fields, userId, tickets) {
     order_ref: String(fields.orderRef || '').trim(),
     notes: String(fields.notes || '').trim(),
     assigned: cleanAssigned(fields.assigned, qty)
-  }, boughtFromOf(fields, fields.eventKey ? store.mirror.events[fields.eventKey] : null, userId), spentOf(fields, { price, currency, qty, boughtOn }, tickets));
+  }, boughtFromOf(fields, fields.eventKey ? store.mirror.events[fields.eventKey] : null, userId), spentOf(fields, { price, currency, qty, boughtOn }, tickets),
+  expectRowOf(fields));
 }
 
 /* after a lot is saved: the price list learns its price, its request follows it */
@@ -1792,6 +1967,37 @@ export async function saveLotSpent(id, { spentAll, spentAuto }) {
   const body = spentOf({ spentAll, spentAuto }, p, ticketsOfLot(p.id));
   const saved = await must(supa.from('purchases').update(body).eq('id', p.id).select().maybeSingle()).catch(e => {
     if (/spent_(all|auto)/i.test(String(e && e.message))) throw new Error('Run schema.sql again in Supabase: this database cannot keep what a lot cost in lek yet.');
+    throw e;
+  });
+  if (!saved) throw new Error('That lot no longer exists.');
+  const next = toPurchase(saved);
+  store.mutate(m => { m.purchases[next.id] = next; });
+  return next;
+}
+
+/* Expected payout (the extension's docs/plans/lot-review.md): what you
+ * expect the whole lot to pay out, in its currency. A new lot takes it with
+ * the rest of its row (an edit of the lot never touches it: saveLotExpect
+ * does); empty or 0 is none. */
+function expectRowOf(fields) {
+  if (fields.id || fields.expectPayout === undefined || fields.expectPayout === null || fields.expectPayout === '') return {};
+  const n = Number(fields.expectPayout);
+  if (!Number.isFinite(n) || n < 0) throw new Error('The expected payout is a number, 0 or more.');
+  return n > 0 ? { expect_payout: round2(n) } : {};
+}
+
+/* A lot's expected payout alone: yours, until a ticket of it is sold (LR4:
+ * the review stays honest); null clears it. */
+export async function saveLotExpect(id, amount) {
+  const p = (store.mirror.purchases || {})[id];
+  if (!p || p.userId !== me()) throw new Error('That lot no longer exists.');
+  const lot = store.view && store.view.inventory ? store.view.inventory.lotById[id] : null;
+  if (expectLocked(lot)) throw new Error('A ticket of this lot is sold: its expected payout is locked, so its review stays honest.');
+  const n = amount === null || amount === undefined || amount === '' ? null : Number(amount);
+  if (n !== null && (!Number.isFinite(n) || n < 0)) throw new Error('The expected payout is a number, 0 or more.');
+  const body = { expect_payout: n ? round2(n) : null };
+  const saved = await must(supa.from('purchases').update(body).eq('id', p.id).select().maybeSingle()).catch(e => {
+    if (/expect_(payout|at)/i.test(String(e && e.message))) throw new Error(NO_EXPECT);
     throw e;
   });
   if (!saved) throw new Error('That lot no longer exists.');
