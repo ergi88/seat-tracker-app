@@ -3,6 +3,8 @@
   import { store } from './lib/store.svelte.js';
   import { router } from './lib/router.svelte.js';
   import TabBar from './ui/TabBar.svelte';
+  import SideNav from './ui/SideNav.svelte';
+  import { media, sheetMode } from './lib/media.svelte.js';
   import Toasts from './ui/Toasts.svelte';
   import VitalBanner from './ui/VitalBanner.svelte';
   import InstallPrompt from './ui/InstallPrompt.svelte';
@@ -28,17 +30,20 @@
   import AccountSheet from './routes/AccountSheet.svelte';
   import PurchaseSheet from './routes/PurchaseSheet.svelte';
   import NewLotSheet from './routes/NewLotSheet.svelte';
+  import QuickLotSheet from './routes/QuickLotSheet.svelte';
   import DepositSheet from './routes/DepositSheet.svelte';
   import HandoverSheet from './routes/HandoverSheet.svelte';
   import TransferSheet from './routes/TransferSheet.svelte';
   import PricesSheet from './routes/PricesSheet.svelte';
   import EventSheet from './routes/EventSheet.svelte';
+  import EventImageSheet from './routes/EventImageSheet.svelte';
   import VenueSheet from './routes/VenueSheet.svelte';
   import MergeSheet from './routes/MergeSheet.svelte';
   import FeaturesSheet from './routes/FeaturesSheet.svelte';
   import NameSheet from './routes/NameSheet.svelte';
   import Venues from './routes/Venues.svelte';
   import WhatsNew from './routes/WhatsNew.svelte';
+  import PdfTools from './routes/PdfTools.svelte';
   import NotesSheet from './routes/NotesSheet.svelte';
   import NotesButton from './ui/NotesButton.svelte';
 
@@ -58,6 +63,19 @@
     document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#0f1115' : '#f2f3f6');
   });
 
+  /* from 1280px a sheet sits beside the page: the page makes room for it */
+  const docked = $derived(!!sheet && media.dock && sheetMode(sheet.kind) === 'dock');
+  /* going to another page closes a docked sheet (one over the page can't be left open by accident) */
+  let lastRoute = route.name + '/' + route.arg;
+  $effect(() => {
+    const k = route.name + '/' + route.arg;
+    if (k === lastRoute) return;
+    lastRoute = k;
+    if (router.sheet && sheetMode(router.sheet.kind) === 'dock') router.sheet = null;
+  });
+  /* the routes with no tab bar on phones (full-screen tools and sub-pages) */
+  const bare = $derived(['add', 'map', 'accounts', 'venues'].includes(route.name));
+
   /* the icon badge counts what needs you, like the extension's toolbar badge */
   $effect(() => {
     const n = store.view ? store.view.attention.length : 0;
@@ -71,8 +89,11 @@
 {:else if !store.user}
   <SignIn />
 {:else}
+  <!-- a button, not a #link: the hash is the route -->
+  <button class="skip" type="button" onclick={() => document.getElementById('main')?.focus()}>Skip to content</button>
   <VitalBanner bind:height={vitalH} />
-  <div class="screen" style:--safe-t={top}>
+  <div class="navs" style:--safe-t={top}><SideNav /></div>
+  <div class="screen" class:docked style:--safe-t={top}>
     {#key route.name + route.arg}
       {#if route.name === 'now'}<Now />
       {:else if route.name === 'events'}<Events />
@@ -88,12 +109,13 @@
       {:else if route.name === 'venues'}<Venues />
       {:else if route.name === 'vg'}<VgScans id={route.arg} />
       {:else if route.name === 'whatsnew'}<WhatsNew />
+      {:else if route.name === 'pdf'}<PdfTools />
       {/if}
     {/key}
   </div>
-  {#if route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts' && route.name !== 'venues'}<TabBar />{/if}
-  <!-- the Notes button (docs/plans/whats-new-and-notes.md §6): never over a sheet or the map -->
-  {#if !sheet && route.name !== 'map'}<NotesButton tabbar={route.name !== 'add' && route.name !== 'accounts' && route.name !== 'venues' && route.name !== 'whatsnew'} />{/if}
+  {#if !bare}<TabBar />{/if}
+  <!-- the Notes button (docs/plans/whats-new-and-notes.md §6), phones: never over a sheet or the map; the sidebar has Notes from tablets up -->
+  {#if !sheet && route.name !== 'map'}<NotesButton tabbar={!bare && route.name !== 'whatsnew'} />{/if}
 
   {#if sheet}
     <div class="sheets" style:--safe-t={top}>
@@ -109,7 +131,9 @@
       {:else if sheet.kind === 'prices'}<PricesSheet eventKey={sheet?.eventKey} />
       {:else if sheet.kind === 'purchase'}<PurchaseSheet id={sheet?.id} eventKey={sheet?.eventKey} vgEventId={sheet?.vgEventId} requestId={sheet?.requestId} listingId={sheet?.listingId} saleId={sheet?.saleId} ticketId={sheet?.ticketId} />
       {:else if sheet.kind === 'newlot'}<NewLotSheet purchaseId={sheet?.purchaseId} />
+      {:else if sheet.kind === 'quicklot'}<QuickLotSheet />
       {:else if sheet.kind === 'event'}<EventSheet eventKey={sheet?.eventKey} from={sheet?.from} purchases={sheet?.purchases} />
+      {:else if sheet.kind === 'eventImage'}<EventImageSheet eventKey={sheet?.eventKey} />
       {:else if sheet.kind === 'venue'}<VenueSheet id={sheet?.id} />
       {:else if sheet.kind === 'merge'}<MergeSheet from={sheet?.from} />
       {:else if sheet.kind === 'features'}<FeaturesSheet eventKey={sheet?.eventKey} />
@@ -123,11 +147,15 @@
     </div>
   {/if}
 {/if}
-{#if store.ready && !sheet}<InstallPrompt tabbar={!!store.user && route.name !== 'add' && route.name !== 'map' && route.name !== 'accounts' && route.name !== 'venues'} />{/if}
+{#if store.ready && !sheet}<InstallPrompt tabbar={!!store.user && !bare} />{/if}
 <Toasts />
 
 <style>
   .boot { height: 100%; background: var(--bg); }
-  .screen { position: fixed; inset: 0; }
-  .sheets { display: contents; }
+  .screen { position: fixed; inset: 0; left: var(--nav-w); transition: right .26s var(--ease); }
+  /* from 1280px: room on the right for the docked sheet */
+  @media (min-width: 1280px) { .screen.docked { right: var(--dock-w); } }
+  .sheets, .navs { display: contents; }
+  .skip { position: fixed; z-index: 70; left: 8px; top: 8px; padding: 10px 14px; border: 0; border-radius: var(--r); background: var(--accent); color: var(--accent-ink); font-weight: 700; transform: translateY(-200%); }
+  .skip:focus { transform: none; }
 </style>

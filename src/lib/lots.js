@@ -77,9 +77,10 @@
  * All money in lek.
  *
  * What a lot cost in lek is its Spent (purchase.spentAll): what the bank
- * charged, kept as it was, whatever the rate does since. A lot of tickets
- * shares it out in proportion to each ticket's price. A lot with no Spent
- * yet is worked out at the rate of the day it was bought (an estimate).
+ * charged, kept as it was, whatever the rate does since. Its tickets share
+ * it evenly (one face value for the lot, its fees shared over its tickets).
+ * A lot with no Spent yet is what the order came to (face value × tickets
+ * + fees, SK.profit.paidOf) at the rate of the day it was bought (an estimate).
  * A sale outside viagogo brought its own lek (other.lek), else its price at
  * the rate of its day.
  * ------------------------------------------------------------------ */
@@ -96,14 +97,25 @@ const byAge = (a, b) => String(a.p.boughtOn).localeCompare(String(b.p.boughtOn))
 /* a lot's tickets in the order of their PDF */
 export const byPage = (a, b) => (a.page ?? 1e9) - (b.page ?? 1e9) || (a.createdAt || 0) - (b.createdAt || 0) || String(a.id).localeCompare(String(b.id));
 
+/* Expected payout (the extension's docs/plans/lot-review.md LR4): locked
+ * once a ticket of the lot is sold (on viagogo, StubHub or elsewhere), so
+ * the review stays honest. A lot you hold for nobody: yours to type. */
+export const expectLocked = lot => !!lot && (Number(lot.sold) || 0) > 0;
+
 export const assignedOf = p => {
   const a = (p && p.assigned) || {};
   return {
     listings: Object.assign({}, a.listings), sales: Object.assign({}, a.sales),
     seats: String(a.seats || ''), notes: Object.assign({}, a.notes),
-    other: (Array.isArray(a.other) ? a.other : []).map(x => Object.assign({}, x, { tickets: Array.isArray(x.tickets) ? x.tickets.slice() : [] }))
+    other: (Array.isArray(a.other) ? a.other : []).map(x => Object.assign({}, x, { tickets: Array.isArray(x.tickets) ? x.tickets.slice() : [] })),
+    ...(a.quick === true ? { quick: true } : {})
   };
 };
+
+/* A quick lot (routes/QuickLotSheet.svelte): only how many, the event,
+ * sector, buy price and payout; its tickets stay a count, by choice, so it
+ * is no lot "still counted" waiting to make its tickets. */
+export const isQuick = p => !!(p && p.assigned && p.assigned.quick === true);
 
 /* tickets of a lot put anywhere: on listings, on sales by hand, sold outside viagogo */
 export const placedOf = p => {
@@ -195,15 +207,19 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
     const kept = Number(p.spentAll) > 0;
     let each = null;
     let priceFrom = null;
+    /* what one ticket cost in its currency, fees in (null: no face value;
+     * a lot with none takes its tickets' prices' average, model.js lotFaceOf) */
+    const pricedT = own.filter(t => Number(t.price) > 0);
+    const face = Number(p.price) > 0 ? Number(p.price)
+      : pricedT.length ? Math.round(pricedT.reduce((n, t) => n + Number(t.price), 0) / pricedT.length * 100) / 100 : null;
+    const money = { price: face, fees: p.fees, qty: whole };
+    const paidEach = qty ? SK.profit.eachOf(money) : null;
     if (kept && qty) { each = Number(p.spentAll) / whole; priceFrom = 'paid'; }
-    else if (Number(p.price) > 0) { each = lekOf(Number(p.price), p.currency, at); priceFrom = 'paid'; }
+    else if (paidEach !== null) { each = lekOf(SK.profit.paidOf(money) / whole, p.currency, at); priceFrom = 'paid'; }
     else if (sec && sec.price) { each = lekOf(sec.price.amount, sec.price.currency, 0); priceFrom = 'list'; }
-    /* a ticket's own price in lek, at the rate of the day: its weight in the lot's Spent */
-    const priceL = t => (Number(t.price) > 0 ? lekOf(Number(t.price), t.currency || 'ALL', at) : null);
-    const shares = kept && own.length && !p.held ? SK.profit.splitLek(Number(p.spentAll), own.map(t => priceL(t) || Number(t.price) || 0)) : null;
     const a = assignedOf(p);
     const lot = {
-      id: p.id, p, key, qty, each, priceFrom,
+      id: p.id, p, key, qty, each, priceFrom, paidEach,
       /* yours, or a teammate's whose tickets they share with you (partner): only those are in it */
       mine: !p.partner,
       /* spentL: the Spent kept (null: none yet, so worked out, an estimate unless in lek) */
@@ -220,7 +236,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
       tickets: own.map((t, i) => ({
         ticket: t, lotId: p.id, state: 'free', listings: [], links: [], sale: null, guess: false, other: null,
         who: W.whoOfTicket(t, p), payL: null, unpaid: false, listL: null,
-        eachL: shares ? shares[i] : kept ? each : Number(t.price) > 0 ? priceL(t) : each
+        eachL: each
       }))
     };
     g.lots.push(lot);
@@ -632,7 +648,7 @@ export function lotsOf({ events, purchases, listings, sales, tickets = [], links
  * (bought without their PDF before tickets came that way): not frozen,
  * their event not over. Make tickets turns them into tickets. */
 export const stillCounted = inv => ((inv && inv.groups) || []).filter(g => !g.past)
-  .flatMap(g => g.lots.filter(l => l.kind === 'count' && !l.frozen));
+  .flatMap(g => g.lots.filter(l => l.kind === 'count' && !l.frozen && !isQuick(l.p)));
 
 /* Every ticket you bought, for the Tickets list, events nearest first:
  * one row per ticket of a lot of tickets (entry: its lotsOf entry), and one
@@ -657,10 +673,9 @@ export function ticketRows(inv) {
 }
 
 /* What tickets taken from lots cost a ticket: parts = [{ lot, qty, tickets? }].
- * A part with tickets counts each at its own price, else its lot's paid
- * price; a part of a counted lot, at the lot's paid price. In the one
- * currency they share, else in lek. Tickets with no paid price are left
- * out (counted in `unpriced`). lek: what one cost in lek, as their lots
+ * Each at what a ticket of its lot cost, fees in (lot.paidEach: its face
+ * value and its share of the fees). In the one currency they share, else
+ * in lek. Tickets of a lot with no price are left out (counted in `unpriced`). lek: what one cost in lek, as their lots
  * cost it (their Spent, else the rate of the day they were bought), so a
  * sale costs exactly what its lots did; null when a part has no lek.
  * -> { amount, currency, qty, unpriced, lek } or null when no part has a price */
@@ -669,13 +684,11 @@ export function buyOfLots(parts) {
   let unpriced = 0;
   for (const x of parts || []) {
     if (!(x.qty > 0) || !x.lot) continue;
-    const lotPaid = x.lot.priceFrom === 'paid' && Number(x.lot.p && x.lot.p.price) > 0;
-    const lotUnit = n => ({ amount: Number(x.lot.p.price), currency: x.lot.p.currency || 'ALL', eachL: x.lot.each, n });
+    const lotPaid = x.lot.priceFrom === 'paid' && Number(x.lot.paidEach) > 0;
+    const lotUnit = n => ({ amount: Number(x.lot.paidEach), currency: x.lot.p.currency || 'ALL', eachL: x.lot.each, n });
     if (Array.isArray(x.tickets)) {
       for (const e of x.tickets.slice(0, x.qty)) {
-        const t = e.ticket;
-        if (Number(t.price) > 0) units.push({ amount: Number(t.price), currency: t.currency || 'ALL', eachL: e.eachL, n: 1 });
-        else if (lotPaid) units.push(Object.assign(lotUnit(1), { eachL: e.eachL }));
+        if (lotPaid) units.push(Object.assign(lotUnit(1), { eachL: e.eachL }));
         else unpriced++;
       }
       continue;

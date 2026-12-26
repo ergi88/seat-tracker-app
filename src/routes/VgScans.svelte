@@ -186,7 +186,7 @@
 {/snippet}
 
 {#if !id}
-  <Page title="Market scans" subtitle={v ? plural(listed.length, 'event') : ''} back={() => router.back('#/events')}>
+  <Page title="Market scans" subtitle={v ? plural(listed.length, 'event') : ''} back={() => router.back('#/events')} wide>
     {#if !v}
       <div class="skeleton"></div>
     {:else if !v.vgEvents.length}
@@ -205,13 +205,15 @@
           <option value="score">Sort: Best score</option>
         </select>
       </div>
-      <div class="group list">
+      <div class="group list vgl">
+        {#if groupsShown.length}<div class="th" aria-hidden="true"><span>Event</span><span>{hasSh ? 'Site' : ''}</span><span>Date</span><span>When</span><span>Scans</span><span>Newest</span><span>Listings</span><span>Days</span><span></span></div>{/if}
         {#each groupsShown as g (g.key)}
           {@const gs = listScore(g)}
           <a class="row" href={href.vg(g.key)}>
             <span class="grow">
               <span class="title">{g.eventNum ? `[${g.eventNum}] ` : ''}{g.name || g.platform + ' ' + g.vgEventId}{#if gs !== null}<span class="score {band(gs)}" title="The score stored with its newest scan">Score {scoreText(gs, plusOf(g))}</span>{/if}</span>
-              <span class="sub">{hasSh ? g.platform + ' · ' : ''}{g.time !== null ? `${day(g.time)} · ${fromToday(g.time)} · ` : ''}{#if g.latest}{plural(g.scans.length, 'scan')} · newest {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{:else}daily records only{/if}{g.days.length ? ` · ${plural(g.days.length, 'day')}` : ''}</span>
+              <!-- its parts: one line split by dots on a phone, the table's cells on a wide page -->
+              <span class="sub parts"><span>{hasSh ? g.platform : ''}</span><span>{g.time !== null ? day(g.time) : ''}</span><span>{g.time !== null ? fromToday(g.time) : ''}</span><span>{g.latest ? plural(g.scans.length, 'scan') : 'daily records only'}</span><span>{g.latest ? `newest ${when(g.latest.at)}` : ''}</span><span>{g.latest ? plural(g.latest.listings, 'listing') : ''}</span><span>{g.days.length ? plural(g.days.length, 'day') : ''}</span></span>
             </span>
             <Icon name="chev" size={18} />
           </a>
@@ -219,12 +221,12 @@
           <p class="empty-line muted">No stored scan on {plat === 'stubhub' ? 'StubHub' : 'viagogo'} yet.</p>
         {/each}
       </div>
-      <p class="muted small note">Scanned and stored on a PC: by hand in the drawer at the bottom of the viagogo or StubHub event page, then on the team's schedule in a background tab. A scan may read some sectors only (the event's scan scope). StubHub's are its prices without fees, in their own list. Open an event to compare any two or more of its stored scans, and to see its daily records.</p>
+      <p class="muted small note measure">Scanned and stored on a PC: by hand in the drawer at the bottom of the viagogo or StubHub event page, then on the team's schedule in a background tab. A scan may read some sectors only (the event's scan scope). StubHub's are its prices without fees, in their own list. Open an event to compare any two or more of its stored scans, and to see its daily records.</p>
     {/if}
   </Page>
 {:else}
   <Page title={group ? group.name || PL + ' event' : 'Stored scans'} subtitle={group ? [PL, group.eventNum ? `[${group.eventNum}]` : '', group.start].filter(Boolean).join(' · ') : ''}
-    back={() => router.back(ev ? href.event(ev.key) : href.vg())}>
+    back={() => router.back(ev ? href.event(ev.key) : href.vg())} wide>
     {#snippet actions()}
       {#if group}<a class="icon-btn" href={group.url} target="_blank" rel="noopener" aria-label={'Open on ' + PL}><Icon name="external" /></a>{/if}
     {/snippet}
@@ -234,14 +236,18 @@
     {:else if !group}
       <div class="empty"><div class="big">🎟️</div><p>No stored scan of this event. Press Scan once in the PC drawer on its viagogo or StubHub page: from then on PCs scan it on the team's schedule.</p></div>
     {:else}
-      {#if !scans.length}
-        <p class="empty-line muted">No scans stored in the last 7 days. PCs store one on the event's schedule once someone has scanned its page by hand in the drawer.</p>
-      {:else}
+      {#if scans.length}
       <div class="tabs" role="tablist">
         <button role="tab" class:on={tab === 'listings'} aria-selected={tab === 'listings'} onclick={() => (tab = 'listings')}>Listings{#if L}<span class="num">{L.totals.listings}</span>{/if}</button>
         <button role="tab" class:on={tab === 'changes'} aria-selected={tab === 'changes'} onclick={() => (tab = 'changes')}>Changes{#if D}<span class="num">{D.counts.all}</span>{:else if TL}<span class="num">{TL.scans.length} scans</span>{/if}</button>
         {#if otherGroup}<button role="tab" class:on={tab === 'both'} aria-selected={tab === 'both'} onclick={() => (tab = 'both')} title={`This scan and ${otherGroup.platform}'s newest, as one list`}>Both{#if B}<span class="num">{B.totals.listings}</span>{/if}</button>{/if}
       </div>
+      {/if}
+
+      <!-- a wide page: the stored scans on the left (the list), what the tab shows on the right -->
+      <div class="vgd" class:solo={!scans.length}>
+      {#if scans.length}
+      <div class="vgd-side">
 
       <!-- the team's stored scans: Listings shows the one picked, Changes compares the ones ticked; × deletes one for the team -->
       <div class="group scans">
@@ -267,6 +273,12 @@
         {tab === 'changes' ? `${pickedIds.length} ticked: tick two or more to compare.` : 'Tap one to see its listings.'}
         {#if tab === 'changes' && picked}<button class="link" onclick={() => (picked = null)}>Newest two</button>{/if}
       </p>
+      </div>
+      {/if}
+      <div class="vgd-main">
+      {#if !scans.length}
+        <p class="empty-line muted">No scans stored in the last 7 days. PCs store one on the event's schedule once someone has scanned its page by hand in the drawer.</p>
+      {:else}
 
       {#if tab === 'changes' && pickedIds.length < 2}
         <p class="empty-line muted">{scans.length === 1 ? 'One scan stored. Once another is stored, this shows what changed — new and removed listings, prices that moved, tickets.' : 'Tick two or more scans above to compare them.'}</p>
@@ -621,6 +633,8 @@
         {/if}
         <p class="muted small note">One row per day (UTC) once it is 7 days old, as the day's last stored scan had it. {SH ? 'Est. removed: tickets that went between stored scans, with their average price (StubHub does not say which sold).' : 'Est. sold: tickets that went between stored scans, with their average price — a listing taken down counts too.'} A day nobody opened the event has no record.</p>
       {/if}
+      </div>
+      </div>
     {/if}
   </Page>
 {/if}
@@ -628,6 +642,25 @@
 
 <style>
   .note { margin: 6px 4px 14px; }
+  .vgd { display: grid; gap: 0 var(--sp-5); align-items: start; }
+  .vgd-side, .vgd-main { min-width: 0; }
+  @container page (min-width: 1000px) {
+    .vgd:not(.solo) { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); }
+    .vgd-side { position: sticky; top: 12px; }
+  }
+  .parts > span:empty { display: none; }
+  .parts > span:not(:empty) ~ span:not(:empty)::before { content: ' · '; }
+  .vgl .th { display: none; }
+  /* a wide list: a table, one event a line */
+  .vgl { container: vgl / inline-size; }
+  @container vgl (min-width: 800px) {
+    .vgl .th, .vgl .row { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(0, auto) minmax(80px, .8fr) minmax(80px, .8fr) minmax(110px, .9fr) minmax(120px, 1fr) minmax(80px, .7fr) minmax(60px, .5fr) 18px; column-gap: 16px; align-items: center; }
+    .vgl .th { padding: 8px 16px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--panel-2); }
+    .vgl .row .grow, .vgl .row .parts { display: contents; }
+    .parts > span { display: block; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .parts > span::before { content: none !important; }
+    .parts > span:empty { display: block; }
+  }
   /* the listing score: the drawer's words and colours */
   .sc-bad { color: var(--bad); }
   .sc-ok { color: var(--low); }
@@ -651,7 +684,7 @@
   .scans .del { flex: none; border: 0; background: none; font: inherit; font-size: 20px; color: var(--muted); padding: 0 14px; cursor: pointer; }
   .scans .del:disabled { opacity: .4; cursor: default; }
   .sect { margin: 22px 4px 8px; font-size: 15px; }
-  .days-wrap { overflow-x: auto; background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); }
+  .days-wrap { overflow-x: auto; background: var(--panel); border-radius: var(--r-card); border: 1px solid var(--line); }
   .days { width: 100%; border-collapse: collapse; font-size: 13px; }
   .days th, .days td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
   .days th:first-child, .days td:first-child { padding-left: 12px; }
@@ -694,19 +727,21 @@
   .tabs button.on { background: var(--ink); color: var(--bg); }
   .tabs button.on .num { background: var(--bg); color: var(--ink); }
 
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-  .tiles div { background: var(--panel); border-radius: var(--r-card); padding: 10px 12px; display: grid; gap: 2px; box-shadow: 0 1px 0 var(--line); min-width: 0; }
+  /* the numbers: one strip, its cells split by lines */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tiles div { padding: 10px 12px; display: grid; gap: 2px; align-content: start; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+  @container page (min-width: 760px) { .tiles { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); } }
   .tiles b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tiles span { font-size: 12px; color: var(--muted); }
-  .tiles .good { box-shadow: inset 3px 0 0 var(--s-ok), 0 1px 0 var(--line); }
-  .tiles .c-new { box-shadow: inset 3px 0 0 var(--s-ok), 0 1px 0 var(--line); }
-  .tiles .c-gone { box-shadow: inset 3px 0 0 var(--s-bad), 0 1px 0 var(--line); }
-  .tiles .c-price { box-shadow: inset 3px 0 0 var(--accent), 0 1px 0 var(--line); }
-  .tiles .c-qty { box-shadow: inset 3px 0 0 var(--s-low), 0 1px 0 var(--line); }
+  .tiles .good { box-shadow: inset 3px 0 0 var(--s-ok); }
+  .tiles .c-new { box-shadow: inset 3px 0 0 var(--s-ok); }
+  .tiles .c-gone { box-shadow: inset 3px 0 0 var(--s-bad); }
+  .tiles .c-price { box-shadow: inset 3px 0 0 var(--accent); }
+  .tiles .c-qty { box-shadow: inset 3px 0 0 var(--s-low); }
 
   .seg { display: flex; background: var(--soft); border-radius: 12px; padding: 3px; margin-bottom: 10px; }
   .seg button { flex: 1; border: 0; background: none; border-radius: 9px; padding: 8px; font: inherit; font-weight: 650; font-size: 14px; color: var(--muted); cursor: pointer; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .search { position: relative; display: block; margin: 0 0 10px; color: var(--muted); }
   .search :global(svg) { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); }
   .search .input { padding-left: 38px; background: var(--softer); border-color: transparent; }

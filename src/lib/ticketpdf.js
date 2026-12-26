@@ -12,7 +12,7 @@
  *   Data: 14 nëntor 2026 Ora: 20.45         when (Albanian month names)
  *   Pozicioni / Rreshti O Vendi 1           row, seat
  *   (the holder's name)                     never read into anything
- *   LEK 2 500,00 + bank fee LEK 75,00       price: 2 575 lek, the fee included
+ *   LEK 2 500,00 + bank fee LEK 75,00       price: the face value, 2 500 lek; fee: 75 lek, apart
  *   Hyrja/Entrance / TRIBUNA W105           sector as printed
  *   1.11.26, 09:12#e paradites-INTERNET     when it was bought
  *   Serial: ALB 100001                      the ticket's number
@@ -60,6 +60,22 @@ export async function splitPages(data, kit = loadKit) {
   return out;
 }
 
+/* Several PDFs -> one (a lot's tickets, saved together): every page of each,
+ * in the order given. A file that cannot be read stops it, by its place in
+ * the list: a file with a ticket missing is worse than none.
+ * list: [Uint8Array] -> Uint8Array */
+export async function mergePdfs(list, kit = loadKit) {
+  const { PDFDocument } = await kit();
+  const out = await PDFDocument.create();
+  for (let i = 0; i < list.length; i++) {
+    let src;
+    try { src = await PDFDocument.load(list[i], { ignoreEncryption: true }); }
+    catch (e) { throw Object.assign(new Error(`PDF ${i + 1} could not be read`), { index: i }); }
+    for (const page of await out.copyPages(src, src.getPageIndices())) out.addPage(page);
+  }
+  return out.save();
+}
+
 /* Several PDFs as one lot (a site that sends one PDF per ticket): every
  * page of every file, the files in name order (ticket-2 before ticket-10),
  * numbered on from one file to the next, after `from` pages already in.
@@ -94,12 +110,13 @@ const amountOf = s => {
 };
 const MONEY = '(LEK|ALL|EUR|€)\\s*(\\d[\\d .\\u00a0]*,\\d{2})';
 
-/* one page's text -> { title, competition, venue, eventAt, sectorText, row, seat, serial, price, currency, boughtOn, ok }
+/* one page's text -> { title, competition, venue, eventAt, sectorText, row, seat, serial, price, fee, currency, boughtOn, ok }
+ * price: the face value printed; fee: the fee printed beside it (0: none), both in currency.
  * eventAt: "2026-10-06T20:45", local time as printed ("" when none); boughtOn: "2026-10-05".
  * ok: it reads as a ticket (a serial, or a row and a seat). */
 export function parseTicketPage(text) {
   const lines = String(text || '').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
-  const out = { title: '', competition: '', venue: '', eventAt: '', sectorText: '', row: '', seat: '', serial: '', price: null, currency: '', boughtOn: '', ok: false };
+  const out = { title: '', competition: '', venue: '', eventAt: '', sectorText: '', row: '', seat: '', serial: '', price: null, fee: 0, currency: '', boughtOn: '', ok: false };
 
   const di = lines.findIndex(l => /^data\s*:/i.test(l));
   if (di >= 0) {
@@ -130,7 +147,8 @@ export function parseTicketPage(text) {
     const face = amountOf(money[2]);
     const fee = money[3] ? amountOf(money[3]) : 0;
     if (face !== null) {
-      out.price = Math.round((face + (fee || 0)) * 100) / 100;
+      out.price = Math.round(face * 100) / 100;
+      out.fee = Math.round((fee || 0) * 100) / 100;
       out.currency = CURRENCY[money[1].toUpperCase()] || 'ALL';
     }
   }

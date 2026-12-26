@@ -3,7 +3,8 @@
  * go after their event. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey, blankTickets, matchPages, isReceived, reservationSales } from '../src/lib/tickets.js';
+import { preTicksOf, parseSeats, autoSellPlan, expiredFiles, orphanFiles, seatKey, blankTickets, matchPages, isReceived, reservationSales,
+  noteSeats, nextSeat, seatStep, followPages, seatRun, restSeats } from '../src/lib/tickets.js';
 
 const DAY = 86400000;
 const entry = (id, seat, row = 'O', extra = {}) => ({ ticket: Object.assign({ id, seat, row, saleId: null }, extra) });
@@ -121,4 +122,85 @@ test('the sales a reservation may have become: its listing, its size, not older 
   ];
   assert.deepEqual(reservationSales(r, sales, [{ id: 't1', saleId: 'S6' }]).map(s => s.id), ['S1', 'S5']);
   assert.deepEqual(reservationSales(null, sales, []), []);
+});
+
+/* ---- autofill ---- */
+test('the next seat: a number at its end goes on, its letters and zeros kept', () => {
+  assert.equal(nextSeat('20'), '21');
+  assert.equal(nextSeat('A12'), 'A13');
+  assert.equal(nextSeat('09'), '10');
+  assert.equal(nextSeat('007', 2), '009');
+  assert.equal(nextSeat('11', 2), '13');
+  assert.equal(nextSeat('12A'), '', 'no number at its end: nothing');
+  assert.equal(nextSeat(''), '');
+  assert.equal(nextSeat('1', -1), '', 'not below 1');
+  assert.equal(seatStep('11', '13'), 2);
+  assert.equal(seatStep('20', '19'), -1);
+  assert.equal(seatStep('20', '30'), 1, 'a jump is no step');
+  assert.equal(seatStep('A1', 'B2'), 1);
+});
+
+const pg = (page, x = {}) => {
+  const out = Object.assign({ page, sectorText: '', row: '', seat: '', price: '' }, x);
+  out.typed = Object.fromEntries(['sectorText', 'row', 'seat', 'price'].map(k => [k, out[k] !== '']));
+  return out;
+};
+const cols = pages => pages.map(x => [x.sectorText, x.row, x.seat, String(x.price)]);
+
+test('New Lot: a box nobody typed follows the ticket before it', () => {
+  const pages = [pg(1, { sectorText: 'TRIBUNA E206', row: '5', seat: '20', price: 4500 }), pg(2), pg(3), pg(4), pg(5)];
+  followPages(pages);
+  assert.deepEqual(cols(pages), [1, 2, 3, 4, 5].map(i => ['TRIBUNA E206', '5', String(19 + i), '4500']));
+  assert.ok(!pages[1].typed.seat, 'still following');
+
+  pages[0].seat = '30'; followPages(pages);
+  assert.deepEqual(pages.map(x => x.seat), ['30', '31', '32', '33', '34'], 'the first changed: the rest follow');
+
+  pages[2].seat = '40'; pages[2].typed.seat = true; followPages(pages);
+  assert.deepEqual(pages.map(x => x.seat), ['30', '31', '40', '41', '42'], 'one typed: the ones after go on from it');
+});
+
+test('New Lot: every second seat, the PDF read kept, the price list first, the box being typed left alone', () => {
+  const odd = [pg(1, { seat: '11' }), pg(2, { seat: '13' }), pg(3), pg(4)];
+  assert.deepEqual(followPages(odd).map(x => x.seat), ['11', '13', '15', '17']);
+
+  const read = [pg(1, { seat: '20' }), pg(2, { seat: '27' }), pg(3)];
+  assert.deepEqual(followPages(read).map(x => x.seat), ['20', '27', '28'], 'what the PDF read stays');
+
+  const priced = [pg(1), pg(2)];
+  assert.deepEqual(followPages(priced, { firstPrice: '3000' }).map(x => x.price), ['3000', '3000']);
+
+  const typing = [pg(1, { seat: '20' }), pg(2)];
+  followPages(typing);
+  typing[1].seat = ''; typing[1].typed.seat = false;
+  followPages(typing, { skip: { page: 2, key: 'seat' } });
+  assert.equal(typing[1].seat, '', 'emptied while typed in: left empty');
+  followPages(typing);
+  assert.equal(typing[1].seat, '21', 'left empty: follows again');
+});
+
+test('a lot with no PDF: one seat becomes the run of its tickets', () => {
+  assert.deepEqual(seatRun('20', 5), { text: '20-24', row: '', start: '20' });
+  assert.deepEqual(seatRun('row 5, 20', 3), { text: 'row 5, 20-22', row: '5', start: '20' });
+  assert.deepEqual(seatRun('R5 S20', 2), { text: 'row 5, 20-21', row: '5', start: '20' });
+  assert.equal(seatRun('A9', 3).text, 'A9-A11');
+  assert.equal(seatRun('20', 1), null, 'one ticket: nothing to run');
+  assert.equal(seatRun('20-24', 5), null, 'a range already');
+  assert.equal(seatRun('12A', 3), null);
+  for (const [note, n] of [['20', 5], ['row 5, 20', 3], ['R5 S20', 2], ['A9', 3]]) {
+    assert.equal(blankTickets(n, seatRun(note, n).text).filter(x => x.seat).length, n, `${note}: the run fills every ticket`);
+  }
+  assert.deepEqual(blankTickets(2, seatRun('R5 S20', 2).text), [{ row: '5', seat: '20' }, { row: '5', seat: '21' }]);
+  assert.equal(noteSeats('10-15').length, 6, 'how many seats a note names');
+  assert.equal(noteSeats('R5 S10, R5 S11').length, 2);
+  assert.deepEqual(noteSeats(''), []);
+});
+
+test('a seat saved on a ticket: the blank ones right after it take the next seats', () => {
+  const t = (id, seat = '', row = '') => ({ id, seat, row });
+  const lot = [t('a'), t('b', '20', '5'), t('c'), t('d', '', '7'), t('e', '30'), t('f')];
+  assert.deepEqual(restSeats(lot, 'b'), [{ id: 'c', seat: '21', row: '5' }, { id: 'd', seat: '22', row: null }], 'up to the first with a seat');
+  assert.deepEqual(restSeats(lot, 'e'), [{ id: 'f', seat: '31', row: null }]);
+  assert.deepEqual(restSeats(lot, 'a'), [], 'no seat saved: nothing');
+  assert.deepEqual(restSeats([t('x', 'VIP')], 'x'), []);
 });

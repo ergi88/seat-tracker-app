@@ -22,7 +22,9 @@
   const ev = $derived(v && eventKey ? v.events.find(e => e.key === eventKey) || null : null);
   const view = $derived(ev && ev.features ? ev.features : { mine: {}, numbers: F.normalize({}).numbers, others: {} });
   /* a phone can't load a ticket site: a hand-made event becomes one through Same as a tracked event… */
-  const FIX = { addSite: 'Same as a tracked event…', addViagogo: 'Edit event', sweepDefault: 'Sweep: Default', putBack: 'Put it back' };
+  const FIX = { addSite: 'Same as a tracked event…', addViagogo: 'Edit event', sweepDefault: 'Sweep: Default', putBack: 'Put it back', pricePc: 'Settings → Price watch' };
+  /* Price watch's minutes: your setting, or one of its choices for this event (never an empty number) */
+  const yourEvery = $derived(v ? SK.pricewatch.settingsOf(v.settings).everyMin : 15);
 
   const stateOf = key => view.mine[key] || { ticked: false, state: 'cannot', text: '', fix: null };
 
@@ -31,6 +33,11 @@
     try { await saveFeatures(eventKey, { [f.key]: on }, null); } catch (err) { store.toast(err.message, { tone: 'bad' }); } finally { busy = ''; }
   }
   async function setNumber(f, value) {
+    if (f.number.choices && value === '') {
+      busy = f.key;
+      try { await saveFeatures(eventKey, null, { [f.number.key]: null }); } catch (err) { store.toast(err.message, { tone: 'bad' }); } finally { busy = ''; }
+      return;
+    }
     const bad = F.numberError(f.number.key, value);
     if (bad) { store.toast(`${f.label}: ${bad}.`, { tone: 'bad' }); return; }
     busy = f.key;
@@ -39,6 +46,7 @@
   async function fix(kind) {
     if (kind === 'addSite') { router.closeSheet(); setTimeout(() => router.openSheet({ kind: 'merge', from: eventKey }), 320); return; }
     if (kind === 'addViagogo') { router.closeSheet(); setTimeout(() => router.openSheet({ kind: 'event', eventKey }), 320); return; }
+    if (kind === 'pricePc') { router.closeSheet(); setTimeout(() => { location.hash = '#/settings'; }, 320); return; }
     busy = kind;
     try {
       if (kind === 'sweepDefault') { await sweepDefault(eventKey); store.toast('Sector sweep back to the team default.'); }
@@ -66,7 +74,17 @@
                   onchange={e => tick(f, e.currentTarget.checked)} />
                 <span>{f.label}</span>
               </label>
-              {#if f.number}
+              {#if f.number && f.number.choices}
+                <span class="ff-num">
+                  <span class="muted small">{f.number.label}</span>
+                  <select class="input" value={view.numbers[f.number.key] ? String(view.numbers[f.number.key]) : ''}
+                    disabled={!s.ticked || !!busy || !store.online} title={s.ticked ? `${f.label}: how often, for this event` : 'Tick the box to change it'}
+                    onchange={e => setNumber(f, e.currentTarget.value)}>
+                    <option value="">your setting ({yourEvery} {f.number.unit})</option>
+                    {#each f.number.choices as c (c)}<option value={String(c)}>{c} {f.number.unit}</option>{/each}
+                  </select>
+                </span>
+              {:else if f.number}
                 <span class="ff-num">
                   <span class="muted small">{f.number.label}</span>
                   <input class="input n" type="number" inputmode="numeric" min={f.number.min} max={f.number.max} value={view.numbers[f.number.key]}

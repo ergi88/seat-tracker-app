@@ -4,7 +4,8 @@
    *
    *   1. pick the PDF, or several at once (a site that sends one PDF per
    *      ticket: their pages are one list, numbered on, lib/ticketpdf.js
-   *      readPdfs; "Add PDFs" puts more in later), or "Skip, no PDF yet"
+   *      readPdfs; "Add PDFs" puts more in later), "Quick lot" (just the
+   *      numbers: routes/QuickLotSheet.svelte), or "Skip, no PDF yet"
    *      (the lot's form: its tickets are made with it, each waiting for
    *      its PDF or transfer)
    *   2. its pages are read: event, sector, row, seat, ticket number, price
@@ -23,13 +24,27 @@
    * ticket in. Part of the PDF is fine; a page with no ticket left is a
    * ticket more for the lot.
    *
-   * Spent (L): what the bank charged for the lot, in lek, auto at the rate
-   * of the day it was bought until you type it (a lot getting its PDF keeps
-   * the Spent it has). */
+   * Its money (a new lot): Face value, one for the lot, filled from the
+   * price the PDF reads (else the sector's) until you type it, and Paid,
+   * what the order came to, fees in: the fees are worked out (ui/PaidField).
+   * Spent (L): what the bank charged for the lot, in lek, auto (the total
+   * paid at the rate of the day it was bought) until you type it (a lot
+   * getting its PDF keeps the money it has; its tickets take its face value).
+   *
+   * A new lot's ticket boxes fill each other (lib/tickets.js followPages):
+   * one nobody typed in, and the PDF did not read, follows the ticket before
+   * it (its sector as printed, row and price, the next seat), shown muted.
+   * Ticket 1's sector text picks the lot's Sector until you pick one; the
+   * Sector picks its one open request until you pick one, and a request
+   * picked brings its sector when none is set. One order number covers the
+   * whole lot: tickets from two orders are two lots. */
+  import { decimal } from '../lib/decimal.js';
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import PaidField from '../ui/PaidField.svelte';
+  import ExpectField from '../ui/ExpectField.svelte';
   import EventPicker from '../ui/EventPicker.svelte';
   import SellerField from '../ui/SellerField.svelte';
   import { SK } from '../lib/sk.js';
@@ -38,7 +53,7 @@
   import { createTicketLot, uploadIntoLot, fillFromPdf, saveAccount } from '../lib/actions.js';
   import { buysOf, autoSpentOf } from '../lib/model.js';
   import { readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../lib/ticketpdf.js';
-  import { preTicksOf, matchPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
+  import { preTicksOf, matchPages, followPages, KEEP_PDF_DAYS } from '../lib/tickets.js';
   import { viewBytes, bytesOf } from '../lib/ticketfile.js';
   import { money, plural, codeText } from '../lib/fmt.js';
 
@@ -86,10 +101,22 @@
   /* how many pages each PDF has, to say "page 2" only of a file with more than one */
   const perFile = $derived(pages.reduce((n, x) => { n[x.file] = (n[x.file] || 0) + 1; return n; }, {}));
   const mismatch = $derived(!!f && !fill && kept.length !== want);
-  /* Spent while auto: the kept pages' prices at the rate of the day it was bought */
-  const keptPrices = $derived(f ? kept.map(x => ({ price: x.price, currency: f.currency })) : []);
-  const autoL = $derived(f && !into ? autoSpentOf(store.mirror, { price: null, currency: f.currency, qty: kept.length, boughtOn: f.boughtOn }, keptPrices) : null);
-  const foreign = $derived(kept.reduce((n, x) => n + (Number(x.price) || 0), 0));
+  /* the face value in use: typed, else the first price the PDF read, else the sector's */
+  const faceRead = $derived((kept.find(x => x.typed && x.typed.price && Number(x.price) > 0) || {}).price ?? '');
+  const faceShown = $derived(!f ? '' : f.price !== '' ? f.price : String(faceRead || sectorPrice() || ''));
+  const faceFrom = $derived(!f || f.price !== '' ? '' : faceRead ? ' · from the PDF' : faceShown ? ' · the sector\'s' : '');
+  /* Paid until typed: the PDF's face values and fees added up, when it printed
+   * a fee and a price on every ticket kept ('' = face value × tickets) */
+  const paidRead = $derived.by(() => {
+    if (!kept.length || !kept.every(x => x.typed && x.typed.price && Number(x.price) > 0) || !kept.some(x => Number(x.fee) > 0)) return '';
+    return String(Math.round(kept.reduce((n, x) => n + Number(x.price) + (Number(x.fee) || 0), 0) * 100) / 100);
+  });
+  const paidIn = $derived(!f ? '' : f.paid !== '' ? f.paid : paidRead);
+  /* face value and Paid -> face value, fees, the order's total */
+  const lotMoney = $derived(f && !into ? P.lotMoney(faceShown, paidIn, kept.length, f.currency) : null);
+  /* Spent while auto: the order's total at the rate of the day it was bought */
+  const autoL = $derived(lotMoney ? autoSpentOf(store.mirror, { price: lotMoney.price, fees: lotMoney.fees, currency: f.currency, qty: kept.length, boughtOn: f.boughtOn }, []) : null);
+  const foreign = $derived(lotMoney ? lotMoney.paid : null);
   /* an event more than 7 days gone: its PDFs would go at the next sync (lib/tickets.js) */
   const longPast = $derived.by(() => {
     const at = kept.map(x => Date.parse(x.eventAt)).find(Number.isFinite) ?? (ev && ev.time) ?? (g && g.time) ?? null;
@@ -130,7 +157,9 @@
       made: read.map((x, i) => {
         const y = parsed[i];
         return { bytes: x.bytes, page: x.page, file: x.file, filePage: x.filePage, keep: y.ok || !any, ok: y.ok, sectorText: y.sectorText, row: y.row, seat: y.seat,
-          serial: y.serial, price: y.price ?? '', eventAt: y.eventAt, tick: 'free', to: '', how: '' };
+          serial: y.serial, price: y.price ?? '', fee: y.fee || 0, eventAt: y.eventAt, tick: 'free', to: '', how: '',
+          /* what the PDF read counts as typed: autofill leaves it */
+          typed: { sectorText: !!y.sectorText, row: !!y.row, seat: !!y.seat, price: y.price !== null && y.price !== undefined && y.price !== '' } };
       })
     };
   }
@@ -171,7 +200,7 @@
       files = [...files, ...r.files];
       leftOut = r.notes;
       if (into) { if (fill) rematch(); else retick(); }
-      else if (want === before) want = kept.length;
+      else { if (want === before) want = kept.length; follow(); }
       if (made.length) store.toast(`${plural(made.length, 'page')} added${r.notes.length ? `, ${plural(r.notes.length, 'file')} left out` : ''}`);
       else store.toast(`Nothing added: ${r.notes.join('; ')}`, { tone: 'bad' });
     } catch (err) {
@@ -198,12 +227,64 @@
       accountId: '', boughtOn: x.boughtOn || today(), orderRef: files.map(y => orderRefFromName(y.name)).find(Boolean) || '', notes: '',
       currency: x.currency || (hit ? hit.priceCurrency : 'ALL'), matched: !!hit, sectorMatched: !!sec,
       spentAll: null, spentAuto: true,
+      /* the face value typed ('' = the PDF's, else the sector's) and what the order came to */
+      price: '', paid: '',
+      /* what you expect the whole lot to pay out (lot review, LR1) */
+      expectPayout: '',
       /* Bought on: the event's ticket site, else where you bought last */
-      boughtFrom: SK.events.sellerDefault(hit, v ? v.lastSeller : '')
+      boughtFrom: SK.events.sellerDefault(hit, v ? v.lastSeller : ''),
+      /* picked or typed by hand: autofill leaves them */
+      sectorPicked: false, sectionTyped: false, requestPicked: false
     };
     want = kept.length;
     pickAccount();
+    autoRequest();
+    follow();
   }
+
+  /* ---- autofill (a new lot only: into a lot, an empty box keeps the ticket's own) ---- */
+  const bySectors = () => !!(ev && (ev.hasSite || ev.sectors.length));
+  /* the lot's sector on the price list, in the lot's currency: a first ticket's price */
+  function sectorPrice() {
+    const s = ev && f.sectorId ? ev.sectors.find(x => x.id === String(f.sectorId)) : null;
+    return s && s.price && s.price.currency === f.currency ? String(s.price.amount) : '';
+  }
+  /* every box nobody typed follows the ticket before it; skip: the one being typed in */
+  function follow(skip = null) {
+    if (into || !f) return;
+    followPages(kept, { firstPrice: sectorPrice(), skip });
+  }
+  /* a ticket box typed in: it stays as typed (empty: it follows again once you leave it) */
+  function typeIn(pg, k, val) {
+    pg[k] = val;
+    pg.typed[k] = val !== '';
+    if (k === 'sectorText' && kept[0] === pg) sectorFromText(val);
+    follow({ page: pg.page, key: k });
+  }
+  /* ticket 1's sector as printed picks the lot's sector (or its section) until you pick one */
+  function sectorFromText(text) {
+    if (into || !f || !f.gkey) return;
+    if (bySectors()) {
+      if (f.sectorPicked) return;
+      const s = matchSector(text, ev.sectors);
+      if (s && s.id !== f.sectorId) { f.sectorId = s.id; f.sectorMatched = false; autoRequest(); }
+    } else if (!f.sectionTyped) f.section = sectionGuess(text);
+  }
+  /* the sector picks its one open request, until you pick one */
+  function autoRequest() {
+    if (into || !f || f.requestPicked) return;
+    const here = f.sectorId ? requests.filter(r => String(r.sec) === String(f.sectorId) && !r.bought) : [];
+    f.requestId = here.length === 1 ? here[0].id : '';
+  }
+  function pickSector(sid) { f.sectorId = sid; f.sectorPicked = true; f.sectorMatched = false; autoRequest(); follow(); }
+  /* a request picked brings its sector, when none is set */
+  function pickRequest(rid) {
+    f.requestId = rid;
+    f.requestPicked = true;
+    const r = requests.find(x => x.id === rid);
+    if (r && !f.sectorId && r.sec !== null && r.sec !== undefined && r.sec !== '') { f.sectorId = String(r.sec); follow(); }
+  }
+  const auto = (pg, k) => !into && !pg.typed[k] && pg[k] !== '' && pg[k] !== null && pg[k] !== undefined;
 
   /* where the counted lot's tickets went, page by page */
   function retick() {
@@ -274,13 +355,16 @@
     if (e && first) { const s = matchSector(first.sectorText, e.sectors); if (s) f.sectorId = s.id; }
     if (!e && first) f.section = sectionGuess(first.sectorText);
     f.sectorMatched = !!f.sectorId;
+    f.sectorPicked = false; f.sectionTyped = false; f.requestPicked = false;
     pickAccount();
+    autoRequest();
+    follow();
   }
   function pickAccount() {
     if (f.accountId && rows.some(r => r.account.id === f.accountId)) return;
     f.accountId = ev && ev.buys.next ? ev.buys.next.account.id : rows[0] ? rows[0].account.id : '';
   }
-  function toggle(pg) { pg.keep = !pg.keep; if (into) { if (fill) rematch(); else retick(); } }
+  function toggle(pg) { pg.keep = !pg.keep; if (into) { if (fill) rematch(); else retick(); } else follow(); }
 
   let newEmail = $state('');
   let adding = $state(false);
@@ -292,13 +376,17 @@
 
   /* the old form: a lot that counts its tickets, its PDF later */
   function skip() { router.sheet = { kind: 'purchase' }; }
+  /* Quick lot: just the numbers (routes/QuickLotSheet.svelte) */
+  function quick() { router.sheet = { kind: 'quicklot' }; }
 
   async function save() {
     busy = true;
     try {
+      /* one face value for the lot: its tickets take it (a lot filled in keeps its tickets' own) */
+      const face = fill ? null : into ? lot0.p.price : lotMoney.price;
       const list = kept.map(x => ({
         bytes: x.bytes, page: x.page, sectorText: x.sectorText, sectorId: into ? lot0.p.sectorId : f.sectorId || null,
-        row: x.row, seat: x.seat, serial: x.serial, price: x.price, currency: f.currency, eventAt: x.eventAt
+        row: x.row, seat: x.seat, serial: x.serial, price: face, currency: into ? lot0.p.currency : f.currency, eventAt: x.eventAt
       }));
       if (fill) {
         const n = await fillFromPdf(lot0.id, list, kept.map(x => x.to || null));
@@ -313,7 +401,7 @@
         const p = await createTicketLot({
           eventKey: ev ? ev.key : null, vgEventId: vgId, eventTitle: evName, accountId: f.accountId, sectorId: f.sectorId,
           section: f.section, requestId: f.requestId, boughtOn: f.boughtOn, boughtFrom: f.boughtFrom, orderRef: f.orderRef, notes: f.notes, currency: f.currency,
-          spentAll: f.spentAll, spentAuto: f.spentAuto
+          price: lotMoney.price, paid: paidIn, spentAll: f.spentAll, spentAuto: f.spentAuto, expectPayout: f.expectPayout
         }, list);
         store.toast(`Lot saved: ${plural(list.length, 'ticket')}, each with its PDF`);
         router.sheet = { kind: 'purchase', id: p.id };
@@ -325,7 +413,7 @@
     }
   }
   const usedText = r => (limit ? `${r.qty} / ${limit}` : `${r.qty} bought`);
-  const ready = $derived(!!f && !busy && kept.length > 0 && !mismatch && !tickProblem && (into ? !!lot0 : !!f.gkey && !!f.accountId));
+  const ready = $derived(!!f && !busy && kept.length > 0 && !mismatch && !tickProblem && (into ? !!lot0 : !!f.gkey && !!f.accountId && !(lotMoney && lotMoney.problem)));
 </script>
 
 {#if v}
@@ -340,7 +428,9 @@
       </label>
       {#if problem}<p class="warn">{problem}</p>{/if}
       {#if !into}
-        <button class="btn block" onclick={skip}>Skip, no PDF yet</button>
+        <button class="btn block quick" onclick={quick}><Icon name="plus" size={18} /> Quick lot: just the numbers</button>
+        <p class="tiny muted pad">Tickets, event, sector, buy price and payout. Nothing else.</p>
+        <button class="btn block skipbtn" onclick={skip}>Skip, no PDF yet</button>
         <p class="tiny muted pad">The lot gets its tickets at once, each waiting for its PDF (or its mobile transfer). Upload the PDF into the lot when it comes.</p>
       {/if}
     {:else if step === 'reading'}
@@ -358,18 +448,18 @@
           <div class="box">
             <!-- a hand-made event's sectors are its venue's sections; none: typed, as on viagogo -->
             {#if ev && (ev.hasSite || ev.sectors.length)}
-              <label class="line"><span>Sector{f.sectorMatched ? ' · from the PDF' : ''}</span>
-                <select class="input mini" bind:value={f.sectorId}>
+              <label class="line"><span>Sector{f.sectorPicked || !f.sectorId ? '' : f.sectorMatched ? ' · from the PDF' : ' · from ticket 1'}</span>
+                <select class="input mini" value={f.sectorId} onchange={e => pickSector(e.currentTarget.value)}>
                   <option value="">—</option>
                   {#each ev.sectors as s (s.id)}<option value={s.id}>{s.code}{s.price ? ` · ${money(s.price.amount, s.price.currency)}` : ''}</option>{/each}
                 </select></label>
               <label class="line"><span>Request</span>
-                <select class="input mini" bind:value={f.requestId}>
+                <select class="input mini" value={f.requestId} onchange={e => pickRequest(e.currentTarget.value)}>
                   <option value="">none</option>
                   {#each requests as r (r.id)}<option value={r.id}>#{r.num} {r.code} ×{r.qty}{r.client ? ' · ' + r.client : ''}</option>{/each}
                 </select></label>
             {:else}
-              <label class="line"><span>Section</span><input class="input mini" bind:value={f.section} autocomplete="off" placeholder="as on viagogo" /></label>
+              <label class="line"><span>Section</span><input class="input mini" value={f.section} oninput={e => { f.section = e.currentTarget.value; f.sectionTyped = f.section !== ''; }} autocomplete="off" placeholder="as on viagogo" /></label>
             {/if}
           </div>
 
@@ -404,11 +494,16 @@
         {#if fill}<div class="line"><span>Tickets in the lot</span><b class="num">{lot0.qty} · {plural(lot0.tickets.filter(e => !e.ticket.filePath && !e.ticket.fileGoneAt).length, 'without PDF')}</b></div>
         {:else}<div class="line"><span>{into ? 'Tickets in the lot' : 'Tickets bought'}</span><Stepper value={want} min={1} max={999} onchange={n => (want = n)} /></div>{/if}
         <label class="line"><span>Currency</span>
-          <select class="input mini" bind:value={f.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
+          <select class="input mini" bind:value={f.currency} onchange={() => follow()}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
       </div>
       {#if !into && kept.length}
+        <label class="field"><span>Face value a ticket ({f.currency}){faceFrom}</span>
+          <input class="input num" class:auto={f.price === ''} type="text" inputmode="decimal" use:decimal value={f.price}
+            placeholder={faceShown || '—'} oninput={e => (f.price = e.currentTarget.value)} /></label>
+        <PaidField bind:paid={f.paid} paidShown={paidRead} face={faceShown} qty={kept.length} currency={f.currency} />
         <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} {autoL} qty={kept.length} {foreign} currency={f.currency} day={f.boughtOn} />
-        {#if kept.length > 1}<p class="tiny muted pad spentnote">A total you type is shared over the tickets by their price.</p>{/if}
+        {#if kept.length > 1}<p class="tiny muted pad spentnote">A Spent you type is shared evenly over the tickets.</p>{/if}
+        <ExpectField bind:value={f.expectPayout} currency={f.currency} qty={kept.length} costL={f.spentAuto ? autoL : f.spentAll} day={f.boughtOn} />
       {/if}
       {#if mismatch}
         <div class="warn">
@@ -422,6 +517,7 @@
       {/if}
 
       <h3 class="section-title">Tickets · {kept.length} of {plural(pages.length, 'page')}</h3>
+      {#if !into && kept.length > 1}<p class="tiny muted pad follownote">A box you leave empty follows the ticket before it (the next seat, the same row and sector), shown in grey. Type over it to change it.</p>{/if}
       {#each pages as pg (pg.page)}
         <div class="page" class:off={!pg.keep}>
           <div class="phead">
@@ -432,11 +528,13 @@
           </div>
           {#if pg.keep}
             <div class="grid">
-              <label class="field wide"><span>Sector as printed</span><input class="input" bind:value={pg.sectorText} autocomplete="off" /></label>
-              <label class="field"><span>Row</span><input class="input" bind:value={pg.row} autocomplete="off" /></label>
-              <label class="field"><span>Seat</span><input class="input" bind:value={pg.seat} autocomplete="off" /></label>
+              <label class="field wide"><span>Sector as printed</span><input class="input" class:auto={auto(pg, 'sectorText')} value={pg.sectorText}
+                oninput={e => typeIn(pg, 'sectorText', e.currentTarget.value)} onchange={() => follow()} autocomplete="off" /></label>
+              <label class="field"><span>Row</span><input class="input" class:auto={auto(pg, 'row')} value={pg.row}
+                oninput={e => typeIn(pg, 'row', e.currentTarget.value)} onchange={() => follow()} autocomplete="off" /></label>
+              <label class="field"><span>Seat</span><input class="input" class:auto={auto(pg, 'seat')} value={pg.seat}
+                oninput={e => typeIn(pg, 'seat', e.currentTarget.value)} onchange={() => follow()} autocomplete="off" /></label>
               <label class="field wide"><span>Ticket number</span><input class="input" bind:value={pg.serial} autocomplete="off" /></label>
-              <label class="field"><span>Price, fee in ({f.currency})</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={pg.price} /></label>
             </div>
             {#if fill}
               <label class="field"><span>Fills{pg.to && HOW[pg.how] ? ` · matched by ${HOW[pg.how]}` : ''}</span>
@@ -475,11 +573,12 @@
   .drop b { color: var(--ink); font-size: 16px; }
   .drop small { color: var(--muted); font-size: 12.5px; max-width: 34ch; }
   .drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .skipbtn { margin-top: 14px; }
   .reading { text-align: center; padding: 30px 0; }
   .note { margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--lowbg, var(--soft)); color: var(--low); font-size: 13.5px; }
   .warn { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 10px; padding: 8px 10px; border-radius: 10px; background: var(--badbg); color: var(--bad); font-size: 14px; font-weight: 600; }
   .pad { margin: 8px 4px 0; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 14px; margin: 12px 0; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 14px; margin: 12px 0; }
   .line { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; }
   .line + .line { border-top: 1px solid var(--line); }
   .line > span:first-child { color: var(--muted); }
@@ -497,7 +596,7 @@
   .used.bad { color: var(--bad); font-weight: 700; }
   .new { display: flex; gap: 8px; margin-top: 2px; }
   .new .input { flex: 1; min-width: 0; }
-  .page { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 0 0 10px; display: grid; gap: 10px; }
+  .page { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px 12px; margin: 0 0 10px; display: grid; gap: 10px; }
   .page.off { opacity: .6; }
   .phead { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .keep { display: flex; align-items: center; gap: 8px; font-weight: 650; }
@@ -512,4 +611,9 @@
   .grid .wide { grid-column: span 2; }
   .close { flex: none; margin-left: auto; }
   .spentnote { margin: -6px 4px 12px; }
+  .follownote { margin: -4px 4px 10px; }
+  /* filled in from the ticket before it: still yours to type over */
+  .input.auto { color: var(--muted); font-style: italic; }
+  /* the face value standing in its box: the PDF's or the sector's, to be typed over */
+  .input.num.auto::placeholder { color: var(--ink); opacity: .7; font-style: normal; }
 </style>

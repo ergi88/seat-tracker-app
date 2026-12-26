@@ -1,10 +1,11 @@
 <script>
+  import { decimal } from '../lib/decimal.js';
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { saveSettings, setDisplayName, testPhone } from '../lib/actions.js';
+  import { saveSettings, setDisplayName, testPhone, savePriceWatchSettings, saveListingSyncSettings } from '../lib/actions.js';
   import { ago, clock, plural } from '../lib/fmt.js';
   import TimeField from '../ui/TimeField.svelte';
   import { canBadge, installed, permission, askPermission } from '../lib/badge.js';
@@ -29,6 +30,22 @@
     /* the margin can be up to 100% (shown + margin = listed), the cut up to 50% */
     const value = kind === 'pct' ? Math.min(key === 'margin' ? 100 : 50, Math.max(0, n)) / 100 : Math.min(20, Math.max(0, Math.round(n)));
     save({ vgScore: { [key]: value } }, 'Saved for the whole team');
+  }
+  /* Price watch (yours; the extension's docs/plans/price-watch.md): your PC, how often, the gap, the max drop */
+  const PW = SK.pricewatch;
+  const pw = $derived(v && v.priceWatch ? v.priceWatch : null);
+  async function savePw(changes) {
+    try { await savePriceWatchSettings(changes); store.toast('Saved'); } catch (e) { store.toast(e.message, { tone: 'bad' }); }
+  }
+  /* Sync listings (yours; the extension's core/listingsync.js): the PC the Inventory tab's button asks */
+  const ls = $derived(v && v.listingSync ? v.listingSync : null);
+  async function saveLs(device) {
+    try { await saveListingSyncSettings({ device }); store.toast('Saved'); } catch (e) { store.toast(e.message, { tone: 'bad' }); }
+  }
+  function savePwNumber(key, raw) {
+    const n = Number(String(raw).replace(',', '.'));
+    if (raw === '' || !Number.isFinite(n) || n <= 0) return;
+    savePw(key === 'maxDrop' ? { maxDrop: Math.min(25, Math.max(1, Math.round(n))) / 100 } : { gap: Math.min(50, n) });
   }
   async function rename(name) {
     if (!name.trim() || name.trim() === v.displayName) return;
@@ -95,13 +112,16 @@
 
   /* where a section's top sits once the strip has stuck: just under it */
   function line() {
-    return scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).top) + strip.offsetHeight;
+    const cs = getComputedStyle(strip);
+    const top = scroller.getBoundingClientRect().top + parseFloat(cs.top);
+    /* on a wide page the strip is a list beside the sections: it covers none of them */
+    return cs.flexDirection === 'column' ? top : top + strip.offsetHeight;
   }
   function setActive(k) {
     if (active === k) return;
     active = k;
     const b = strip && strip.querySelector(`[data-k="${k}"]`);
-    if (b) strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
+    if (b && getComputedStyle(strip).flexDirection !== 'column') strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
   }
   function spy() {
     if (!scroller || !strip || performance.now() < lockUntil) return;
@@ -134,8 +154,10 @@
   });
 </script>
 
-<Page title="Settings" back={() => router.back('#/')} refresh={false}>
+<Page title="Settings" back={() => router.back('#/')} refresh={false} wide>
   {#if s}
+  <!-- a wide page: the sections' list on the left, the sections beside it -->
+  <div class="set">
     <!-- one tab per section; it follows the scroll, and a tap scrolls to its section -->
     <nav class="tabs" bind:this={strip} aria-label="Settings sections">
       {#each SECTIONS as t (t.key)}
@@ -143,6 +165,7 @@
       {/each}
     </nav>
 
+    <div class="secs">
     <section class="sec you" id="s-you">
       <header class="sec-head"><span class="sec-icon"><Icon name="user" size={20} /></span><span><h2>You</h2><p>Your name, how the app looks, and defaults for new requests</p></span></header>
       <h3 class="section-title">Profile</h3>
@@ -215,7 +238,7 @@
         {#each SK.settings.NOTIFY_TYPES as t}
           <!-- locked: the double-sale alarm, always on (core/settings.js) -->
           <div class="row static">
-            <span class="grow">{t.label}{#if t.locked}<small class="muted"> · always on, through mute and quiet hours</small>{/if}</span>
+            <span class="grow">{t.label}{#if t.locked}<small class="muted"> · always on, through mute and quiet hours</small>{:else if t.inbox}<small class="muted"> · through mute and quiet hours; PCs: Inbox only, never a pop-up</small>{/if}</span>
             <span class="col"><input type="checkbox" checked={t.locked || s.notify[t.key].phone} disabled={t.locked} onchange={e => route(t.key, 'phone', e.currentTarget.checked)} aria-label="{t.label} on the phone" /></span>
             <span class="col"><input type="checkbox" checked={t.locked || s.notify[t.key].desktop} disabled={t.locked} onchange={e => route(t.key, 'desktop', e.currentTarget.checked)} aria-label="{t.label} on PCs" /></span>
           </div>
@@ -234,6 +257,44 @@
             <input type="checkbox" checked={s.quiet.allowAvailable} onchange={e => save({ quiet: { allowAvailable: e.currentTarget.checked } })} /></label>
         {/if}
       </div>
+      {#if pw}
+        <h3 class="section-title" id="s-pricewatch">Price watch (yours)</h3>
+        <div class="group pad">
+          <label class="field" title="The PC that watches your events and changes a price when you press Update: one of yours, signed in to viagogo, left on"><span>Price watch PC</span>
+            <select class="input" value={pw.settings.device} onchange={e => savePw({ device: e.currentTarget.value })} disabled={!store.online}>
+              <option value="">None (price watch stops)</option>
+              {#each pw.pcs as p (p.id)}<option value={p.id}>{p.name}{p.online ? '' : ' · offline'}</option>{/each}
+              {#if pw.settings.device && !pw.pcs.some(p => p.id === pw.settings.device)}<option value={pw.settings.device}>A PC no longer on the list</option>{/if}
+            </select></label>
+          <div class="limits">
+            <label class="field"><span>Every</span>
+              <select class="input" value={String(pw.settings.everyMin)} onchange={e => savePw({ everyMin: Number(e.currentTarget.value) })} disabled={!store.online}>
+                {#each PW.EVERY_CHOICES as n (n)}<option value={String(n)}>{n} min</option>{/each}
+              </select></label>
+            <label class="field" title="How far below the competitor's shown price the suggested price should show"><span>Gap</span>
+              <input class="input num" type="text" inputmode="decimal" use:decimal value={pw.settings.gap} onchange={e => savePwNumber('gap', e.currentTarget.value)} disabled={!store.online} /></label>
+            <label class="field" title="The most one Update price may lower a listing. A bigger drop gets no Update button"><span>Max drop per update %</span>
+              <input class="input num" type="number" inputmode="numeric" min="1" max="25" value={Math.round(pw.settings.maxDrop * 100)} onchange={e => savePwNumber('maxDrop', e.currentTarget.value)} disabled={!store.online} /></label>
+          </div>
+          <p class="muted small">{!pw.device ? 'No price watch PC: nothing is watched. Pick one of your PCs that stays on and signed in to viagogo.'
+            : `${pw.device.name} is ${pw.device.online ? 'online' : `offline${pw.device.since ? ` since ${clock(pw.device.since)}` : ''}`}.`}
+            Turn it on per event on the event's page. When a competitor shows cheaper in your section you get Competitor ahead, with Update to $…: that changes only that listing's price.</p>
+        </div>
+      {/if}
+      {#if ls}
+        <h3 class="section-title" id="s-listingsync">Sync listings (yours)</h3>
+        <div class="group pad">
+          <label class="field" title="The PC the Inventory tab's Sync listings asks to read all your viagogo listings: one of yours, signed in to viagogo, left on"><span>Listings sync PC</span>
+            <select class="input" value={ls.settings.device} onchange={e => saveLs(e.currentTarget.value)} disabled={!store.online}>
+              <option value="">Your Price watch PC</option>
+              {#each ls.pcs as p (p.id)}<option value={p.id}>{p.name}{p.online ? '' : ' · offline'}</option>{/each}
+              {#if ls.settings.device && !ls.pcs.some(p => p.id === ls.settings.device)}<option value={ls.settings.device}>A PC no longer on the list</option>{/if}
+            </select></label>
+          <p class="muted small">{!ls.pc ? 'No PC is set, here or for Price watch: Sync listings cannot run. Pick one of your PCs that stays on and signed in to viagogo.'
+            : `Sync listings goes to ${ls.pc.name}${ls.pc.from === 'priceWatch' ? ' (your Price watch PC)' : ''}, ${ls.pc.online ? 'online now' : `offline${ls.pc.since ? ` since ${clock(ls.pc.since)}` : ''}: a press fails at once`}.`}
+            Press Sync listings on the Inventory tab after adding or changing a listing on viagogo from the phone: that PC reads all your listings within 30 s. You get a push when it starts and when it ends (through mute and quiet hours), and the result in Inbox.{ls.lastLine ? ` Last: ${ls.lastLine}.` : ''}</p>
+        </div>
+      {/if}
     </section>
 
     <section class="sec buying" id="s-buying">
@@ -243,6 +304,14 @@
         <a class="row" href={href.accounts()}>
           <span class="grow"><span class="title">Buying accounts</span>
             <span class="sub">{v.accounts.length ? `${v.accounts.length} saved · only you see them` : 'Save the emails you buy tickets with'}</span></span>
+          <Icon name="chev" size={18} />
+        </a>
+      </div>
+      <h3 class="section-title">Ticket PDFs</h3>
+      <div class="group">
+        <a class="row" href={href.pdf()}>
+          <span class="grow"><span class="title">PDF tools</span>
+            <span class="sub">Merge pages from several PDFs into one, or split a PDF into several files</span></span>
           <Icon name="chev" size={18} />
         </a>
       </div>
@@ -288,9 +357,9 @@
       <div class="group pad">
         <div class="limits">
           <label class="field"><span>Default margin %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="100" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="text" inputmode="decimal" use:decimal value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>viagogo cut %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="text" inputmode="decimal" use:decimal value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>Profit weight</span>
             <input class="input num" type="number" inputmode="numeric" min="0" max="20" value={s.vgScore.adjProfit} onchange={e => saveScore('adjProfit', e.currentTarget.value)} /></label>
           <label class="field"><span>Demand weight</span>
@@ -351,7 +420,8 @@
       <button class="btn block danger out" onclick={signOut}>Sign out</button>
       <p class="muted tiny center">Seat Tracker app {__APP_VERSION__} · shared code from extension {SK.config.version}</p>
     </section>
-
+    </div>
+  </div>
   {/if}
 </Page>
 
@@ -361,7 +431,7 @@
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
   .seg.two-way { grid-template-columns: 1fr 1fr; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .head { min-height: 36px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .col { width: 52px; text-align: center; flex: none; }
@@ -388,7 +458,7 @@
   a.row { color: inherit; }
   .tabs button {
     flex: none; min-height: 36px; padding: 0 16px; border: 0; border-radius: 99px;
-    background: var(--panel); box-shadow: 0 1px 0 var(--line); color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink);
     font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s;
   }
   .tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
@@ -406,4 +476,29 @@
   .sec-head p { margin: 1px 0 0; font-size: 13.5px; color: var(--muted); }
   .sec :global(.section-title) { margin-top: 18px; }
   .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+  /* with the sidebar the top bar no longer floats over the page: the strip sticks to the top, inside the gutter */
+  @media (min-width: 768px) {
+    .tabs { top: 0; margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; background: var(--bg); }
+  }
+  /* a wide page: the list of sections stays on the left; in each section a
+   * setting's name is on the left and its controls on the right */
+  .secs { min-width: 0; }
+  @container page (min-width: 900px) {
+    .set { display: grid; grid-template-columns: 180px minmax(0, 980px); gap: 0 40px; justify-content: center; align-items: start; }
+    .tabs {
+      top: 12px; flex-direction: column; gap: 2px; overflow: visible;
+      margin: 26px 0 0; padding: 0; background: none; border: 0;
+      -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .tabs button { text-align: left; border: 0; border-radius: var(--r); background: none; color: var(--muted); padding: 0 12px; min-height: 40px; font-size: 14.5px; }
+    .tabs button:hover { background: var(--hover); color: var(--ink); }
+    .tabs button.on { background: var(--selected); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+    .sec { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 32px; align-items: start; scroll-margin-top: 12px; }
+    .sec > :global(*) { grid-column: 2; min-width: 0; }
+    .sec > .sec-head { grid-column: 1 / -1; margin-bottom: 8px; }
+    .sec > :global(.section-title) { grid-column: 1; margin-top: 18px; padding-top: 12px; line-height: 1.35; }
+    .sec > :global(.section-title) + :global(*) { margin-top: 18px; }
+    .sec > :global(.hint), .sec > :global(p) { margin-top: 8px; }
+  }
 </style>

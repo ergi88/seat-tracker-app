@@ -4,8 +4,9 @@
  * build never includes it. Also the fixture of tests/model.test.js.
  * ------------------------------------------------------------------ */
 import { emptyMirror } from './shapes.js';
-import { VENUES } from './venues.js';
 import { SK } from './sk.js';
+/* Air Albania's drawing, the one copied from the extension (npm run sync-core) */
+import AIR_ALBANIA from '../shared/maps/air-albania.json' with { type: 'json' };
 
 export const ME = 'u-me';
 export const MATE = 'u-mate';
@@ -34,7 +35,7 @@ function packed(sec, rows, at) {
 const FIXED = { E105: '11', E106: '12', W105: '13', N101: '14', S203: '15' };
 const SOLD = new Set(['E205', 'E206', 'E207', 'E104', 'V VIP', 'SKYBOX', 'MEDIA']);
 function airAlbaniaSectors() {
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   return [...v.sections.map(s => s.code), ...v.offMap].map((code, i) => ({
     id: FIXED[code] || String(100 + i), code, name: code.length <= 5 ? 'TRIBUNA ' + code : code,
     meta: { idSM: '900', tipoM: '1', status: SOLD.has(code) ? 'soldout' : 'high' }
@@ -108,7 +109,7 @@ function barScan(at) {
  * letter of each (as schema.sql seeds them), the corners their own */
 const DEMO_VENUE = 'v-air-albania';
 function demoVenue() {
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   const stand = code => (/^[NESVW]\d{3}$/.test(code) ? code[0] : 'Corners');
   return {
     id: DEMO_VENUE, name: 'Air Albania Stadium', city: 'Tirana', country: 'AL', tz: 'Europe/Tirane', kind: 'stadium', capacity: 22500,
@@ -134,9 +135,10 @@ export function demoMirror(now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   const m = emptyMirror();
   m.venues = { [DEMO_VENUE]: demoVenue() };
+  m.maps = { 'air-albania': AIR_ALBANIA };
   m.team = { autoMin: 5, buyLimits: { ebileta: 4 } };
   m.profiles = {
-    [ME]: { displayName: 'Sam', settings: { phoneTopic: 'demo-topic' }, snoozeUntil: 0 },
+    [ME]: { displayName: 'Sam', settings: { phoneTopic: 'demo-topic', priceWatch: { device: 'pc1', everyMin: 15, gap: 2, maxDrop: 0.1 } }, snoozeUntil: 0 },
     [MATE]: { displayName: 'Alex', settings: {}, snoozeUntil: 0 }
   };
   m.members = [{ userId: ME, email: 'me@example.com' }, { userId: MATE, email: 'mate@example.com' }];
@@ -224,7 +226,9 @@ export function demoMirror(now = Date.now()) {
     20000000001: {
       id: '20000000001', userId: ME, eventKey: 'ebileta:2160', sectorId: '12', vgEventId: '161613530', title: 'Albania vs Serbia', when: 'Sat 14 Nov',
       section: 'E106', row: '', status: 'Active', currency: 'USD', price: 84, payout: 453.6, tickets: 6,
-      performance: '', history: [], seenAt: now - 20 * min, seenBy: 'pc1', venue: 'Air Albania', track: 'auto', lastSweepAt: 0, buyPrice: null, buyCurrency: 'ALL', uploaded: false
+      /* its price came down twice (the lot review's chart) */
+      performance: '', history: [{ at: now - 12 * 86400000, price: 110, tickets: 6, status: 'Active' }, { at: now - 9 * 86400000, price: 95, tickets: 6, status: 'Active' },
+        { at: now - 7 * 86400000, price: 84, tickets: 6, status: 'Active' }], seenAt: now - 20 * min, seenBy: 'pc1', venue: 'Air Albania', track: 'auto', lastSweepAt: 0, buyPrice: null, buyCurrency: 'ALL', uploaded: false
     },
     20000000002: {
       id: '20000000002', userId: ME, eventKey: 'ebileta:2160', sectorId: '13', vgEventId: '161613530', title: 'Albania vs Serbia', when: 'Sat 14 Nov',
@@ -294,14 +298,26 @@ export function demoMirror(now = Date.now()) {
   m.purchases = {
     /* lots: 4 on the E106 listing, 2 that went to a sale by hand. Spent: what
      * the bank charged, in lek; p2 was paid in euros and its charge typed */
-    p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', spentAll: 16000, spentAuto: true, assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
-    p2: buy('p2', 'a2', 2, { requestId: 'r1', price: 41.5, currency: 'EUR', spentAll: 8000, spentAuto: false, assigned: { listings: {}, sales: { 1460021001: 2 } } }),
+    p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', spentAll: 16000, spentAuto: true, expectPayout: 24000, expectAt: now, assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
+    p2: buy('p2', 'a2', 2, { requestId: 'r1', price: 38, fees: 7, currency: 'EUR', spentAll: 8000, spentAuto: false, expectPayout: 120, expectAt: now, assigned: { listings: {}, sales: { 1460021001: 2 } } }),
     /* a past event's lot nobody said was sold: it shows as unsold; from before tickets, so frozen */
-    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, spentAll: 30000, spentAuto: true, boughtOn: '2026-10-01', frozen: true, assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
+    p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, spentAll: 30000, spentAuto: true, boughtOn: '2026-10-01', frozen: true, expectPayout: 45000, expectAt: Date.parse('2026-10-01'), assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
     /* a lot made from its PDF, for a viagogo event nobody tracks: three tickets, on no listing yet */
     p4: buy('p4', 'a3', 3, { eventKey: null, vgEventId: '161600003', eventTitle: 'Kosovo vs Sweden', section: 'Lindore', sectorId: null,
       price: 2575, spentAll: 7725, spentAuto: true, orderRef: 'ALB01DEMO', assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [] } }),
-    p9: Object.assign(buy('p9', 'a9', 3), { userId: MATE })
+    p9: Object.assign(buy('p9', 'a9', 3), { userId: MATE }),
+    /* Senidah (over): lots sold outside viagogo, each with what was expected
+     * of it, so Money → Review has finished lots to judge (lot review) */
+    ...Object.fromEntries([
+      ['pr1', 'A TRIBINE', 2, 2290, '2026-09-01', 4500, '2026-09-03', 8000],
+      ['pr2', 'B TRIBINE', 2, 2290, '2026-09-05', 3000, '2026-10-20', 9000],
+      ['pr3', 'F DOLE', 4, 3290, '2026-09-10', 3000, '2026-10-21', 20000],
+      ['pr4', 'PARTER', 3, 2090, '2026-09-15', 4000, '2026-09-17', 10000],
+      ['pr5', 'C TRIBINE', 2, 2290, '2026-09-20', 3200, '2026-10-19', 9000]
+    ].map(([id, sec, qty, price, bought, each, on, expect]) => [id, buy(id, 'a1', qty, {
+      eventKey: SEN_KEY, sectorId: sec, price, spentAll: price * qty, spentAuto: true, boughtOn: bought, expectPayout: expect, expectAt: Date.parse(bought),
+      assigned: { listings: {}, sales: {}, seats: '', notes: {}, other: [{ id: 'o-' + id, qty, price: each, currency: 'ALL', on, where: 'cash' }] }
+    })]))
   };
   /* a payout that reached the bank yesterday: two USD sales ($252), less a $3
    * fee, as the bank credited it in lek */
@@ -321,9 +337,34 @@ export function demoMirror(now = Date.now()) {
   m.vgDays = Object.fromEntries(demoVgDays(now).map(d => [`${d.eventId}|${d.day}`, d]));
   /* Features per event (core/features.js): your checklist on Albania – Serbia, and Alex's */
   m.eventFeatures = {};
-  for (const [user, key, features] of [[ME, 'ebileta:2160', { seats: true, sectorsOpen: true, inSummary: true }], [MATE, 'ebileta:2160', { sectorsOpen: true }]]) {
+  for (const [user, key, features] of [[ME, 'ebileta:2160', { seats: true, sectorsOpen: true, inSummary: true, priceWatch: true }], [MATE, 'ebileta:2160', { sectorsOpen: true }]]) {
     m.eventFeatures[SK.features.rowKey(user, key)] = SK.features.normalize({ userId: user, eventKey: key, features });
   }
+  /* Price watch (the extension's docs/plans/price-watch.md) on Albania – Serbia,
+   * on the Office PC: E106 has a competitor ahead ($56 shown against your
+   * $59; Update to $76 shows ≈ $53.38), W105 is cheapest and was lowered
+   * from $64 to $61 two hours ago */
+  const iso = t => new Date(t).toISOString();
+  const cmp = (id, listing, section, real, shown, ahead, suggest, ago) => ({
+    id, user_id: ME, listing_id: listing, event_key: 'ebileta:2160', vg_event_id: '161613530', section, device_id: 'pc1', at: iso(now - ago),
+    currency: 'USD', tickets: listing === '20000000001' ? 6 : 2, own_real: real, own_shown: shown, r: Math.round((shown / real) * 10000) / 10000, r_from: 'scan',
+    rank: ahead.length + 1, ahead_n: ahead.length, best: ahead[0] || null, ahead, new_ahead: ahead, first: false,
+    suggest, suggest_shown: suggest ? Math.round(suggest * (shown / real) * 100) / 100 : null, profit_lek: suggest ? 9420 : null, alerted: !!ahead.length, superseded_at: null
+  });
+  m.priceCmp = {
+    20000000001: cmp(501, '20000000001', 'E106', 84, 59, [{ id: '19990000077', shown: 56, qty: 4, mate: '' }], 76, 4 * min),
+    20000000002: cmp(502, '20000000002', 'W105', 61, 43, [], null, 4 * min)
+  };
+  /* minimum profit (yours alone): W105's 3,000 L a ticket, priced under it;
+   * E106's is the x1.3 default, and keeps it */
+  m.minProfits = { request: {}, listing: { 20000000002: 3000 } };
+  m.priceJobs = {
+    7: { id: 7, user_id: ME, comparison_id: 499, listing_id: '20000000002', event_key: 'ebileta:2160', device_id: 'pc1', from_price: 64, to_price: 61, currency: 'USD',
+      via: 'app', status: 'done', reason: null, read_back: 61, created_at: iso(now - 2 * 3600000), started_at: iso(now - 2 * 3600000), finished_at: iso(now - 2 * 3600000 + 30000), updated_at: iso(now - 2 * 3600000 + 30000) }
+  };
+  m.alerts = [{ id: 42, userId: ME, eventKey: 'ebileta:2160', requestId: null, type: 'priceAhead', title: 'Competitor ahead · E106 · Albania – Serbia · Sat 14 Nov 20:45',
+    message: 'Yours: $59 shown (listed $84, 6 tickets)\nThem: $56 shown (4 tickets) · new\nSet $76 → shows ≈ $53.38 (2.62 below them)\nProfit at $76: +9,420 L (6 tickets)',
+    click: 'https://my.viagogo.com/listings/?search=20000000001', createdAt: now - 4 * min, data: { comparisonId: 501, listingId: '20000000001', suggest: 76 } }].concat(m.alerts);
   /* section names (core/names.js) on Albania – Serbia, which has no venue: a
    * tribune, one not mapped yet, and one that is not a section */
   m.sectionNames = {};
@@ -423,7 +464,7 @@ export function demoVgScans(now) {
   /* the same scans the mirror listed, when asked again without a time */
   if (now === undefined && lastVg) return lastVg;
   if (now === undefined) now = Date.now();
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   const codes = [...v.sections.map(s => s.code), 'V VIP'];
   const hash = str => { let h = 7; for (const ch of str) h = (h * 31 + ch.charCodeAt(0)) % 99991; return h; };
   const rows = [];

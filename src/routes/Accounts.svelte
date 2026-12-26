@@ -25,7 +25,7 @@
   const open = id => router.openSheet({ kind: 'account', id });
 </script>
 
-<Page title="Buying accounts" subtitle={v ? plural(v.accounts.length, 'account') : ''} back={() => router.back('#/settings')} refresh={false}>
+<Page title="Buying accounts" subtitle={v ? plural(v.accounts.length, 'account') : ''} back={() => router.back('#/settings')} refresh={false} wide>
   {#snippet actions()}
     <button class="icon-btn" onclick={() => open(null)} aria-label="Add an account"><Icon name="plus" /></button>
   {/snippet}
@@ -34,7 +34,8 @@
     {#if v.accounts.length > 6}
       <input class="input search" type="search" placeholder="Find an email, name or note" bind:value={q} enterkeyhint="search" />
     {/if}
-    <div class="group">
+    <div class="group tbl-l" role="list" aria-label="Buying accounts">
+      {#if rows.length}<div class="th" aria-hidden="true"><span></span><span>Email</span><span>Name · birthday · notes</span><span>Bought</span></div>{/if}
       {#each rows as { a, tickets, events } (a.id)}
         <button class="row" onclick={() => open(a.id)}>
           <span class="avatar">{(a.firstName || a.email).slice(0, 1).toUpperCase()}</span>
@@ -66,4 +67,13 @@
   .empty { display: grid; gap: 12px; justify-items: center; padding: 22px 16px; text-align: center; }
   .empty p { margin: 0; color: var(--muted); }
   .hint { margin: 8px 4px 0; }
+  .th { display: none; }
+  /* a wide list: a table, one account a line */
+  .tbl-l { container: accs / inline-size; }
+  @container accs (min-width: 700px) {
+    .th, .row { display: grid; grid-template-columns: 34px minmax(220px, 1.2fr) minmax(0, 2fr) minmax(110px, auto); column-gap: 16px; align-items: center; }
+    .th { padding: 8px 16px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--panel-2); }
+    .th span:last-child, .count { text-align: right; }
+    .row .grow { display: contents; }
+  }
 </style>

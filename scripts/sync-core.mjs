@@ -27,12 +27,19 @@ const MANIFEST = join(TARGET, 'manifest.json');
 /* load order matters: util first, registry before the site adapters */
 export const FILES = [
   'core/config.js', 'core/util.js', 'core/events.js', 'core/features.js', 'core/rules.js', 'core/registry.js', 'core/settings.js',
-  'core/profit.js', 'core/names.js', 'core/viagogo.js', 'core/team.js', 'core/sales.js', 'core/lastsales.js', 'core/market.js', 'core/stubhub.js', 'core/layouts.js', 'core/listscan.js', 'core/face.js', 'core/score.js', 'core/stages.js',
-  'core/whose.js', 'core/ticketalerts.js', 'core/update.js', 'core/changes.js', 'core/whatsnew.js',
+  'core/profit.js', 'core/names.js', 'core/viagogo.js', 'core/team.js', 'core/sales.js', 'core/lastsales.js', 'core/market.js', 'core/stubhub.js', 'core/layouts.js', 'core/listscan.js', 'core/pricewatch.js', 'core/listingsync.js', 'core/face.js', 'core/score.js', 'core/stages.js',
+  'core/whose.js', 'core/ticketalerts.js', 'core/update.js', 'core/changes.js', 'core/whatsnew.js', 'core/returns.js', 'core/reviews.js', 'core/maps.js',
   'sites/ebileta.js', 'sites/efinity.js', 'sites/posttick.js'
 ];
 
+/* Venue drawings live in the database (venue_maps) and in the extension's
+ * supabase/maps/, which is private: only Air Albania's is copied, for ?demo
+ * and the tests (docs/plans/venue-maps.md VM16). */
+export const DATA = ['supabase/maps/air-albania.json'];
+const DATA_TARGET = join(ROOT, 'src/shared/maps');
+
 const flat = f => f.replace('/', '-');
+const copyOf = f => (DATA.includes(f) ? join(DATA_TARGET, f.split('/').pop()) : join(TARGET, flat(f)));
 /* a file's text, LF line ends: what is copied and what is hashed */
 const text = path => readFileSync(path, 'utf8').replace(/\r\n/g, '\n');
 const hash = s => createHash('sha256').update(s, 'utf8').digest('hex');
@@ -43,23 +50,24 @@ function copy() {
     process.exit(1);
   }
   mkdirSync(TARGET, { recursive: true });
+  mkdirSync(DATA_TARGET, { recursive: true });
   const files = {};
-  for (const f of FILES) {
+  for (const f of [...FILES, ...DATA]) {
     const src = text(join(SOURCE, f));
-    writeFileSync(join(TARGET, flat(f)), src);
+    writeFileSync(copyOf(f), src);
     files[f] = hash(src);
   }
   const version = /version:\s*'([^']+)'/.exec(readFileSync(join(SOURCE, 'core/config.js'), 'utf8'));
   writeFileSync(MANIFEST, JSON.stringify({ extensionVersion: version ? version[1] : '', files }, null, 2) + '\n');
-  console.log(`Copied ${FILES.length} files from the extension ${version ? version[1] : ''}.`);
+  console.log(`Copied ${FILES.length + DATA.length} files from the extension ${version ? version[1] : ''}.`);
 }
 
 function check() {
   if (!existsSync(MANIFEST)) { console.error('No copies yet: run npm run sync-core.'); process.exit(1); }
   const { files } = JSON.parse(readFileSync(MANIFEST, 'utf8'));
   const problems = [];
-  for (const f of FILES) {
-    const copyPath = join(TARGET, flat(f));
+  for (const f of [...FILES, ...DATA]) {
+    const copyPath = copyOf(f);
     if (!files[f] || !existsSync(copyPath)) { problems.push(`${f}: missing, run npm run sync-core`); continue; }
     if (hash(text(copyPath)) !== files[f]) problems.push(`${f}: edited by hand. Change it in the extension, then run npm run sync-core`);
     const src = join(SOURCE, f);

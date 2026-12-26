@@ -10,7 +10,8 @@ import { groupKeyer } from '../src/lib/lots.js';
 import { startText } from '../src/lib/fmt.js';
 import { SK } from '../src/lib/sk.js';
 import { pull } from '../src/lib/sync.js';
-import { VENUES, venueFor } from '../src/lib/venues.js';
+import { venueFor, mapsOf } from '../src/lib/venues.js';
+import AIR_ALBANIA from '../src/shared/maps/air-albania.json' with { type: 'json' };
 import { demoMirror, ME } from '../src/lib/demo.js';
 
 const NOW = Date.parse('2026-10-09T12:00:00Z');
@@ -129,16 +130,21 @@ test('a database before venues still syncs (the venues table is optional)', asyn
 });
 
 test('the drawn map: the venue\'s map_id decides first, exactly; no venue, the guessing as before', () => {
-  const senidah = VENUES.find(v => v.id === 'senidah-arena');
-  const air = VENUES.find(v => v.id === 'air-albania');
-  /* Air Albania's sector codes, but the team said it is Senidah */
+  /* the drawings as the mirror has them: Air Albania's and a made-up hall's */
+  const HALL = { id: 'test-hall', name: 'Test Hall', viewBox: [0, 0, 100, 100], sections: [{ code: 'A', shape: 'rect', x: 0, y: 0, w: 10, h: 10 }] };
+  const maps = mapsOf({ maps: { 'air-albania': AIR_ALBANIA, 'test-hall': HALL } });
+  const hall = maps.find(v => v.id === 'test-hall');
+  const air = maps.find(v => v.id === 'air-albania');
+  /* Air Albania's sector codes, but the team said it is the other hall */
   const codes = air.sections.map((s, i) => ({ id: String(i), code: s.code }));
-  assert.equal(venueFor({ key: 'x1', sectors: codes, venue: { mapId: 'senidah-arena' } }), senidah);
+  assert.equal(venueFor({ key: 'x1', sectors: codes, venue: { mapId: 'test-hall' } }, maps), hall);
   /* no sectors at all: the map still shows */
-  assert.equal(venueFor({ key: 'x2', sectors: [], venue: { mapId: 'senidah-arena' } }), senidah);
+  assert.equal(venueFor({ key: 'x2', sectors: [], venue: { mapId: 'test-hall' } }, maps), hall);
   /* a map the app does not draw: guessed as before */
-  assert.equal(venueFor({ key: 'x3', sectors: codes, venue: { mapId: 'nowhere' } }), air);
-  assert.equal(venueFor({ key: 'x4', sectors: codes, venue: null }), air);
+  assert.equal(venueFor({ key: 'x3', sectors: codes, venue: { mapId: 'nowhere' } }, maps), air);
+  assert.equal(venueFor({ key: 'x4', sectors: codes, venue: null }, maps), air);
+  /* no drawings synced yet: no map, never an error */
+  assert.equal(venueFor({ key: 'x5', sectors: codes, venue: { mapId: 'air-albania' } }, []), null);
 });
 
 test('Spent by seller: your lots of the period, in lek, most first; one with no seller is "Not said"', () => {

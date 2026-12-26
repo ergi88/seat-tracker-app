@@ -48,7 +48,7 @@ export async function pull(db, old, meId, opts = {}) {
     /* "newest | count" misses a row deleted while another was added: where
      * rows get deleted (spec.idCol), the ids that still exist come along, so
      * an incremental pull drops the deleted ones too */
-    const rows = db.select(spec.table, spec.select || '*', incremental ? { gt: [spec.ts, a.max] } : null);
+    const rows = db.select(spec.table, spec.select || '*', incremental ? { gt: [spec.ts, a.max] } : null, spec.extra);
     const ids = incremental && spec.idCol
       ? db.select(spec.table, spec.idCol, null).then(list => new Set((list || []).map(x => String(x[spec.idCol]))))
       : Promise.resolve(null);
@@ -105,6 +105,7 @@ export function supaDb(supa, must) {
       let q = supa.from(table).select(columns);
       if (filter && filter.gt) q = q.gt(filter.gt[0], filter.gt[1]);
       if (extra && extra.eq) q = q.eq(extra.eq[0], extra.eq[1]);
+      if (extra && extra.is) q = q.is(extra.is[0], extra.is[1]);
       if (extra && extra.order) q = q.order(extra.order[0], { ascending: extra.order[1] });
       if (extra && extra.limit) q = q.limit(extra.limit);
       return must(q);

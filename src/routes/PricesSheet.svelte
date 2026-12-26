@@ -3,6 +3,7 @@
    * own price shows where it gives one (as the placeholder); a price typed
    * here beats it and is shared with the team. Add purchase fills its price
    * from this list when you pick the sector. */
+  import { decimal } from '../lib/decimal.js';
   import Sheet from '../ui/Sheet.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
@@ -64,7 +65,7 @@
             <b>{s.code}</b>
             <small>{s.price ? (typed ? 'typed' : `${SOURCE[s.price.source]} ${siteText(s.price)}`) : 'no price yet'}{s.name !== s.code ? ` · ${s.name}` : ''}</small>
           </span>
-          <input class="input num price" class:typed type="number" inputmode="decimal" min="0" step="any"
+          <input class="input num price" class:typed type="text" inputmode="decimal" use:decimal
             value={typed ? s.price.amount : ''} placeholder={s.price && !typed ? String(s.price.amount) : '—'}
             onchange={e => save(s, e.currentTarget.value)} aria-label="Price for {s.code}" />
           <span class="unit">{typed ? s.price.currency : currency}</span>
@@ -89,7 +90,7 @@
   .cur { width: 96px; flex: none; }
   .missing { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--muted); }
   .missing input { width: 20px; height: 20px; accent-color: var(--accent); }
-  .list { background: var(--soft); border-radius: 12px; overflow: hidden; }
+  .list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
   .row-p { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 12px 6px 14px; }
   .row-p + .row-p { border-top: 1px solid var(--line); }
   .grow { flex: 1; min-width: 0; display: grid; }

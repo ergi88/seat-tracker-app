@@ -14,7 +14,9 @@
   markSeen();
 </script>
 
-<Page title="What's new" back={() => router.back('#/settings')} refresh={false}>
+<Page title="What's new" back={() => router.back('#/settings')} refresh={false} wide>
+  <!-- text keeps a readable width; on a wide page each version's name sits left of its notes -->
+  <div class="wn">
   <div class="filters">
     {#each [['all', 'All'], ['app', 'App'], ['extension', 'Extension']] as [key, label] (key)}
       <button type="button" class="fchip" class:on={which === key} onclick={() => (which = key)}>{label}</button>
@@ -35,6 +37,7 @@
   {:else}
     <p class="muted small">No version here yet.</p>
   {/each}
+  </div>
 </Page>
 
 <style>
@@ -45,4 +48,12 @@
   .entry h3 { margin: 0 0 6px; font-size: 16px; }
   .entry ul { margin: 0; padding-left: 18px; line-height: 1.5; }
   .where { margin-right: 6px; font-size: 11px; }
+  .wn { max-width: 1080px; margin: 0 auto; }
+  @container page (min-width: 860px) {
+    .entry { display: grid; grid-template-columns: 220px minmax(0, 760px); column-gap: 32px; padding: 16px 0; }
+    .entry h3 { grid-row: 1 / span 2; margin: 2px 0 0; font-size: 15px; }
+    .entry > :global(*) { grid-column: 2; }
+    .entry > h3 { grid-column: 1; }
+    .entry p { margin: 8px 0 0; }
+  }
 </style>

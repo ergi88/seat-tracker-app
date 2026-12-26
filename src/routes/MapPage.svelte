@@ -28,7 +28,7 @@
   let { key, view: startView = '' } = $props();
   const v = $derived(store.view);
   const ev = $derived(v ? v.events.find(e => e.key === key) : null);
-  const venue = $derived(venueFor(ev));
+  const venue = $derived(venueFor(ev, store.maps));
   const requests = $derived(v ? v.requests.filter(r => r.eventKey === key) : []);
   const listings = $derived(v ? v.listings.filter(l => l.eventKey === key) : []);
   /* your listings on a tribune name (several sections, core/names.js): drawn on its group */
@@ -369,7 +369,8 @@
 </div>
 
 <style>
-  .mappage { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); }
+  /* the whole window beside the sidebar (none on a phone) */
+  .mappage { position: fixed; inset: 0 0 0 var(--nav-w); display: flex; flex-direction: column; background: var(--bg); }
   .bar {
     flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px;
     padding: var(--safe-t) calc(8px + var(--safe-r)) 4px calc(4px + var(--safe-l)); min-height: calc(52px + var(--safe-t));
@@ -382,7 +383,7 @@
   .seg { display: inline-flex; align-items: center; padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg .lbl { font-size: 12px; color: var(--muted); padding: 0 8px 0 6px; }
   .seg button { min-width: 40px; min-height: 30px; border: 0; border-radius: 8px; background: none; font-weight: 650; font-size: 13px; color: var(--muted); cursor: pointer; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .sum { font-size: 13px; color: var(--muted); white-space: nowrap; }
 
   .prices { flex: none; display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 0 calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l)); }
@@ -426,7 +427,7 @@
 
   .modes { flex: none; display: grid; grid-template-columns: 1fr 1fr 1fr; padding: 3px; margin: 0 calc(12px + var(--safe-r)) 8px calc(12px + var(--safe-l)); border-radius: 11px; background: var(--softer); }
   .modes button { min-height: 32px; border: 0; border-radius: 8px; background: none; font-weight: 650; font-size: 13.5px; color: var(--muted); cursor: pointer; }
-  .modes button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .modes button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   /* sales: the map on top, its list under it, each scrolling on its own */
   .stage.sold { flex: 1 1 0; min-height: 300px; }
   .sales-panel {

@@ -23,6 +23,7 @@
   import TimeField from './TimeField.svelte';
   import { plural } from '../lib/fmt.js';
   import VenueForm from './VenueForm.svelte';
+  import ImageField from './ImageField.svelte';
 
   /* event: the view's event to edit, or null for a new one */
   let { event = null, from = null, purchases = [], onsaved = () => {}, oncancel = null } = $props();
@@ -60,7 +61,10 @@
   const fields = () => E.formFields(d);
   const check = $derived(E.check(Object.assign(fields(), { site: site ? event.site : null, links: E.formLinks(d) }),
     { events: (store.mirror && store.mirror.events) || {}, venues: (store.mirror && store.mirror.venues) || {}, key: event ? event.key : undefined, now: Date.now() }));
-  const errors = $derived(tried ? check.errors : check.errors.filter(x => !REQUIRED.includes(x)));
+  /* the picture box says its own (ImageField): not twice */
+  const imageSaid = $derived(new Set([...E.imageCheck(d.imageUrl).errors, ...E.imageCheck(d.imageUrl).warnings]));
+  const errors = $derived((tried ? check.errors : check.errors.filter(x => !REQUIRED.includes(x))).filter(x => !imageSaid.has(x)));
+  const warnings = $derived(check.warnings.filter(x => !imageSaid.has(x)));
 
   function typeTitle(value) { d.title = value; d.titleAuto = false; }
   function pickVenue(v) { d.venueId = v.id; picking = false; venueQuery = ''; }
@@ -138,6 +142,8 @@
   <label class="field"><span>Status</span>
     <select class="input" bind:value={d.status}>{#each E.STATUSES as s (s.key)}<option value={s.key}>{s.label}</option>{/each}</select></label>
 
+  <ImageField bind:value={d.imageUrl} kind={d.kind} />
+
   {#each Object.keys(E.MARKETS) as market (market)}
     <div class="field"><span>{E.MARKETS[market]} links</span>
       {#each d[market] as _, i}
@@ -162,7 +168,7 @@
   {#if errors.length || failed}
     <div class="banner bad">{#each errors as e}<div>{e}</div>{/each}{#if failed && !errors.includes(failed)}<div>{failed}</div>{/if}</div>
   {/if}
-  {#if check.warnings.length}<div class="banner low">{#each check.warnings as w}<div>{w}</div>{/each}</div>{/if}
+  {#if warnings.length}<div class="banner low">{#each warnings as w}<div>{w}</div>{/each}</div>{/if}
 
   {#if asking}
     <div class="ask banner low">

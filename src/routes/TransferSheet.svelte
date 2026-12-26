@@ -127,10 +127,10 @@
 
 <style>
   .center { text-align: center; margin: 0 0 12px; }
-  .note { background: var(--soft); border-radius: 12px; padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
+  .note { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px 12px; margin: 0 0 12px; font-size: 14px; }
   .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 0; }
   .sechead h3 { margin: 0; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 12px; margin: 8px 0 4px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 12px; margin: 8px 0 4px; }
   .line { display: flex; align-items: center; gap: 10px; min-height: 54px; width: 100%; }
   .line + .line { border-top: 1px solid var(--line); }
   button.line { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }

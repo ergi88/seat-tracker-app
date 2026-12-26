@@ -130,16 +130,23 @@ export const toAccount = r => ({
  *   seats, notes: { saleId: seats }, other: [sold outside viagogo] } (lib/lots.js).
  * frozen: a lot from before tickets were kept one by one: read-only, counted for good
  *   (but for its Spent).
+ * price: its face value, one for all its tickets; fees: the order's fees, the
+ *   whole lot (both in its currency: SK.profit.paidOf / eachOf add them up);
  * spentAll: what the bank charged for the whole lot, in lek (null: not known yet);
  * spentAuto: filled at the rate of the day it was bought, not typed (as charged) */
 export const toPurchase = r => ({
   id: r.id, userId: r.user_id, accountId: r.account_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '',
   sectorId: r.sector_id || null, qty: Number(r.qty) || 1, price: numOr(r.price), currency: r.currency || 'ALL',
+  fees: Number(r.fees) || 0,
   boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', orderRef: r.order_ref || '', notes: r.notes || '',
   spentAll: numOr(r.spent_all), spentAuto: r.spent_auto !== false,
   /* where it was bought: a seller code (SK.events.SELLERS) or a typed name; '' not said */
   boughtFrom: r.bought_from || '',
+  /* what you expect the whole lot to pay out, in its currency, and when it
+   * was typed (the extension's docs/plans/lot-review.md; locked at its
+   * first sale: lib/lots.js expectLocked) */
+  expectPayout: numOr(r.expect_payout), expectAt: r.expect_at ? time(r.expect_at) : null,
   assigned: assignedFrom(r.assigned),
   frozen: r.frozen === true,
   createdAt: time(r.created_at),
@@ -211,7 +218,9 @@ export const toTransfer = r => ({
   ticketIds: (Array.isArray(r.ticket_ids) ? r.ticket_ids : []).map(String), qty: numOr(r.qty), createdAt: time(r.created_at),
   eventKey: r.event_key || null, vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '', sectorId: r.sector_id || null,
   price: numOr(r.price), currency: r.currency || 'ALL', boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', boughtFrom: r.bought_from || '',
-  tickets: Number(r.tickets) || 0, seats: r.seats || ''
+  tickets: Number(r.tickets) || 0, seats: r.seats || '',
+  /* the lot's fees and its size: what a ticket of it cost, fees in (SK.profit.eachOf) */
+  fees: Number(r.fees) || 0, lotQty: numOr(r.lot_qty)
 });
 
 function assignedFrom(a) {
@@ -247,7 +256,9 @@ export const toLastSale = r => ({
   id: String(r.id), vgKey: r.vg_key || '', vgEventId: r.vg_event_id || '', eventKey: r.event_key || null, sectorId: r.sector_id || null,
   title: r.title || '', when: r.event_when || '', section: r.section || '', row: r.row_label || '',
   tickets: numOr(r.tickets), price: numOr(r.price), currency: r.currency || '',
-  firstSeen: time(r.first_seen), lastSeen: time(r.last_seen), seenCount: Number(r.seen_count) || 1, seenBy: r.seen_by || ''
+  firstSeen: time(r.first_seen), lastSeen: time(r.last_seen), seenCount: Number(r.seen_count) || 1, seenBy: r.seen_by || '',
+  /* the listing it sold from, when viagogo said (lot review: k, the sales view's price ÷ the listing's) */
+  listingId: r.listing_id ? String(r.listing_id) : ''
 });
 
 /* scan: what the PC can scan now, from its heartbeat (the extension's
@@ -274,7 +285,9 @@ export const toChangelog = r => ({ product: r.product, version: r.version, relea
 
 export const toAlert = r => ({
   id: Number(r.id), userId: r.user_id, eventKey: r.event_key || null, requestId: r.request_id || null,
-  type: r.type, title: r.title || '', message: r.message || '', click: r.click || '', createdAt: time(r.created_at)
+  type: r.type, title: r.title || '', message: r.message || '', click: r.click || '', createdAt: time(r.created_at),
+  /* what the alert is about, for its buttons (Price watch's comparisonId, 2026-12-17) */
+  data: r.data && typeof r.data === 'object' ? r.data : {}
 });
 
 /* Every table the app mirrors, keyed by its name in sync_status(). Never the
@@ -287,6 +300,15 @@ export const SPECS = [
    * the 2026-12-04 schema has none and syncs the rest */
   { name: 'venues', table: 'venues', ts: 'updated_at', idCol: 'id', field: 'venues', optional: true, clear: m => { m.venues = {}; },
     put: (m, r) => { (m.venues = m.venues || {})[r.id] = toVenue(r); } },
+  /* the venues' drawings (docs/plans/venue-maps.md), as stored: lib/venues.js
+   * mapsOf revives them; one the app could not draw is never kept. Optional:
+   * a database before the 2026-12-23 schema has none */
+  { name: 'maps', table: 'venue_maps', select: 'id, drawing, updated_at', ts: 'updated_at', idCol: 'id', field: 'maps', optional: true, clear: m => { m.maps = {}; },
+    put: (m, r) => {
+      m.maps = m.maps || {};
+      if (r.drawing && !SK.maps.check(r.drawing).length) m.maps[r.id] = r.drawing;
+      else delete m.maps[r.id];
+    } },
   { name: 'events', table: 'events', ts: 'updated_at', clear: m => { m.events = {}; },
     put: (m, r) => { m.events[r.key] = toEvent(r); }, idCol: 'key', field: 'events' },
   { name: 'requests', table: 'requests', ts: 'updated_at', clear: m => { m.requests = {}; },
@@ -408,6 +430,34 @@ export const SPECS = [
   { name: 'changelog', table: 'changelog', ts: 'added_at', field: 'changelog', optional: true,
     clear: m => { m.changelog = {}; },
     put: (m, r) => { const x = toChangelog(r); (m.changelog = m.changelog || {})[`${x.product} ${x.version}`] = x; } },
+  /* Price watch (the extension's docs/plans/price-watch.md, 2026-12-17):
+   * your latest comparison per listing (older ones are superseded) and your
+   * last 40 price updates, kept as the database has them (snake_case: the
+   * shared SK.pricewatch reads them so). Yours only (RLS), small: fetched
+   * whole. The app never writes either: Update price goes through
+   * request_price_update. Optional: a database before it syncs the rest */
+  { name: 'priceComparisons', table: 'price_comparisons', optional: true, extra: { is: ['superseded_at', null] },
+    replace: (m, rows) => { m.priceCmp = {}; for (const r of rows || []) m.priceCmp[String(r.listing_id)] = r; } },
+  { name: 'priceUpdates', table: 'price_updates', optional: true, extra: { order: ['id', false], limit: 40 },
+    replace: (m, rows) => { m.priceJobs = {}; for (const r of rows || []) m.priceJobs[String(r.id)] = r; } },
+  /* Get last sale now (2026-12-22): the team's asks of the last day, kept as
+   * the database has them (snake_case). A press goes through ask_last_sale;
+   * a PC takes the ask and gives viagogo's answer. Small: fetched whole.
+   * Optional: a database before it syncs the rest */
+  { name: 'lastSaleAsks', table: 'last_sale_asks', optional: true, extra: { order: ['id', false], limit: 50 },
+    replace: (m, rows) => { m.lastSaleAsks = {}; for (const r of rows || []) m.lastSaleAsks[String(r.id)] = r; } },
+  /* Sync listings (2026-12-22, the extension's core/listingsync.js): your
+   * own newest 20 jobs (RLS), kept as the database has them (snake_case). A
+   * press goes through request_listing_sync; your Listings sync PC runs it.
+   * Small: fetched whole. Optional: a database before it syncs the rest */
+  { name: 'listingSyncs', table: 'listing_syncs', optional: true, extra: { order: ['id', false], limit: 20 },
+    replace: (m, rows) => { m.listSyncs = {}; for (const r of rows || []) m.listSyncs[String(r.id)] = r; } },
+  /* Minimum profit (the extension's docs/plans/min-profit.md, 2026-12-18):
+   * yours alone (RLS), lek per ticket, per request and per listing. Small:
+   * fetched whole, so a cleared one goes. Optional: a database before it
+   * syncs the rest */
+  { name: 'minProfits', table: 'min_profits', select: 'kind,ref,lek', optional: true,
+    replace: (m, rows) => { m.minProfits = { request: {}, listing: {} }; for (const r of rows || []) putMinProfit(m, r); } },
   /* the Notes button (§6): what the database lets this member see (never a
    * teammate's personal note). A deleted one goes (idCol) */
   { name: 'notes', table: 'notes', ts: 'updated_at', idCol: 'id', field: 'notes', optional: true,
@@ -429,13 +479,21 @@ export const sharedOf = m => ({
 
 export const specOf = name => SPECS.find(s => s.name === name);
 
+/* one minimum profit row into m.minProfits.request / .listing (by id: lek per ticket) */
+export function putMinProfit(m, r) {
+  if (!r || (r.kind !== 'request' && r.kind !== 'listing')) return;
+  const all = m.minProfits = m.minProfits || { request: {}, listing: {} };
+  (all[r.kind] = all[r.kind] || {})[String(r.ref)] = Number(r.lek);
+}
+
 export function emptyMirror() {
   return {
-    team: {}, profiles: {}, venues: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
+    team: {}, profiles: {}, venues: {}, maps: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, fxAt: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},
     handovers: {}, handoverItems: [], heldLots: {}, heldTickets: {}, heldLinks: [], heldListings: {}, heldSales: {}, transfers: {}, eventFeatures: {}, sectionNames: {}, changelog: {}, notes: {},
+    priceCmp: {}, priceJobs: {}, minProfits: { request: {}, listing: {} }, lastSaleAsks: {}, listSyncs: {},
     fingerprints: {}, serverOffset: 0, pulledAt: 0
   };
 }

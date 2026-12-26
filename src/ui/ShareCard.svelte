@@ -67,7 +67,7 @@
 {/if}
 
 <style>
-  .card { background: var(--soft); border-radius: 12px; padding: 12px 14px; margin: 12px 0; display: grid; gap: 8px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 12px 14px; margin: 12px 0; display: grid; gap: 8px; }
   .head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; }
   .st { font-size: 12px; color: var(--low); background: var(--lowbg); border-radius: 99px; padding: 1px 8px; white-space: nowrap; }
   .st.final { color: var(--ok); background: var(--okbg); }

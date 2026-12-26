@@ -40,33 +40,32 @@
   </span>
 {/snippet}
 
-<div class="last">
+<div class="last box">
   {#each days as g (g.day)}
     <p class="day">{g.line}</p>
-    <div class="group">
-      {#each g.sales as s (s.id)}
-        {#if showEvent && s.eventKey}
-          <a class="row" href={href.event(s.eventKey)}>{@render body(s)}</a>
-        {:else}
-          <div class="row">{@render body(s)}</div>
-        {/if}
-      {/each}
-    </div>
+    {#each g.sales as s (s.id)}
+      {#if showEvent && s.eventKey}
+        <a class="row" href={href.event(s.eventKey)}>{@render body(s)}</a>
+      {:else}
+        <div class="row">{@render body(s)}</div>
+      {/if}
+    {/each}
   {:else}
-    <div class="group"><div class="row muted small">No sale saved yet. The extension asks viagogo for the latest sale of every event the team lists on, and saves the "just sold" toast of any sell page you open.</div></div>
+    <div class="row muted small">No sale saved yet. The extension asks viagogo for the latest sale of every event the team lists on, and saves the "just sold" toast of any sell page you open.</div>
   {/each}
 </div>
 
 <style>
-  .last { margin-top: 10px; display: grid; gap: 6px; }
-  .day { margin: 8px 4px 0; font-size: 13px; font-weight: 650; color: var(--muted); text-transform: none; }
-  .day:first-child { margin-top: 0; }
-  .row { color: var(--ink); }
-  .sec { font-weight: 700; min-width: 64px; }
+  /* one container: each day a header strip, its sales as rows */
+  .last { margin-top: 10px; }
+  .day { margin: 0; padding: 7px 16px; background: var(--panel-2); font-size: var(--fs-xs); font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+  .row { color: var(--ink); min-height: 48px; padding: 8px 16px; text-decoration: none !important; }
+  .day + .row { border-top: 1px solid var(--line); }
+  .sec { font-weight: 750; min-width: 56px; }
   .grow { display: grid; min-width: 0; }
   .ev { font-weight: 600; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row .sub { font-size: 13px; color: var(--muted); white-space: normal; }
   .price { display: grid; justify-items: end; white-space: nowrap; }
-  .price b { font-weight: 650; }
+  .price b { font-weight: 700; }
   .price small { font-size: 12.5px; color: var(--muted); }
 </style>

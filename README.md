@@ -10,13 +10,17 @@ says so loudly when no PC is online. Phone alerts keep coming through **ntfy**, 
 | Tab | What it shows |
 |---|---|
 | **Now** | the requests that need you (LOW, SPLIT, SHORT), "Not scanned lately" (your Scan reminders), your events (a request of yours or a Features box ticked), "Just sold on viagogo" (the last 48 h), "No PC online" |
-| **Events** | every tracked event, nearest date first; open one for its requests, buying, sectors and last sales. At the bottom: **Market scans** (viagogo's and StubHub's) |
+| **Events** | every tracked event, nearest date first; open one for its requests, buying, sectors and last sales. Next to the search: **Market scans** (viagogo's and StubHub's) |
 | **Inventory** | the lots you bought, across all events: sold, listed, not listed yet, and the money. See [Inventory](#inventory) |
-| **Money** | your viagogo listings and sales with profit in lek, worked out exactly as in the extension, and the price calculator |
-| **Inbox** | the alerts sent to you this week, and team messages; send one with ✈ |
-| **Settings** (👤 on Now) | name, theme, ntfy topic + test, which alerts, quiet hours, defaults, buying accounts and limits, PCs, **What's new**, the app's and the extension's versions ("App 1.0.0 · Extension 7.18.0") |
+| **Money** | your viagogo listings and sales with profit in lek, worked out exactly as in the extension, the return on capital of your sales, and the price calculator |
+| **Inbox** | the alerts sent to you this week, and team messages; send one with ✈. A **Competitor ahead** alert has its **Update to $N** button here too |
+| **Settings** (👤 on Now; in the sidebar on a computer) | name, theme, ntfy topic + test, which alerts, quiet hours, **Price watch (yours)**, **Sync listings (yours)**, defaults, buying accounts and limits, PCs, **What's new**, the app's and the extension's versions ("App 1.0.0 · Extension 7.18.0") |
 
 How it behaves:
+- On a computer (a window 768 px wide or more) a sidebar replaces the bottom tabs, with Notes,
+  Settings and the PCs' status at its foot; under 1024 px it narrows to icons. Lists become tables,
+  and a sheet opens as a panel on the right (beside the page from 1280 px, so the list stays usable)
+  or, for a short choice, as a dialog. On a phone everything stays as it was: bottom tabs and sheets.
 - Swipe a request right to mark it done, or left to delete it (5 s to Undo).
 - Tap a request or a listing for its sheet. Drag the sheet down, or use Back, to close it.
 - A link out (viagogo, the ticket site) opens the phone's browser view. If the phone reloads the app
@@ -37,13 +41,30 @@ How it behaves:
 
 ## Events
 
-There are two kinds of event, in one list:
+There are two kinds of event, on one page:
 
 - **Ticket-site events**: added on a PC from an eBileta, Posttick or eFinity link. Their seats are
   scanned and they take requests.
 - **Events with no ticket site**: made with **New event** (the square + on Events, or **+ New event**
   wherever a lot picks its event). They are never scanned and take no requests; they have lots,
   tickets, listings, sales, market scans, last sales, the price list and the money like any event.
+
+**The Events grid:** every event is a 4:3 card, 2 across on a phone, 3 on a tablet, 4 on a computer
+(5 on a very wide screen). Its picture fills the card, blurred and darkened, with its day in the
+corner and its name, time, venue and open requests (its type, on an event with no ticket site) over
+it; **scans failing** shows in red, and a ribbon says **Postponed** or **Cancelled**. Coming up and No
+date keep their stage headings (Tracked, Listed, Holding, Under review folded, Passed); **Past** and
+**Archived** come last, greyed.
+
+**Pictures:** anyone on the team gives an event a picture: the picture button on its card (on a
+computer it shows when you point at the card), **Picture** on the event's page, or the **Picture** box
+in New event and Edit event. Paste any picture's web address (right-click a picture on the web, **Copy
+image address**). The app shows it from there and keeps no copy. The box tries it as you type and
+shows it 4:3. An address that isn't a web address is refused. One that doesn't load (a wrong link, or a
+site that won't let other sites show its pictures) is **warned, saved anyway**, and until it loads the
+card shows the type's own art. An event with no picture shows its type's art (a pitch, a court, a
+track, a stage, a festival, a theatre curtain, and a plain ticket for Other). The event's page shows the
+same picture behind its day and venue. A PC's Edit event leaves the picture as it is.
 
 **The New event form:** **Type** (Football, Basketball, Other sport, Concert, Festival, Theatre /
 comedy, Other) and its fields (home and away team and competition; artist and tour; lineup), the
@@ -111,14 +132,22 @@ event** chip (the event's page on viagogo) and a **Sell on viagogo** chip (viago
 for the event), both from the event's first viagogo link, or else once a listing, sale or stored scan tells the app the viagogo event, when it was last scanned and by whom, and its
 auto-check.
 
-- **The stadium map** (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center,
-  the Mitsubishi Electric Halle in Düsseldorf and the CCH - Congress Center Hamburg; the last three traced
+- **The stadium map**: the drawings come from the database (`venue_maps`), synced with the rest and kept
+  for offline use, so a new venue's map shows here without an app update (how one is added: the
+  extension's docs/maps.md). A drawing that can't be drawn says so in place of the map; the rest of the
+  page works as usual. The maps (Air Albania, Pallati i Kongreseve, the Senidah arena, the Istanbul Congress Center,
+  the Mitsubishi Electric Halle and the Tonhalle in Düsseldorf and the CCH - Congress Center Hamburg; the last four traced
   from posttick's own seat chart: Istanbul's blocks A–F and VIP A–C, Düsseldorf's floor A–J, blocks 2–5,
   11–16, 22–25, 31–36 and the two side benches, Sperrsitz links and rechts, each one section though
   posttick draws it in two pieces). Düsseldorf shares A–F with Istanbul; its other sections keep the two
   apart. Hamburg's hall has two floors, which posttick stacks; the map shows them side by side, each with
   the stage: **Parkett** on the left (Parkett and Hochparkett, each Links, Mitte, Rechts) and **Rang** on
-  the right (Rang Links, Mitte, Rechts, and Seitenrang Links and Rechts down the sides). **Wembley Stadium**
+  the right (Rang Links, Mitte, Rechts, and Seitenrang Links and Rechts down the sides). The **Tonhalle** is
+  round (Max Amini, 5 January 2027): 1. Parkett A and G in front of the stage, 2. and 3. Parkett round them,
+  the Rang round those and the two Podium blocks behind the stage, 36 blocks; a centre block posttick draws
+  in two halves is one. Each is written short on the map ("2F rechts", "3C links", "Rang D"). The two
+  Düsseldorf halls are told apart by the hall posttick's page names, as the title says only "Düsseldorf".
+  **Wembley Stadium**
   is traced from StubHub's own map of it (England vs Norway, 30 March 2027): the lower tier's blocks 101–144,
   the club level's 201–252 and the upper tier's 501–552, each in its stand as StubHub zones them (Longside
   and Shortside Lower and Upper, Club Level), north at the top as StubHub draws it; StubHub's "Longside
@@ -127,7 +156,7 @@ auto-check.
   Boys, 26 December 2026): the four levels every show there has round the stage, 101–110, 201–211, 301–311
   and 403–409, each in its stand (Level 100 to 400), and Backstreet Boys' floor, GA ("Floor General
   Admission") with Riser A and B; StubHub's "Section 101" is 101. Only the floor changes from show to show;
-  another show's floor is one more list in `src/lib/venues.js`. Wembley shares 101–110 and 201–211, but the
+  another show's floor is one more list in its drawing (the extension's `supabase/maps/sphere.json`). Wembley shares 101–110 and 201–211, but the
   two are never taken for each other. **The O2** (London) is traced the same way from StubHub's standing
   layout of it (Chase Atlantic, 13 May 2027), the stage on the left as StubHub draws it: the standing floor
   FS ("Floor Standing"), the lower tier 101–118 round it and the upper tier 401–422 behind, and 30
@@ -159,6 +188,16 @@ auto-check.
   ([Venues](#venues)). **Which PC scans** picks the PC that runs this event's scheduled scans, for the
   whole team (any PC seen in the last 30 days, or the team's PCs); the line under it says *Scans run
   on Home laptop*, or, when that PC can't, *Home laptop offline since 14:05 · team PCs scanning*.
+- **Price watch** (an event with a viagogo link; yours only): Off, On at your setting, or every 10, 15,
+  20 or 30 minutes for this event. Your price watch PC then compares each of your active viagogo
+  listings here with the cheaper listings in its section and sends **Competitor ahead** when one moves
+  ahead, with the price that wins your place back and its profit. The line under it says
+  *Price watch · 3 listings in E106, N105 · on Home laptop · next 14:15*, or why it can't run. Below,
+  each listing with how many are ahead and the latest comparison, *updating to $119…* or why an update
+  failed, and **Update to $N** while its comparison is current. **Settings → Price watch (yours)**:
+  the PC (one of yours, signed in to viagogo, left on), **Every** (15 min), **Gap** (2) and **Max drop
+  per update** (10%, at most 25%). Update price is the one thing Seat Tracker ever changes on viagogo:
+  that one listing's price, done by your PC, never a raise (see the extension's README, *Price watch*).
 - **Requests**: your open requests with status chips to filter them, then the done ones.
 - **Buy**: the stock card, your lots per account, and the price list. See [Buying](#buying).
 - **Sectors**: on top, the event's **section names** (see below); then every sector with its free
@@ -166,7 +205,24 @@ auto-check.
 - **Sold**: what viagogo's "just sold" toast showed for this event (saved by the extension, for the
   whole team), grouped by day, with All / Today / 7 days and a small map that opens the map's Sales
   mode. Every sale is in dollars and shows once, however many PCs or sell pages read it (see the
-  extension's README, *viagogo last sales*).
+  extension's README, *viagogo last sales*). Under the period, a row of sector chips (each with the
+  tickets sold there in the period) narrows the map, the total and the list to the sectors you tap;
+  several can be on, **All sectors** shows every sale again. **Get last sale now** (an event with a
+  viagogo link), as the extension drawer's button: the phone cannot ask viagogo itself, so a PC does,
+  on its next sync (every 30 s): the one doing the team's last-sales scan, else any PC taking part.
+  The tab says what it is doing ("Office PC is asking viagogo…") and then viagogo's answer, in the
+  drawer's words: a new sale (which joins the list), the same one already saved, none, or why not (the
+  bot check, signed out). One no PC takes within 3 minutes says **No PC answered**: keep a PC on with
+  Seat Tracker signed in and taking part in the last-sales scan. A teammate's ask of the last 10
+  minutes shows too, and an event already being asked about is not asked twice.
+  **List / Charts** (remembered on the phone) shows the same sales as three charts, every price per
+  ticket in dollars: **Price per ticket** (a dot per sale over time, a line through each day's
+  median; a sale far over the rest is drawn at the top and counted under the chart), **Tickets sold
+  per day** (on the same days, every day shown, split by the event's 5 sectors with most tickets and
+  Other; a sector keeps its colour whatever the period or the chips), and **Price per ticket by
+  sector** (best-paying first: each sale a dot, the middle half a bar, the median a line; the top 10,
+  **Show all** for the rest). Tap a dot, a bar or a sector for its figures. The period and the sector
+  chips work on the charts too. An event with no sales shows them empty.
 
 **A request and its listing are one sheet.** Tapping either opens the deal: the head shows who, where
 to go (viagogo, the section on the ticket site, Tell team) and Seats / Listed / Profit, with four tabs:
@@ -244,7 +300,7 @@ extension's `docs/plans/event-features.md`.
 it. Tap one to edit it, **+** for a new one; anyone on the team can. A venue has a **name** and a
 **time zone** (both required; Europe/Tirane unless changed), and optionally a city, country, type
 (stadium, arena, theatre, club, other), capacity, **other spellings** (how sites write it, such as
-"AIR ALBANIA STADIUM"), a **drawn map** (one of the app's stadium drawings), **sections** and notes.
+"AIR ALBANIA STADIUM"), a **drawn map** (one of the team's drawings in the database), **sections** and notes.
 
 - **Sections**: one a line, `N101` or `E206 · East upper`; `N101-N107` is all seven. A lot on an
   event with no ticket site picks its section from these; a venue with none has the section typed.
@@ -311,6 +367,17 @@ an event**, which also takes your lots in the group. On an event with no ticket 
 the section is one of its venue's sections (typed when the venue has none). A new lot's currency is the
 event's face-value currency when it has one.
 
+**Sync listings** (top right): added or changed a listing on viagogo from the phone? Press it and your
+**Listings sync PC** reads all your viagogo listings now, so you don't have to go to a PC. The PC is set in
+**Settings → Sync listings (yours)**: one of your own PCs, left on with Chrome signed in to viagogo. None
+set: your Price watch PC. The button shows **Waiting…** until the PC takes it (within 30 s) and **Reading…**
+while it reads, and a line under the title says how it went. Then there are 2 minutes before the next
+press. A PC not seen for 2 minutes fails a press at once, with a push and an Inbox row; it never waits.
+You get a push when it starts (**Listing sync started**) and when it ends: **Listing sync done** says how
+many listings were read and how many are new, changed or no longer on viagogo. **Listing sync failed**
+says why, for example the PC isn't signed in to viagogo (checked when the PC runs it). They come through
+mute and quiet hours, and done and failed are in Inbox too. viagogo only.
+
 **Bought on:** where the lot was bought: Ticketmaster, Eventim, AXS, See Tickets, eBileta, eFinity,
 Posttick, Official site (club, artist or venue), or Other with the seller's name typed. It starts at
 the event's ticket site, else the seller of your last lot that names one, and shows on the lot. The
@@ -348,6 +415,10 @@ date the lot was bought is **Day bought**.
   on. **View** and **Share** (WhatsApp, mail…; where the phone cannot share a file it is saved
   instead) are on the row; tap the ticket for its details: its status (which you can set by hand),
   row, seat, number, price, sector (all editable), **Save PDF**, **Replace PDF** and delete.
+- **Save all PDFs** (beside the Tickets heading) saves every ticket of the lot as one PDF file, a
+  page per ticket in the lot's order, on a computer or a phone (it goes to the downloads, or the
+  phone asks where to save it). Tickets with no PDF (a mobile transfer, not come yet, deleted after
+  the event) are left out, and the message says how many.
 - **Tick tickets** to **Put on listing** (this event's active listings, with the room each has left,
   or **a new StubHub listing**: see [StubHub](#stubhub-read-on-a-pc-or-typed-here)), **Take off** a listing, mark them
   **Sold in a sale** (this event's viagogo sales) or **Not sold**. **Add sale** records the ticked
@@ -514,7 +585,7 @@ good: on the lot, **Transfer → to a teammate** (`routes/TransferSheet.svelte`;
 - **Pick who, and what:** the tickets (all the free ones ticked to start), or how many for a lot with
   no tickets yet. Only free tickets go: not sold, reserved, shared, sold elsewhere, nor on a listing
   that is up; never a frozen or shared lot. The sheet shows whether the whole lot moves or a new lot
-  is made for the part, and the share of Spent that goes with it (Spent × tickets ÷ the lot's size).
+  is made for the part, with the lot's face value, and the share of Spent and of the fees that goes with it (each × tickets ÷ the lot's size).
 - **While it waits:** the lot says *waiting for Ana*; open it to change the offer or **Take back**.
   One offer per lot.
 - **The teammate** gets a message (the event and how many tickets, never an amount) and a card at the
@@ -579,6 +650,12 @@ paid it. You never have to move a ticket along by hand.
   this app guesses "sold" (and asks you to pick), the PC may send the milder **No tickets yet**. Quiet
   hours and mute hold the first two until they end, never the double sale risk. The extension's
   NOTIFICATIONS.md has every detail.
+- **Price watch alerts** (to you alone, through mute and quiet hours): **Competitor ahead** (in the
+  Inbox with **Update to $N**, which asks your price watch PC through `request_price_update`), **Price
+  updated**, **Price update failed** (with the reason) and **Price watch PC offline**.
+- **Sync listings alerts** (to you alone, through mute and quiet hours; see [Inventory](#inventory)):
+  **Listing sync started** (a push only), **Listing sync done** and **Listing sync failed** (with the
+  reason; in Inbox too, never a pop-up on a PC).
 
 ### Reservations
 
@@ -611,6 +688,28 @@ viagogo puts the tickets back on the same listing). Nothing reads those emails: 
   the app, on a sync. The ticket stays, with **PDF deleted after the event**.
 - Deleting a lot, a ticket or a buying account deletes their PDFs first. Once a day the app also
   removes files no ticket points at any more (a lot deleted with its event on a PC, say).
+
+### PDF tools: merge and split
+
+**PDF tools** (the button on Inventory, or Settings → Buying → PDF tools) works on any PDFs, not
+only a lot's, on a computer or a phone. The files stay on the device: nothing is uploaded, and
+nothing is kept once you leave the page.
+
+- **Add PDFs** (one or several; on a computer you can also drop them on the page). Every page shows
+  as a small picture, numbered 1, 2, 3… across all the files. Files are added in name order
+  (ticket-2 before ticket-10); the arrows move a file up or down, the bin removes it.
+- **Tick pages** by tapping them, or in one go: **All**, **None**, or **Page N of each file**. A seller
+  who sends every ticket as a two-page PDF (the ticket on page 1, the second page useless): add
+  all the files, then **Page 1 of each file**.
+- **Merge** puts the ticked pages, in the order shown, into one PDF.
+- **Split** makes several PDFs: **Every page** (one file per page), **Every N pages** (2 for pairs),
+  or **My way**, typed with the numbers on the pages: `1-2, 3, 4-10` makes three files, `5-` runs
+  to the last page, `1+3` joins pages that are not next to each other. Every page and Every N take
+  the ticked pages, or every page when none is ticked.
+- The files made are listed under **Ready**, each with **View**, **Share** and **Save**, plus **Save all**
+  and **Share all**. The browser may ask once to allow saving several files. On an iPhone, **Share
+  → Save to Files** keeps them all in one go.
+- Up to 400 pages and 50 MB a file.
 
 ### Counted lots
 
@@ -668,21 +767,44 @@ viagogo puts the tickets back on the same listing). Nothing reads those emails: 
 - **To buy** (folded, at the bottom): the tickets you listed or sold with no lot, event by event, each
   with **Add lot**. An event drops off the list once it is over.
 
+### A lot's money: face value, fees, paid, Spent
+
+A lot keeps its money in separate pieces, so you can always see what the tickets cost, what the fees
+added, and what the bank took:
+
+| Box | What it is | You type it? |
+|---|---|---|
+| **Face value** | the price printed on one ticket, before fees, in the lot's currency. One for the whole lot | yes (filled from the PDF, else the sector's price) |
+| **Paid** | what the order came to for all its tickets, fees in, in the lot's currency | yes (empty: no fees) |
+| **Fees** | Paid − face value × tickets: booking, service, every fee of the order together | no, worked out |
+| **Spent (L)** | what the bank took, in lek | yes (empty: Paid at the rate of the day it was bought) |
+| **Cost a ticket** | Paid ÷ tickets (the fees shared evenly), and Spent ÷ tickets in lek | no, worked out |
+
+Example: 2 tickets of €30 face value, €65 paid for the order, and the bank took 5,000 L. Type **30**,
+**65** and **5000**. The lot shows fees €5.00, a ticket costs €32.50 and 2,500 L, and every profit
+counts 2,500 L a ticket. A Paid under the face values (2 × €30 = €60) is refused: check both.
+
+Every amount keeps 2 decimals. Lots from before the fees were kept apart keep their price as their face
+value, with no fees: open the lot, **Edit**, and type **Paid** to add them. The New Lot sheet reads the
+face value off the PDF; a PDF that prints a fee too (`LEK 2 500,00 + bank fee LEK 75,00`) fills Paid
+with the face values and fees added up. A lot of tickets has one face value: its tickets take the
+lot's. A lot's face value also fills the sector's empty price on the event's price list.
+
 ### Spent: what the bank charged
 
 A lot bought in euros, dollars or dinars costs you what your bank charged in lek, not what today's
-rate says. **Spent (L)** keeps that number on the lot, for good.
+rate says. **Spent (L)** keeps that number on the lot, for good, and it always wins over any rate.
 
 - **In the lot's form** (Add lot, Edit, New Lot): two boxes, **Per ticket** and **Total**. Type either
   and the other follows; the lot keeps the total. Example: 3 tickets at €70, the bank charged
   6,500 L each: type 6500 per ticket and the lot keeps 19,500 L, even when the euro later costs 97 L.
-- **Until you type**, it is **auto**: the lot's price at the rate of the day it was bought (the saved
-  daily rate of that day, else the closest earlier one), shown in the boxes, and it follows the lot
-  when you change its price, tickets, currency or date. Once typed it says **as charged**, with the rate
+- **Until you type**, it is **auto**: the lot's **Paid** (face value × tickets + fees) at the rate of the
+  day it was bought (the saved daily rate of that day, else the closest earlier one), shown in the
+  boxes, and it follows the lot when you change its face value, Paid, tickets, currency or date. Once typed it says **as charged**, with the rate
   it comes to (`92.86 L per €`), and never changes on its own. **Auto again** hands it back to the rate.
 - **On an open lot**, tap the **Spent** line to fix it in place (frozen lots too).
-- **A lot of tickets** shares its Spent over its tickets in proportion to each ticket's price. Deleting
-  a ticket takes its share off an auto Spent; a typed one stays (the bank charged what it charged).
+- **A lot of tickets** shares its Spent evenly over its tickets. Deleting a ticket takes its share off
+  an auto Spent; a typed one stays (the bank charged what it charged).
 - A lot with no Spent kept yet (one from before Spent) is worked out at the rate of the day it was
   bought and marked **estimate**, until you type it or save the lot again.
 
@@ -690,7 +812,7 @@ Everything that counts the lot's money uses its Spent: the lot's tiles, the Stoc
 totals, and the cost of every listing and sale its tickets went to.
 
 Needs `schema.sql` run again in Supabase (the `tickets` and `listing_tickets` tables, `purchases.frozen`,
-`purchases.spent_all`, `listings.market`, `sales.seats`, `sales.sold_at`, the `deposits` tables, the private `tickets`
+`purchases.spent_all`, `purchases.fees`, `listings.market`, `sales.seats`, `sales.sold_at`, the `deposits` tables, the private `tickets`
 bucket, `tickets.status_pin`, `tickets.delivery` and `received_at`, the `reservations` table, the
 cleanup that keeps an alert about your tickets sent for 60 days) **before this version of the app is
 published**; until then a new lot of tickets says so, and a typed Spent, a deposit, a status set by
@@ -719,6 +841,27 @@ again after 2 days).
   **Awaiting payout** (the event is over), **Paid out** (viagogo says Complete) or **Done** (in a
   deposit: it counts what the bank credited for it; the others count at today's rate). Above the
   sales, the four add up in lek, for the sales shown.
+- **Return**: return on capital, how hard each lek worked. A sale's **return per day** is its profit
+  ÷ what its tickets cost ÷ the days the money was out, so `1,000 L → 3,000 L` in 5 days (40%/day)
+  beats `5,000 L → 8,000 L` in 11 days (5.5%/day), though the second made more. The days run from
+  the day its lot was bought to the day it **sold** and the day its payout reached the **bank** (its
+  deposit), and the slider says how much each counts (50/50 to start); until the deposit comes in the
+  sale is **still out** and its days run to today. Calendar days, at least 1, and simple, never
+  compounded. What it cost is its lots' **Spent** (bank fees included; **estimate** while a Spent is
+  not typed); what it brought is as on Sales. Only your share counts (selling for others, shared
+  lots); a lot's tickets left when its event is over show as **Not sold** (−100%); tickets sold
+  outside viagogo count on their own day. A sale with no lot behind it is left out: the line at the
+  bottom lists them, tap one to link a lot. On top: return per day (and per 30 days), return, profit,
+  and **Money locked now** (your unsold tickets of events to come, and sales waiting for their
+  payout). **This month**, **This year** or **All time** (by the day it sold); **Group by** each sale,
+  lot, event, section, venue, buying site, buying account or month sold; **Rank by** return per day or
+  profit. **Most efficient** marks the best return per day, **Most profit** the most profit; a sale
+  costing under a third of what your sales usually cost in the period is a **small stake**, listed
+  apart and never ranked. Each row says how it stands against your average (`×3.1 avg`); tap it for
+  its days and money. **Compare** ticks two or more rows and sets them side by side, the best on each
+  line marked, with a sentence (`A made ×3.5 more per lek per day than B. B made 1,000 L more
+  profit.`). Yours only; the period, slider, grouping and ranking are kept on this device.
+- **Review**: what pays across your finished lots (see [Lot review](#lot-review)).
 - **Bank**: the viagogo payouts that reached your bank. On top, what is in the bank and what is on its
   way (paid by viagogo, no deposit yet, at today's rate). **It came** opens a deposit with those sales
   ticked: untick any it did not pay, type what came (it starts at what the sales paid out; less is a
@@ -756,12 +899,76 @@ price typed on the listing and over the site's price. Tickets no lot covers keep
 ("your lot for 4, section price for 2"); with none, the lot's price stands for them too. Lots with
 no paid price are left out. The extension does not know your lots, so its numbers keep the typed or
 site price.
-- **Calculator**: what the tickets cost and what you would ask, in any two currencies, give viagogo's
-  payout, the profit, the win rate and the break-even; a buy price alone gives the asks for x1.5, x2,
-  x2.5 and x3. It uses the same code as the extension, so it always agrees with a real listing.
+- **Calculator**: what the tickets cost and what you would ask, in any two currencies, give what
+  **viagogo and StubHub** each pay you, side by side: the profit, the win rate, the lek and the
+  break-even, with **pays more** on the one that leaves you more. Each market's share is learned from
+  your own listings on it (with none: viagogo 90 %, StubHub 88 %) and can be typed over. A buy price
+  alone gives the asks for x1.5, x2, x2.5 and x3, one row for each market, since each keeps a different
+  cut; tap one to ask it. It uses the same code as the extension, so it always agrees with a real
+  listing. On a computer the two prices sit side by side and the results fill the width.
+  On a computer (a wide window and a mouse) a keypad sits beside it: click its keys or type on your
+  keyboard from anywhere on the page, and the digits go into They cost or You ask, whichever is lit.
+  **Next** (or Enter) moves to the other box, **C** (or Esc) empties it, and each digit rises into
+  the keypad's display as it is typed.
+
+Every box for a price or another number with decimals takes a dot or a comma: 12,5 is 12.5. The
+iPhone's number pad shows a comma in many countries, and before, that left the box empty. Pasted
+prices are read whole too, so 1.045,50 and 1,045.50 are both 1045.5.
 
 The search box finds a section, a listing or sale number, or an event; the totals then count only
 what matches.
+
+### Lot review
+
+**Expected payout** sits under Spent on a new lot (New Lot from the PDF, Add lot): what you would be
+happy to get for the **whole lot**, after viagogo's fee, in the lot's currency. Example: 2 tickets for
+50 €, type 100. The line under it says what that is in lek (at the rate of the day it was bought), the
+profit against Spent, per ticket and the times its cost. It is optional; on an open lot tap its line to
+add or change it. Once a ticket of the lot is sold it is **locked**, so the review stays honest (a value
+typed with a lot made after the sale still counts). Only you see it; a lot handed to a teammate arrives
+without one.
+
+When the lot is **done** (every ticket sold, or its event over: unsold tickets pay 0), its sheet says
+**How it went**:
+- **Loss** (paid out less than Spent), **Small win** (a profit, under what you expected) or **Big win**
+  (at or above it); with no expected payout, a 25% margin decides.
+- **Listed dearer than the market?** Each day it was listed, its price against its section's cheapest
+  and middle listing on viagogo, and what the section sold for meanwhile: **Too dear**, **Dear, and it
+  paid**, **About right** or **Maybe too cheap** (sold within 2 days at the cheapest, the section later
+  sold 15% dearer). A chart shows its price against the section's, day by day (a table on request).
+- **Sell at once?** What selling in the 3 days after you bought would have paid, against what you got.
+- **Price style**: Priced to sell, Cut along the way, Held high then cut late, or Held high to the end
+  (above the section's middle price until 7 days before the event).
+
+**Money → Review** adds up your finished lots of the last 30 days, 90 days (the default) or all time:
+plain advice on top once 5 lots have finished (*Holding the price high didn't pay: 4 of 6 lots lost
+money or missed the target*, *You make more at Air Albania*, *You keep missing your expected payout*),
+your last 10 lots as L / s / B, the totals, then **Sell at once, or hold?** (your lots by days held, and
+each event's sold price by days before it), **Venues**, **Cheap or dear tickets?** (four bands from your
+own cost per ticket, with the market's sell-through in the same sections beside yours) and **Holding
+the price high** (each style's losses, small and big wins). The search finds a lot by section, event or
+venue. Yours only.
+
+The market lines need the event scanned while the lot was listed. viagogo's page shows buyers a price
+that is not the seller's: a PC that stores a scan keeps the ratio between the two from its own listings
+(the extension's `core/market.js shownRatio`), and the review turns the section's prices back into
+listing prices with it; with no ratio for the event, it says *no market data* rather than guess.
+Needs `schema.sql` run again in Supabase (`purchases.expect_payout`, `expect_at`) before this version
+of the app is published; until then typing an expected payout asks for it. The math is the shared
+`core/reviews.js` (the extension's docs/plans/lot-review.md).
+
+### Minimum profit
+
+The least profit per ticket, in lek, you accept on a request or listing: in **New request** under
+*Warnings, minimum profit…*, and on a deal's **Money** tab next to what a ticket cost. Empty uses
+**x1.3** of the cost (shown greyed); clearing a typed one brings x1.3 back. On a request with its
+listing linked, it saves on both; the listing's wins. Only you see it.
+
+The deal sheet shows the **lowest price that keeps it**, counted over the whole listing: earlier sales
+of it count, so the floor for the tickets left moves ("2 left, 24,000 L already in"). A listing priced
+under it shows **Below minimum −3%** on its row and on its request's card. No notification. The
+extension warns on viagogo's own price screens as you type a price (see its README). Once the whole
+listing is sold or its event is over, the minimum is kept, shown, and locked.
 
 ## Market scans
 
@@ -914,7 +1121,7 @@ through `link_event_items`, after **Link and save**; a hand-made event goes into
 through `merge_into_site_event`, after **Merge**; an event's automatic scans and its scan PC in its `extra`) and venues
 (with their sections' stands; a venue's codes are shortened, with everything on them, only through
 `rename_venue_sections`, after **Shorten names**),
-your buying accounts and lots (purchases, with where their tickets went and their Spent), your tickets,
+your buying accounts and lots (purchases, with where their tickets went, their Spent and the payout you expect), your tickets,
 the listings they are on and their PDFs (Storage: the private `tickets` bucket, nothing else), your
 StubHub listings and sales (typed by hand: nothing reads StubHub), your
 deposits and the sales they paid, the price list, buy limits and the listing scan interval (team
@@ -928,7 +1135,8 @@ stored viagogo or StubHub scan (through `delete_vg_scan` alone, which works the 
 out again) and Seat Tracker's copy of a listing (never the listing on viagogo). It **never** writes scans, leases, event health, the ticket sites' event lists (catalog), devices, exchange
 rates, members, the team's stored viagogo scans and their daily records (`vg_scans`,
 `vg_scan_days`: stored by a PC through `save_vg_scan` and rolled up through `compact_vg_day`), which
-pages are on the scan schedule (`vg_scan_enrolled`), or the platforms' layouts (`platform_layouts`,
+pages are on the scan schedule (`vg_scan_enrolled`), the venue drawings (`venue_maps`: a team admin adds
+or redraws one by running its SQL file in Supabase), or the platforms' layouts (`platform_layouts`,
 `platform_event_layouts`: sent by a PC through `put_layout`): those belong to the PCs that scan. The only write to `request_state` is the
 extension's own reset of a request's baseline after you change it, so your own edit never alerts you.
 Shared tickets go only through the database's own functions (`save_share`, `share_sell`,
@@ -937,7 +1145,13 @@ claims it, so it goes out once. Whose a lot, ticket, listing or sale is (`for_us
 written in `lib/actions.js` alone (`setWhose`); handovers go only through `save_handover` and
 `drop_handover`, and what a teammate sells for you (`held_*`) is never written. A lot handed to a
 teammate moves only through `offer_transfer`, `cancel_transfer`, `decline_transfer` and
-`accept_transfer`; `transfers` and `transfer_offers` are never written. `tests/boundary.test.js` holds the code to this (events, venues, tickets,
+`accept_transfer`; `transfers` and `transfer_offers` are never written. Price watch writes only your
+own settings, your Features row's Price watch box and minutes, and asks for an update only through
+`request_price_update`; `price_comparisons` and `price_updates` belong to your price watch PC and are
+never written here. Sync listings writes only your own settings (the Listings sync PC) and asks only
+through `request_listing_sync`; `listing_syncs` belongs to your PCs, which move each job on, and is never
+written here (a press that fails at once because the PC is offline writes its own Inbox row). Your minimum profit per request and listing (`min_profits`, yours alone) is
+written in `lib/actions.js` alone (`setMinProfit`). `tests/boundary.test.js` holds the code to this (events, venues, tickets,
 their links, listings, sales, deposits, Features rows and Storage only in `lib/actions.js`).
 
 A request added from the phone is judged at the next scan any PC makes (its event's auto-check). Until
@@ -955,6 +1169,9 @@ them here.** Change the extension, then run:
 ```
 npm run sync-core          # copies from ../seat-tracker-extension (or SK_EXTENSION=/path)
 ```
+
+`src/shared/maps/air-albania.json` is a copy of one drawing (the extension's `supabase/maps/`), for the
+demo and the tests only: the app reads every drawing from the database.
 
 `npm test` and every deploy fail if a copy was edited by hand, or if the extension next door has
 changed since the last copy. Line ends don't count: a Windows checkout (CRLF) is not an edit.

@@ -18,7 +18,7 @@
   const open = id => router.openSheet({ kind: 'venue', id });
 </script>
 
-<Page title="Venues" subtitle={v ? plural(v.venues.length, 'venue') : ''} back={() => router.back('#/settings')} refresh={false}>
+<Page title="Venues" subtitle={v ? plural(v.venues.length, 'venue') : ''} back={() => router.back('#/settings')} refresh={false} wide>
   {#snippet actions()}
     <button class="icon-btn" onclick={() => open(null)} aria-label="New venue"><Icon name="plus" /></button>
   {/snippet}
@@ -30,12 +30,14 @@
     {#if missing.length && !q}
       <div class="banner low">{plural(missing.length, 'venue')} with no city or country: the duplicate check reads the city.</div>
     {/if}
-    <div class="group">
+    <div class="group tbl-l">
+      {#if rows.length}<div class="th" aria-hidden="true"><span>Venue</span><span>City</span><span>Country</span><span>Time zone</span><span>Sections</span><span>Map</span><span>Events</span></div>{/if}
       {#each rows as x (x.id)}
         <button class="row" onclick={() => open(x.id)}>
           <span class="grow">
             <span class="title">{x.name}</span>
-            <span class="sub">{[x.city || 'no city', x.country, x.tz, x.sections.length ? plural(x.sections.length, 'section') : '', x.mapId ? 'drawn map' : ''].filter(Boolean).join(' · ')}</span>
+            <!-- its parts: one line split by dots on a phone, the table's cells on a wide page -->
+            <span class="sub parts"><span>{x.city || 'no city'}</span><span>{x.country || ''}</span><span>{x.tz || ''}</span><span>{x.sections.length ? plural(x.sections.length, 'section') : ''}</span><span>{x.mapId ? 'drawn map' : ''}</span></span>
           </span>
           <span class="count num">{x.events ? plural(x.events, 'event') : 'unused'}</span>
         </button>
@@ -60,4 +62,18 @@
   .empty { display: grid; gap: 12px; justify-items: center; padding: 22px 16px; text-align: center; }
   .empty p { margin: 0; color: var(--muted); }
   .hint { margin: 8px 4px 0; }
+  .parts > span:empty { display: none; }
+  .parts > span:not(:empty) ~ span:not(:empty)::before { content: ' · '; }
+  .th { display: none; }
+  /* a wide list: a table, one venue a line */
+  .tbl-l { container: vens / inline-size; }
+  @container vens (min-width: 760px) {
+    .th, .row { display: grid; grid-template-columns: minmax(200px, 1.6fr) minmax(90px, 1fr) minmax(70px, .7fr) minmax(120px, 1fr) minmax(80px, .7fr) minmax(80px, .6fr) minmax(70px, auto); column-gap: 16px; align-items: center; }
+    .th { padding: 8px 16px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--panel-2); }
+    .th span:last-child, .count { text-align: right; }
+    .row .grow, .row .parts { display: contents; }
+    .parts > span { display: block; font-size: var(--fs-sm); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .parts > span::before { content: none !important; }
+    .parts > span:empty { display: block; }
+  }
 </style>

@@ -3,13 +3,14 @@
    * scans), tickets, prices on Posttick, client and listing. The first
    * status comes from the team's last scan of that sector; the next scan
    * any PC makes judges it for real. */
+  import { decimal } from '../lib/decimal.js';
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { router, href } from '../lib/router.svelte.js';
-  import { addRequest } from '../lib/actions.js';
+  import { addRequest, setMinProfit } from '../lib/actions.js';
 
   /* qty and cats (comma list) come from a sector's sheet: what was counted there */
   let { eventKey = '', sec = '', qty: qtyIn = '', cats: catsIn = '' } = $props();
@@ -32,6 +33,7 @@
   let listing = $state('');
   let together = $state(true);
   let more = $state(false);
+  let minLek = $state('');                           // minimum profit a ticket, lek; empty = x1.3 of the cost
   let warn = $state(null);
   let opts = $state(null);
   let busy = $state(false);
@@ -55,6 +57,8 @@
   const picked = $derived(ev ? ev.sectors.find(s => s.id === secId) : null);
   const catList = $derived(ev && ev.canPrices ? Object.values(ev.cats || {}) : []);
 
+  /* the side list on a wide page: the event's sectors with free seats, most first */
+  const freeSecs = $derived(ev ? ev.sectors.filter(s => s.summary && s.summary.available > 0).sort((a, b) => b.summary.available - a.summary.available) : []);
   function pick(s) {
     secId = s.id; secText = s.code; focused = false;
     document.activeElement?.blur();
@@ -69,6 +73,11 @@
     busy = true;
     try {
       const req = await addRequest({ eventKey: ev.key, sec: secId && picked && picked.code === secText ? secId : secText, qty, cats, client, listing, together, warn, opts });
+      /* yours alone, in its own table: saved once the request is there */
+      if (String(minLek).trim() !== '') {
+        try { await setMinProfit('request', req.id, minLek); }
+        catch (e) { store.toast(`Added #${req.num}, but its minimum profit wasn't saved: ${e.message}`, { tone: 'bad' }); }
+      }
       navigator.vibrate?.(12);
       store.toast(`Added #${req.num}. A PC judges it at the next scan (every ${ev.autoEvery || '—'} min).`);
       router.back(href.event(ev.key));
@@ -78,10 +87,13 @@
   }
 </script>
 
-<Page title="New request" back={() => router.back(eventKey ? href.event(eventKey) : '#/')} refresh={false}>
+<Page title="New request" back={() => router.back(eventKey ? href.event(eventKey) : '#/')} refresh={false} wide>
   {#if !v}
     <div class="skeleton"></div>
   {:else}
+    <!-- a wide page: the form at a readable width, and beside it the events
+         to pick from, then the picked event's sectors with free seats -->
+    <div class="addw">
     <form class="form" onsubmit={e => { e.preventDefault(); save(); }}>
       <label class="field">
         <span>Event</span>
@@ -139,12 +151,15 @@
         <label class="field"><span>Client</span><input class="input" bind:value={client} placeholder="optional" /></label>
         <label class="field"><span>viagogo Listing ID</span><input class="input" bind:value={listing} inputmode="numeric" placeholder="optional" /></label>
 
-        <button type="button" class="more" onclick={() => (more = !more)}>{more ? 'Fewer options' : 'Warnings…'}</button>
+        <button type="button" class="more" onclick={() => (more = !more)}>{more ? 'Fewer options' : 'Warnings, minimum profit…'}</button>
         {#if more}
           <div class="two">
             <label class="field"><span>Block warn</span><input class="input" type="number" inputmode="numeric" min="0" bind:value={warn} /></label>
             <label class="field"><span>Options warn</span><input class="input" type="number" inputmode="numeric" min="0" bind:value={opts} /></label>
           </div>
+          <label class="field"><span>Minimum profit a ticket (L)</span>
+            <input class="input num" type="text" inputmode="decimal" use:decimal bind:value={minLek} placeholder="empty = x1.3 of what a ticket cost" /></label>
+          <p class="hint">The least profit you accept. Seat Tracker warns on viagogo's price pages when a price would earn less. Only you see it.</p>
         {/if}
       {/if}
 
@@ -153,6 +168,33 @@
         {busy ? 'Adding…' : store.online ? 'Add request' : 'Offline'}
       </button>
     </form>
+    <aside class="side wide-only" aria-label={ev ? 'Sectors with free seats' : 'Events'}>
+      {#if !ev}
+        <h2 class="section-title">Pick an event</h2>
+        <div class="group">
+          {#each events as e (e.key)}
+            <button type="button" class="row" onclick={() => { evKey = e.key; secId = ''; secText = ''; cats = []; }}>
+              <span class="grow"><span class="title">[{e.num}] {e.info.name}</span><span class="sub">{e.siteLabel}{e.date ? ` · ${e.date}` : ''}</span></span>
+              <Icon name="chev" size={18} />
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <h2 class="section-title">Free seats · {freeSecs.length} {freeSecs.length === 1 ? 'sector' : 'sectors'}</h2>
+        <div class="group grid-rows">
+          {#each freeSecs as s (s.id)}
+            <button type="button" class="row" class:on={secId === s.id} onclick={() => pick(s)}>
+              <b>{s.code}</b>
+              <span class="grow sub">{s.name !== s.code ? s.name : ''}</span>
+              <span class="small num ok">{s.summary.available} free</span>
+            </button>
+          {:else}
+            <div class="row muted small">No sector with free seats in the last scans.</div>
+          {/each}
+        </div>
+      {/if}
+    </aside>
+    </div>
   {/if}
 </Page>
 
@@ -170,4 +212,12 @@
   .switch input { width: 46px; height: 28px; accent-color: var(--accent); }
   .more { border: 0; background: none; color: var(--accent); font-weight: 600; justify-self: start; padding: 0; cursor: pointer; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .addw { display: grid; gap: var(--sp-5); align-items: start; max-width: 760px; margin: 0 auto; }
+  .side { min-width: 0; }
+  .side .section-title { margin-top: 16px; }
+  .side .row .title, .side .row .sub { display: block; }
+  .side .row.on { background: var(--selected); box-shadow: inset 3px 0 0 var(--accent); }
+  @container page (min-width: 1000px) {
+    .addw { max-width: 1400px; grid-template-columns: minmax(0, 640px) minmax(0, 1fr); }
+  }
 </style>

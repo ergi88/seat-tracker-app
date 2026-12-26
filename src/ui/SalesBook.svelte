@@ -208,6 +208,8 @@
   {#if selecting}<p class="muted small note">Tap sales to add them up. Numbers go 1, 2, 3… from each event's oldest sale.</p>{/if}
 {/if}
 
+<!-- one group per event; on a wide page they sit side by side -->
+<div class="evs">
 {#each g.events as e (e.key)}
   {@const open = openEv.has(e.key) || selecting}
   <div class="ev group" class:open>
@@ -259,6 +261,7 @@
 {:else}
   {@render empty?.()}
 {/each}
+</div>
 
 {#if selecting}
   <div class="spacer" aria-hidden="true"></div>
@@ -286,9 +289,13 @@
 {/if}
 
 <style>
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-  .tiles div { background: var(--panel); border-radius: var(--r-card); padding: 12px; display: grid; gap: 2px; box-shadow: 0 1px 0 var(--line); min-width: 0; }
-  .tiles div.warn { box-shadow: inset 3px 0 0 var(--s-low), 0 1px 0 var(--line); }
+  /* the totals: one strip, its cells split by lines */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tiles div { padding: 12px; display: grid; gap: 2px; align-content: start; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+  .tiles div.warn { box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line), inset 0 3px 0 var(--s-low); }
+  @container page (min-width: 700px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } .tiles div { padding: 12px 16px; } }
+  .evs { display: grid; gap: 10px; align-items: start; }
+  @container page (min-width: 1100px) { .evs { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); } }
   .tiles b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tiles span { font-size: 12px; color: var(--muted); }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
@@ -296,7 +303,7 @@
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
   .head .btn { margin-bottom: 6px; }
 
-  .ev { margin-bottom: 10px; }
+  .ev { margin: 0; }
   .evhead, .sechead { display: flex; align-items: stretch; }
   .evtop, .sectop { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
   .evtop { padding: 12px 14px 4px; }
@@ -317,7 +324,7 @@
 
   .tabs { display: grid; grid-template-columns: 1fr 1fr; margin: 0 14px 8px; padding: 3px; border-radius: 10px; background: var(--softer); }
   .tabs button { min-height: 30px; border: 0; border-radius: 8px; background: none; font-weight: 600; font-size: 13px; color: var(--muted); cursor: pointer; }
-  .tabs button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .tabs button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 
   .sec { border-top: 1px solid var(--line); }
   .sectop { padding: 10px 14px; align-items: flex-start; }
@@ -347,7 +354,8 @@
   .sb { font-size: 12.5px; color: var(--muted); }
   .sg { font-size: 12.5px; color: var(--muted); }
   .sg b { color: var(--ink); font-weight: 650; }
-  .more { display: grid; gap: 2px; margin-top: 4px; padding: 8px 10px; border-radius: 10px; background: var(--panel); font-size: 12.5px; color: var(--muted); width: 100%; box-sizing: border-box; }
+  /* a sale's details: an indented block under it, marked by a line (not a box) */
+  .more { display: grid; gap: 2px; margin-top: 4px; padding: 2px 0 2px 10px; border-left: 2px solid var(--line); font-size: 12.5px; color: var(--muted); width: 100%; box-sizing: border-box; }
 
   .tickbtn { flex: none; border: 0; background: none; padding: 0 0 0 14px; cursor: pointer; display: grid; place-items: center; }
   .tick { flex: none; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--line); display: grid; place-items: center; font-size: 13px; font-weight: 800; color: var(--accent-ink); background: var(--panel); margin-top: 1px; box-sizing: border-box; }

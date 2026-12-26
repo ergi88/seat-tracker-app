@@ -18,10 +18,9 @@ This repo has a graphify knowledge graph in `graphify-out/`. The following rules
 This repo is linked to `../seat-tracker-extension` (same parent folder). The rules below cannot be broken:
 
 1. **Keep both repos working in parallel.** Every feature that is added, updated, or removed is linked between the two repos. Verification, updates, syncing, and any other work must take both repos into account.
-2. **Reading the other repo is allowed** when you need content that isn't in this repo. You may read the files you need there, and move them between the repos if needed.
+2. **Reading and writing both repos is always allowed, without asking.** You may read, change, and move files in either repo whenever the work needs it.
 3. **Follow the other repo's rules when working in it.** `seat-tracker-extension` has its own `CLAUDE.md`, other `.md` files, a `graphify-out/` folder, and mandatory graphify rules. Whenever you read or work in that repo, follow its rules, never this repo's.
-4. **Do nothing on your own without permission.** Don't read or act on anything unless you've been properly allowed to.
-5. **Every update goes to both repos, and needs permission first.** Before making any update that has to happen, stop and ask the user for permission. Only then apply the change to both repos.
+4. **Every update goes to both repos.** When a change has a counterpart in the other repo, apply it there too.
 
 ## Versions and changes (mandatory)
 

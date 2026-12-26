@@ -11,6 +11,8 @@
  *   orphanFiles(...)      PDFs in the bucket no ticket points at any more
  *   blankTickets(n, note) a lot's tickets before its PDF: row and seat from
  *                         its Seats note when it names exactly n seats
+ *   nextSeat, followPages, seatRun, restSeats
+ *                         autofill: a box worked out from the ones before it
  *   matchPages(...)       a PDF arriving for a lot that has its tickets:
  *                         which ticket each page is
  *   isReceived(t)         the ticket itself has come
@@ -77,21 +79,110 @@ export function orphanFiles({ files, tickets, now = Date.now(), minAge = DAY }) 
  * (core/stages.js), whose alerts about tickets not here yet use it too. */
 export const isReceived = t => SK.stages.isReceived(t);
 
+const ROW_HEAD = /^\s*(?:row|rreshti|r)\s*([A-Z0-9]+)\s*[,;:]?\s*/i;
+const PAIR = /^R\s*(\S+)\s+S\s*(\S+)$/i;
+
+/* the seats a lot's Seats note names, however many: [{ row, seat }].
+ * "R5 S10, R5 S11" (the drawer's notes), "row 5, 10-13", "10-13" */
+export function noteSeats(note) {
+  const text = String(note || '').trim();
+  if (!text) return [];
+  const pairs = text.split(/\s*,\s*/).map(p => PAIR.exec(p));
+  if (pairs.every(Boolean)) return pairs.map(m => ({ row: m[1], seat: m[2] }));
+  const r = ROW_HEAD.exec(text);
+  return parseSeats(r ? text.slice(r[0].length) : text).map(seat => ({ row: r ? r[1] : '', seat }));
+}
+
 /* n tickets of a lot with no PDF yet: [{ row, seat }]. The lot's Seats note
- * ("row 5, 10-13", "R5 S10, R5 S11", "10-13") fills them when it names
- * exactly n seats; else they stay blank, to be filled one by one or by the PDF. */
+ * fills them when it names exactly n seats; else they stay blank, to be
+ * filled one by one or by the PDF. */
 export function blankTickets(n, note) {
   const out = Array.from({ length: Math.max(0, n) }, () => ({ row: '', seat: '' }));
-  const text = String(note || '').trim();
-  if (!text || !out.length) return out;
-  /* the drawer's notes: "R5 S10, R5 S11" */
-  const pairs = text.split(/\s*,\s*/).map(p => /^R\s*(\S+)\s+S\s*(\S+)$/i.exec(p));
-  if (pairs.length === n && pairs.every(Boolean)) return pairs.map(m => ({ row: m[1], seat: m[2] }));
-  /* "row 5, 10-13" or "10-13" */
-  const r = /^\s*(?:row|rreshti|r)\s*([A-Z0-9]+)\s*[,;:]?\s*/i.exec(text);
-  const seats = parseSeats(r ? text.slice(r[0].length) : text);
-  if (seats.length !== n) return out;
-  return seats.map(seat => ({ row: r ? r[1] : '', seat }));
+  if (!out.length) return out;
+  const named = noteSeats(note);
+  return named.length === n ? named : out;
+}
+
+/* ---- autofill: what a box can be worked out from ----
+ * Tickets of one lot sit side by side, in the same sector and row, at one
+ * price: a box nobody typed in follows the ticket before it. */
+
+const NUM_END = /^(.*?)(\d+)$/;
+/* the seat `step` on from this one: "20" -> "21", "A12" -> "A13", "09" -> "10";
+ * '' when it has no number at its end (or would go below 1) */
+export function nextSeat(seat, step = 1) {
+  const m = NUM_END.exec(String(seat ?? '').trim());
+  if (!m) return '';
+  const n = Number(m[2]) + step;
+  if (n < 1) return '';
+  return m[1] + (m[2].length > 1 && m[2][0] === '0' ? String(n).padStart(m[2].length, '0') : String(n));
+}
+/* how a run goes from seat a to seat b: every seat (±1) or every second
+ * (±2, stadiums that number odd and even sides); anything else: 1 */
+export function seatStep(a, b) {
+  const x = NUM_END.exec(String(a ?? '').trim()), y = NUM_END.exec(String(b ?? '').trim());
+  if (!x || !y || x[1].toUpperCase() !== y[1].toUpperCase()) return 1;
+  const d = Number(y[2]) - Number(x[2]);
+  return [-2, -1, 1, 2].includes(d) ? d : 1;
+}
+
+/* New Lot's ticket boxes. pages: the kept ones, in order, each { page,
+ * sectorText, row, seat, price, typed: { sectorText, row, seat, price } }.
+ * A box typed (by you, or read off the PDF) stays; any other follows the
+ * ticket before it: its sector, row and price, and the next seat (at the
+ * step of the two before). The first ticket's price, when not typed, is
+ * firstPrice (the sector's on the price list). skip: { page, key }, the box
+ * being typed in, left as it is (it follows again once you leave it empty).
+ * Changes the pages in place. */
+export const FOLLOWS = ['sectorText', 'row', 'seat', 'price'];
+export function followPages(pages, { firstPrice = '', skip = null } = {}) {
+  pages.forEach((pg, i) => {
+    const prev = pages[i - 1] || null, before = pages[i - 2] || null;
+    for (const k of FOLLOWS) {
+      if ((pg.typed && pg.typed[k]) || (skip && skip.page === pg.page && skip.key === k)) continue;
+      let val = '';
+      if (k === 'seat') val = prev && prev.seat ? nextSeat(prev.seat, before && before.seat ? seatStep(before.seat, prev.seat) : 1) : '';
+      else if (prev) val = prev[k] ?? '';
+      else if (k === 'price') val = firstPrice ?? '';
+      if (pg[k] !== val) pg[k] = val;
+    }
+  });
+  return pages;
+}
+
+/* A lot with no PDF: its Seats box holding one seat ("20", "row 5, 20",
+ * "R5 S20") for n tickets -> the run they make: { text: "row 5, 20-24",
+ * row, start }; null when it is no single seat, or n is 1 */
+export function seatRun(note, n) {
+  const t = String(note || '').trim();
+  if (!(Number(n) > 1) || !t) return null;
+  const pair = PAIR.exec(t);
+  const r = pair ? null : ROW_HEAD.exec(t);
+  const row = pair ? pair[1] : r ? r[1] : '';
+  const seat = (pair ? pair[2] : r ? t.slice(r[0].length) : t).trim();
+  if (!/^[A-Z]*\d+$/i.test(seat)) return null;
+  const last = nextSeat(seat, Number(n) - 1);
+  if (!last) return null;
+  return { text: `${row ? `row ${row}, ` : ''}${seat}-${last}`, row, start: seat };
+}
+
+/* After a ticket's seat is saved: the tickets right after it with no seat
+ * (up to the first that has one) and the seats they take on from it, with
+ * its row where theirs is blank. tickets: the lot's, in page order ->
+ * [{ id, seat, row }] (row null: theirs stays) */
+export function restSeats(tickets, savedId) {
+  const list = tickets || [];
+  const i = list.findIndex(t => t.id === savedId);
+  if (i < 0 || !list[i].seat) return [];
+  const out = [];
+  let seat = list[i].seat;
+  for (const t of list.slice(i + 1)) {
+    if (String(t.seat || '').trim()) break;
+    seat = nextSeat(seat);
+    if (!seat) break;
+    out.push({ id: t.id, seat, row: !String(t.row || '').trim() && list[i].row ? list[i].row : null });
+  }
+  return out;
 }
 
 /* A PDF for a lot that has its tickets (some without their PDF): which
