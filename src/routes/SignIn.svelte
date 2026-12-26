@@ -35,7 +35,7 @@
     padding: calc(24px + var(--safe-t)) 24px calc(24px + var(--safe-b));
   }
   form { width: 100%; max-width: 380px; display: grid; gap: 12px; text-align: center; }
-  .logo { justify-self: center; width: 76px; height: 76px; border-radius: 22px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); box-shadow: 0 10px 30px var(--shadow); }
+  .logo { justify-self: center; width: 76px; height: 76px; border-radius: 22px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); }
   h1 { margin: 8px 0 0; font-size: 28px; letter-spacing: -.02em; }
   p { margin: 0 0 12px; }
 </style>

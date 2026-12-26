@@ -130,12 +130,15 @@ export const toAccount = r => ({
  *   seats, notes: { saleId: seats }, other: [sold outside viagogo] } (lib/lots.js).
  * frozen: a lot from before tickets were kept one by one: read-only, counted for good
  *   (but for its Spent).
+ * price: its face value, one for all its tickets; fees: the order's fees, the
+ *   whole lot (both in its currency: SK.profit.paidOf / eachOf add them up);
  * spentAll: what the bank charged for the whole lot, in lek (null: not known yet);
  * spentAuto: filled at the rate of the day it was bought, not typed (as charged) */
 export const toPurchase = r => ({
   id: r.id, userId: r.user_id, accountId: r.account_id, eventKey: r.event_key || null, requestId: r.request_id || null,
   vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '',
   sectorId: r.sector_id || null, qty: Number(r.qty) || 1, price: numOr(r.price), currency: r.currency || 'ALL',
+  fees: Number(r.fees) || 0,
   boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', orderRef: r.order_ref || '', notes: r.notes || '',
   spentAll: numOr(r.spent_all), spentAuto: r.spent_auto !== false,
   /* where it was bought: a seller code (SK.events.SELLERS) or a typed name; '' not said */
@@ -215,7 +218,9 @@ export const toTransfer = r => ({
   ticketIds: (Array.isArray(r.ticket_ids) ? r.ticket_ids : []).map(String), qty: numOr(r.qty), createdAt: time(r.created_at),
   eventKey: r.event_key || null, vgEventId: r.vg_event_id || '', eventTitle: r.event_title || '', section: r.section || '', sectorId: r.sector_id || null,
   price: numOr(r.price), currency: r.currency || 'ALL', boughtOn: r.bought_on ? String(r.bought_on).slice(0, 10) : '', boughtFrom: r.bought_from || '',
-  tickets: Number(r.tickets) || 0, seats: r.seats || ''
+  tickets: Number(r.tickets) || 0, seats: r.seats || '',
+  /* the lot's fees and its size: what a ticket of it cost, fees in (SK.profit.eachOf) */
+  fees: Number(r.fees) || 0, lotQty: numOr(r.lot_qty)
 });
 
 function assignedFrom(a) {
@@ -295,6 +300,15 @@ export const SPECS = [
    * the 2026-12-04 schema has none and syncs the rest */
   { name: 'venues', table: 'venues', ts: 'updated_at', idCol: 'id', field: 'venues', optional: true, clear: m => { m.venues = {}; },
     put: (m, r) => { (m.venues = m.venues || {})[r.id] = toVenue(r); } },
+  /* the venues' drawings (docs/plans/venue-maps.md), as stored: lib/venues.js
+   * mapsOf revives them; one the app could not draw is never kept. Optional:
+   * a database before the 2026-12-23 schema has none */
+  { name: 'maps', table: 'venue_maps', select: 'id, drawing, updated_at', ts: 'updated_at', idCol: 'id', field: 'maps', optional: true, clear: m => { m.maps = {}; },
+    put: (m, r) => {
+      m.maps = m.maps || {};
+      if (r.drawing && !SK.maps.check(r.drawing).length) m.maps[r.id] = r.drawing;
+      else delete m.maps[r.id];
+    } },
   { name: 'events', table: 'events', ts: 'updated_at', clear: m => { m.events = {}; },
     put: (m, r) => { m.events[r.key] = toEvent(r); }, idCol: 'key', field: 'events' },
   { name: 'requests', table: 'requests', ts: 'updated_at', clear: m => { m.requests = {}; },
@@ -474,7 +488,7 @@ export function putMinProfit(m, r) {
 
 export function emptyMirror() {
   return {
-    team: {}, profiles: {}, venues: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
+    team: {}, profiles: {}, venues: {}, maps: {}, events: {}, requests: {}, state: {}, scanMeta: {}, health: {}, leases: {},
     listings: {}, sales: {}, teamPrices: {}, fx: {}, fxAt: {}, accounts: {}, purchases: {}, sectorPrices: {}, lastSales: {}, vgScans: {}, vgDays: {},
     tickets: {}, ticketLinks: [], deposits: {}, depositSales: [], reservations: {}, members: [], devices: [], alerts: [],
     shares: {}, sharedLots: {}, sharedTickets: {}, sharedLinks: [], sharedListings: {}, sharedSales: {}, sharedReservations: {},

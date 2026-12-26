@@ -30,6 +30,7 @@ import '../shared/sk/core-changes.js';
 import '../shared/sk/core-whatsnew.js';
 import '../shared/sk/core-returns.js';
 import '../shared/sk/core-reviews.js';
+import '../shared/sk/core-maps.js';
 import '../shared/sk/sites-ebileta.js';
 import '../shared/sk/sites-efinity.js';
 import '../shared/sk/sites-posttick.js';

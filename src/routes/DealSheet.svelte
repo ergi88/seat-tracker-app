@@ -3,6 +3,7 @@
    * viagogo listing (what you sell), or both. Either half may be missing:
    * a request not listed yet, or a listing nobody tracks. The head stays put
    * (who, where to go, how it stands, the tabs); the tabs scroll. */
+  import { decimal } from '../lib/decimal.js';
   import { untrack } from 'svelte';
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
@@ -474,7 +475,7 @@
         {:else}
           <div class="editor" class:locked={step === 'confirm'}>
             <label class="field"><span>Price a ticket ({l.currency || '—'})</span>
-              <input class="input num big-input" type="number" inputmode="decimal" min="0" step="0.01" bind:value={draft.price} disabled={step === 'confirm'} /></label>
+              <input class="input num big-input" type="text" inputmode="decimal" use:decimal bind:value={draft.price} disabled={step === 'confirm'} /></label>
             <div class="line-card"><span>Tickets listed</span>
               {#if step === 'confirm'}<b class="num">{draft.tickets}</b>{:else}<Stepper value={draft.tickets} min={0} onchange={n => (draft.tickets = n)} />{/if}
             </div>
@@ -499,7 +500,7 @@
             {#each covLots as x (x.lot.id)}
               <button class="line buy" onclick={() => openPurchase(x.lot.id)}>
                 <span class="grow lotline"><b>{codeText(x.lot.code, x.lot.p && x.lot.p.section) || 'Lot'} · {x.qty} on this listing</b>
-                  <small>{x.sold ? `${x.sold} sold · ` : ''}{x.listed ? `${x.listed} listed · ` : ''}{Number(x.lot.p.price) > 0 ? `${money(x.lot.p.price, x.lot.p.currency)} each` : 'no price'} · {x.email}</small></span>
+                  <small>{x.sold ? `${x.sold} sold · ` : ''}{x.listed ? `${x.listed} listed · ` : ''}{x.lot.paidEach !== null && x.lot.paidEach !== undefined ? `${money(x.lot.paidEach, x.lot.p.currency)} a ticket` : 'no price'} · {x.email}</small></span>
                 <Icon name="chev" size={16} />
               </button>
             {/each}
@@ -530,7 +531,7 @@
                 <b>Order {String(s.id).slice(3)} · {plural(s.tickets || 0, 'ticket')}{s.seats ? ` · seats ${s.seats}` : ''}</b>
                 <span class="tiny muted">{readOn(s) ? `Read on StubHub ${ago(s.seenAt)}${s.status && !paid ? ` · ${s.status}` : ''}: a new read writes StubHub's amount and date over these, never Paid.` : 'Typed in the app.'}</span>
                 <div class="shrow">
-                  <label class="field"><span>You get</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" value={s.amount ?? ''} placeholder="—"
+                  <label class="field"><span>You get</span><input class="input num" type="text" inputmode="decimal" use:decimal value={s.amount ?? ''} placeholder="—"
                     onchange={e => shField(s, 'amount', e.currentTarget.value)} disabled={busy} /></label>
                   <label class="field"><span>Currency</span><select class="input" value={s.currency} onchange={e => shField(s, 'currency', e.currentTarget.value)} disabled={busy}>
                     {#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
@@ -552,7 +553,7 @@
                     <label class="check"><input type="checkbox" checked={sh.picked.has(e.ticket.id)} onchange={() => toggleSh(e.ticket.id)} /> {seatOf(e.ticket)}{e.ticket.serial ? ` · ${e.ticket.serial}` : ''}</label>
                   {:else}<span class="tiny muted">No unsold ticket of yours is on it: put them on it first (Tickets on it, below).</span>{/each}
                   <div class="shrow">
-                    <label class="field"><span>You get (optional)</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={sh.amount} /></label>
+                    <label class="field"><span>You get (optional)</span><input class="input num" type="text" inputmode="decimal" use:decimal bind:value={sh.amount} /></label>
                     <label class="field"><span>Currency</span><select class="input" bind:value={sh.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
                     <label class="field"><span>Sold on</span><input class="input" type="date" bind:value={sh.soldOn} /></label>
                   </div>
@@ -713,8 +714,8 @@
       </div>
 
       <div class="two">
-        <label class="field"><span>Paid a ticket</span>
-          <input class="input num" type="number" inputmode="decimal" value={typedBuy} placeholder={buy ? String(buy.amount) : '—'}
+        <label class="field"><span>Cost a ticket, fees in</span>
+          <input class="input num" type="text" inputmode="decimal" use:decimal value={typedBuy} placeholder={buy ? String(buy.amount) : '—'}
             onchange={e => setBuy(e.currentTarget.value, buyCurrency)} /></label>
         <label class="field"><span>Currency</span>
           <select class="input" value={buyCurrency} onchange={e => setBuy(typedBuy, e.currentTarget.value)}>
@@ -724,14 +725,14 @@
       <p class="tiny muted pad">{#if buy && buy.fromLots}Uses {buy.source}: {money(buy.amount, buy.currency)} a ticket.{Number(typedBuy) > 0 ? ' Your typed price counts only for tickets no lot covers.' : ''}{:else}{Number(typedBuy) > 0 ? 'Typed by you.' : buy ? `Empty uses the ${buy.source}: ${money(buy.amount, buy.currency)}.` : 'Type what one ticket cost to see the profit and the multiplier, also for an event nobody tracks.'}{/if}{l && r ? ' One price for the request and its listing.' : ''}</p>
 
       <label class="field"><span>Minimum profit a ticket (L)</span>
-        <input class="input num" type="number" inputmode="decimal" min="0" step="any" value={mp && mp.typed !== null ? mp.typed : ''} placeholder={minPlaceholder}
+        <input class="input num" type="text" inputmode="decimal" use:decimal value={mp && mp.typed !== null ? mp.typed : ''} placeholder={minPlaceholder}
           disabled={busy || !!(mp && mp.locked)} onchange={e => setMin(e.currentTarget.value)} /></label>
       <p class="tiny pad {mp && mp.below ? 'bad' : 'muted'}">{minNote}{mp && !mp.locked ? ' Only you see it.' : ''}</p>
 
       <h3 class="section-title">Calculator</h3>
       <div class="calc">
         <label class="ask"><span>Ask a ticket ({sellCurrency})</span>
-          <input class="input num" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value={askShown} oninput={e => (ask = e.currentTarget.value)} /></label>
+          <input class="input num" type="text" inputmode="decimal" use:decimal placeholder="0" value={askShown} oninput={e => (ask = e.currentTarget.value)} /></label>
         <div class="muted tiny meta"><span>{count || 1} tickets · viagogo pays {Math.round(keep * 1000) / 10}%</span><span>{v && v.fx && v.fx.day ? `rates of ${v.fx.day}${v.fx.ratesAt ? ` · ${v.fx.source ? v.fx.source + ' ' : ''}${P.fxStamp(v.fx.ratesAt)}` : ''}` : 'rates of today'}</span></div>
         <div class="res">
           <div><span class="muted tiny">You get a ticket</span><b class="num">{q && q.payoutL ? lek(q.payoutL) : '—'}</b></div>
@@ -824,7 +825,7 @@
   .link :global(svg) { flex: none; }
   .link:active { filter: brightness(.95); transform: scale(.98); }
 
-  .sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; border-radius: 16px; background: var(--soft); overflow: hidden; }
+  .sum { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; border-radius: 16px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
   .cell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 11px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
   .cell + .cell { border-left: 1px solid var(--line); }
   .cell .k { font-size: 11px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
@@ -841,11 +842,11 @@
 
   .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px; padding: 3px; border-radius: 11px; background: var(--softer); }
   .tabs button { min-height: 36px; border: 0; border-radius: 9px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; transition: background .2s, color .2s; }
-  .tabs button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .tabs button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
 
-  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px; border-radius: 12px; background: var(--soft); }
+  .status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); }
   .strong { font-weight: 650; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 14px; margin-top: 12px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 14px; margin-top: 12px; }
   .line { display: flex; align-items: center; justify-content: space-between; min-height: 52px; gap: 12px; }
   .line + .line { border-top: 1px solid var(--line); }
   .line input[type=checkbox] { width: 24px; height: 24px; accent-color: var(--accent); }
@@ -856,7 +857,7 @@
   }
   .line input.switch::after {
     content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
-    background: #fff; box-shadow: 0 1px 3px var(--shadow); transition: transform .2s;
+    background: #fff; transition: transform .2s;
   }
   .line input.switch:checked { background: var(--s-bought); }
   .line input.switch:checked::after { transform: translateX(20px); }
@@ -882,11 +883,11 @@
   .editor { display: grid; gap: 12px; }
   .editor.locked { opacity: .55; }
   .big-input { font-size: 18px; font-weight: 650; }
-  .line-card { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; border-radius: 12px; background: var(--soft); }
+  .line-card { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); }
   .line-card b { font-size: 18px; padding-right: 10px; }
   .seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 36px; padding: 0 4px; border: 0; border-radius: 9px; background: none; font: inherit; font-weight: 600; font-size: 13.5px; color: var(--muted); cursor: pointer; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .bad-text { color: var(--bad); margin: 0; }
   .confirm { display: grid; gap: 8px; padding: 14px; margin-top: 12px; border-radius: 12px; background: var(--accent-soft); }
   .confirm s { color: var(--muted); font-weight: 500; }
@@ -897,8 +898,9 @@
   .check { display: flex; align-items: center; gap: 10px; font-size: 15px; }
   .check input { width: 22px; height: 22px; accent-color: var(--accent); margin: 0; }
 
-  .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .tot { display: grid; gap: 2px; padding: 12px 10px; border-radius: 12px; background: var(--soft); min-width: 0; }
+  /* the totals: one strip, its cells split by lines */
+  .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tot { display: grid; gap: 2px; padding: 12px 10px; min-width: 0; align-content: start; box-shadow: -1px 0 0 var(--line); }
   .tot span { font-size: 12px; color: var(--muted); }
   .tot b { font-size: 16px; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tot small { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -906,7 +908,7 @@
   .tot.loss { background: var(--badbg); } .tot.loss span, .tot.loss b, .tot.loss small { color: var(--bad); }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 
-  .calc { display: grid; gap: 10px; padding: 14px; border-radius: 12px; background: var(--soft); }
+  .calc { display: grid; gap: 10px; padding: 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); }
   .ask { display: flex; align-items: center; gap: 10px; font-size: 15px; }
   .ask span { flex: 1; }
   .ask .input { width: 130px; text-align: right; font-size: 18px; font-weight: 650; }
@@ -915,7 +917,7 @@
   .res div { display: grid; gap: 2px; min-width: 0; }
   .res b { font-size: 15px; font-weight: 700; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
-  .targets { margin-top: 10px; border-radius: 12px; background: var(--soft); overflow: hidden; }
+  .targets { margin-top: 10px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
   .targets .th, .targets button { display: grid; grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: center; padding: 0 14px; }
   .targets .th { padding-top: 10px; padding-bottom: 6px; }
   .targets .th span:last-child, .targets button span { text-align: right; }
@@ -942,7 +944,7 @@
   .cat.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
   .lotline { display: grid; min-width: 0; text-align: left; }
   .lotline small { font-size: 12px; color: var(--muted); font-weight: 500; }
-  .nolot b { color: var(--s-low); }
+  .nolot b { color: var(--low); }   /* text: the readable amber, not the stripe one */
   .box.whose { padding: 10px 14px 12px; }
   .box.whose p { margin: 6px 0 0; }
   .linkish { border: 0; background: none; padding: 0; cursor: pointer; font: inherit; text-align: left; }

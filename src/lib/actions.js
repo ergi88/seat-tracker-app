@@ -1072,6 +1072,12 @@ const said = e => {
   throw err;
 };
 const problems = res => new Error(res.errors.join(' '));
+/* a database before event pictures (2026-12-23) has no image_url: said so */
+const noImageColumn = e => /image_url/i.test((e && e.message) || '') && /column|schema cache|PGRST204/i.test(((e && e.message) || '') + ' ' + ((e && e.code) || ''));
+const saidImage = e => {
+  if (noImageColumn(e)) throw new Error('Event pictures need supabase/schema.sql run again in Supabase.');
+  return said(e);
+};
 /* what the form sends, as SK.events.check takes it */
 function eventFields(fields, site) {
   const f = Object.assign({}, fields || {}, { site: site || null });
@@ -1157,9 +1163,11 @@ export async function createEvent(fields, opts = {}) {
   }, E.eventRow({
     venueId: f.venueId, kind: f.kind, details: res.details, titleAuto: !!f.titleAuto, startsOn: f.startsOn,
     startsTime: f.startsTime || '', status: res.status, links: res.links, ticketUrl: res.ticketUrl,
-    faceCurrency: res.faceCurrency, notes: f.notes || ''
+    faceCurrency: res.faceCurrency, notes: f.notes || '',
+    /* sent only when there is one: a database before pictures still makes events */
+    ...(res.imageUrl ? { imageUrl: res.imageUrl } : {})
   }));
-  const saved = await must(supa.from('events').insert([row]).select().single()).catch(said);
+  const saved = await must(supa.from('events').insert([row]).select().single()).catch(saidImage);
   const event = putEvent(saved);
   const moved = opts.confirmed ? await moveOnto(key, purchases) : null;
   return { event: moved && moved.total ? store.mirror.events[key] || event : event, warnings: res.warnings, moved };
@@ -1188,7 +1196,9 @@ export async function updateEvent(key, fields, opts = {}) {
   const changes = E.eventRow({
     venueId: f.venueId || null, kind: f.kind, details: res.details, startsOn: f.startsOn || '',
     startsTime: f.startsTime || '', status: res.status, links: res.links, ticketUrl: res.ticketUrl,
-    faceCurrency: res.faceCurrency, notes: f.notes || ''
+    faceCurrency: res.faceCurrency, notes: f.notes || '',
+    /* the picture only when it changed (a form without one leaves it be) */
+    ...(f.imageUrl !== undefined && res.imageUrl !== (ev.imageUrl || '') ? { imageUrl: res.imageUrl } : {})
   });
   if (!ev.site) {
     const venue = (m.venues || {})[f.venueId] || null;
@@ -1197,11 +1207,27 @@ export async function updateEvent(key, fields, opts = {}) {
     changes.date = E.dateText({ startsOn: f.startsOn, startsTime: f.startsTime });
     changes.extra = Object.assign({}, ev.extra, { info: U.splitEventTitle(res.title, { date: changes.date, venue: venue ? venue.name : '' }) });
   }
-  const saved = await must(supa.from('events').update(changes).eq('key', key).select().maybeSingle()).catch(said);
+  const saved = await must(supa.from('events').update(changes).eq('key', key).select().maybeSingle()).catch(saidImage);
   if (!saved) throw new Error('That event no longer exists.');
   const event = putEvent(saved);
   const moved = linking && opts.confirmed ? await moveOnto(key, purchases) : null;
   return { event: moved && moved.total ? store.mirror.events[key] || event : event, warnings: res.warnings, moved };
+}
+
+/* The event's picture alone (2026-12-23; the card's and the page's picture
+ * button): any picture's web address, or '' for its type's art. Anyone on the
+ * team sets it, on both kinds of event; checked as SK.events.imageCheck and
+ * the database check it. One that does not load still saves (the sheet warns).
+ * -> { event, warnings } */
+export async function setEventImage(key, url) {
+  me();
+  const ev = (store.mirror.events || {})[key];
+  if (!ev) throw new Error('That event no longer exists.');
+  const res = E.imageCheck(url);
+  if (res.errors.length) throw problems(res);
+  const saved = await must(supa.from('events').update(E.eventRow({ imageUrl: res.imageUrl })).eq('key', key).select().maybeSingle()).catch(saidImage);
+  if (!saved) throw new Error('That event no longer exists.');
+  return { event: putEvent(saved), warnings: res.warnings };
 }
 
 /* Delete an event nobody on the team has an open request, a lot, a listing
@@ -1755,15 +1781,17 @@ export async function deleteAccount(id) {
 }
 
 /* A purchase linked to a request makes it Bought once its purchases cover
- * its tickets, and gives it the price paid when it has none typed. */
+ * its tickets, and gives it what a ticket cost (its face value and its
+ * share of the fees, SK.profit.eachOf) when it has no price typed. */
 async function followRequest(requestId, purchase) {
   const r = requestId && store.mirror.requests[requestId];
   if (!r || r.userId !== me()) return;
   const got = Object.values(store.mirror.purchases || {}).filter(p => p.requestId === requestId).reduce((n, p) => n + p.qty, 0);
   const changes = {};
   if (got >= Number(r.qty) && !r.bought && !r.done) changes.bought = true;
-  if (purchase && Number(purchase.price) > 0 && !(Number(r.buyPrice) > 0)) {
-    changes.buyPrice = purchase.price;
+  const each = purchase ? SK.profit.eachOf(purchase) : null;
+  if (each > 0 && !(Number(r.buyPrice) > 0)) {
+    changes.buyPrice = each;
     changes.buyCurrency = purchase.currency;
   }
   if (Object.keys(changes).length) await updateRequest(requestId, changes);
@@ -1771,7 +1799,8 @@ async function followRequest(requestId, purchase) {
 
 /* The event's price list: one sector's price, shared with the team. An empty
  * amount takes it off the list (the site's own price shows again). */
-/* source: 'typed' (someone typed it) or 'learned' (afterPurchase, from a lot) */
+/* source: 'typed' (someone typed it: a lot's face value too, afterPurchase)
+ * or 'learned' (from what a lot cost, fees in: only rows from before 2026-12-24) */
 export async function setSectorPrice(eventKey, sectorId, amount, currency, source = 'typed') {
   me();
   const n = Math.round(Number(amount) * 100) / 100;
@@ -1831,14 +1860,38 @@ function spentOf(fields, p, tickets) {
   return { spent_all: autoSpentOf(store.mirror, p, tickets), spent_auto: true };
 }
 /* A database before Spent: an auto one is left out (it is worked out
- * anyway); a typed one cannot be kept, so it says what to do. */
+ * anyway); a typed one cannot be kept, so it says what to do. The same for
+ * a database before the fees (2026-12-24): none is left out, some cannot be. */
 async function withoutSpent(row, run) {
   try { return await run(row); } catch (e) {
-    if (!/spent_(all|auto)/i.test(String(e && e.message))) throw e;
+    const msg = String(e && e.message);
+    if (/\bfees\b/i.test(msg) && 'fees' in row) {
+      if (Number(row.fees) > 0) throw new Error('Run schema.sql again in Supabase: this database cannot keep a lot\'s fees yet.');
+      const { fees, ...rest } = row;
+      return withoutSpent(rest, run);
+    }
+    if (!/spent_(all|auto)/i.test(msg)) throw e;
     if (row.spent_auto === false) throw new Error('Run schema.sql again in Supabase: this database cannot keep what a lot cost in lek yet.');
     const { spent_all, spent_auto, ...rest } = row;
     return run(rest);
   }
+}
+
+/* The lot's face value and fees, from the sheet: fields.price (the face
+ * value, a ticket) and fields.paid (what the order came to, all its
+ * tickets; empty: no fees), both in its currency (SK.profit.lotMoney: a
+ * total under the face values is refused). No paid: fields.fees as given
+ * (savePurchase puts the lot's own there: a save that does not touch the
+ * money keeps its fees). */
+function moneyOf(fields, qty, currency) {
+  if (fields.paid === undefined) {
+    const price = Number(fields.price) > 0 ? round2(fields.price) : null;
+    const fees = Number(fields.fees) > 0 ? round2(fields.fees) : 0;
+    return { price, fees };
+  }
+  const m = SK.profit.lotMoney(fields.price, fields.paid, qty, currency);
+  if (m.problem) throw new Error(m.problem);
+  return { price: m.price, fees: m.fees };
 }
 
 /* where a lot's tickets went, cleaned: whole numbers above 0, no more than the lot */
@@ -1865,7 +1918,9 @@ function cleanAssigned(a, qty) {
     listings: clean(a && a.listings), sales: clean(a && a.sales),
     seats: text(a && a.seats, 80),
     notes: Object.fromEntries(Object.entries((a && a.notes) || {}).map(([k, t]) => [String(k), text(t, 80)]).filter(([, t]) => t).slice(0, 200)),
-    other
+    other,
+    /* a quick lot (lib/lots.js isQuick): kept a count by choice */
+    ...(a && a.quick === true ? { quick: true } : {})
   };
   const placed = [...Object.values(out.listings), ...Object.values(out.sales), ...other.map(x => x.qty)].reduce((n, q) => n + q, 0);
   if (placed > qty) throw new Error(`${placed} tickets are put on listings and sales or sold elsewhere, but the lot has ${qty}.`);
@@ -1892,10 +1947,9 @@ function purchaseRow(fields, userId, tickets) {
   const vgEventId = String(fields.vgEventId || '').replace(/\D/g, '');
   if (fields.eventKey && !store.mirror.events[fields.eventKey]) throw new Error('That event is no longer tracked.');
   if (!fields.eventKey && !vgEventId) throw new Error('Pick the event.');
-  const price = fields.price === '' || fields.price === null || fields.price === undefined || !(Number(fields.price) > 0)
-    ? null : Math.round(Number(fields.price) * 100) / 100;
   const qty = U.clampInt(fields.qty, 1, 1, 999);
   const currency = SK.profit.CURRENCIES.includes(fields.currency) ? fields.currency : 'ALL';
+  const { price, fees } = moneyOf(fields, qty, currency);
   const boughtOn = DATE.test(fields.boughtOn || '') ? fields.boughtOn : new Date().toISOString().slice(0, 10);
   return Object.assign({
     account_id: account.id,
@@ -1907,23 +1961,25 @@ function purchaseRow(fields, userId, tickets) {
     sector_id: fields.eventKey && fields.sectorId ? String(fields.sectorId) : null,
     qty,
     price,
+    fees,
     currency,
     bought_on: boughtOn,
     order_ref: String(fields.orderRef || '').trim(),
     notes: String(fields.notes || '').trim(),
     assigned: cleanAssigned(fields.assigned, qty)
-  }, boughtFromOf(fields, fields.eventKey ? store.mirror.events[fields.eventKey] : null, userId), spentOf(fields, { price, currency, qty, boughtOn }, tickets),
+  }, boughtFromOf(fields, fields.eventKey ? store.mirror.events[fields.eventKey] : null, userId), spentOf(fields, { price, fees, currency, qty, boughtOn }, tickets),
   expectRowOf(fields));
 }
 
-/* after a lot is saved: the price list learns its price, its request follows it */
+/* after a lot is saved: an empty price list takes its face value (as typed:
+ * it is one, 2026-12-24), its request follows it */
 async function afterPurchase(p, before) {
   if (p.eventKey && p.sectorId && p.price > 0 && !((store.mirror.sectorPrices || {})[p.eventKey] || {})[p.sectorId]) {
     const ev = store.mirror.events[p.eventKey];
     const sec = ev && (ev.sectors || []).find(s => String(s.id) === p.sectorId);
     const summary = ((store.mirror.scanMeta[p.eventKey] || {})[p.sectorId] || {}).summary;
     if (sec && !SK.profit.buyPriceOf({ site: ev.site, event: ev, sector: sec, summary })) {
-      await setSectorPrice(p.eventKey, p.sectorId, p.price, p.currency, 'learned').catch(() => {});
+      await setSectorPrice(p.eventKey, p.sectorId, p.price, p.currency, 'typed').catch(() => {});
     }
   }
   await followRequest(p.requestId, p);
@@ -1944,6 +2000,8 @@ export async function savePurchase(fields) {
     const a = Object.assign({}, fields.assigned, { listings: {}, sales: {} });
     fields = Object.assign({}, fields, { qty: own.length, assigned: a });
   }
+  /* a save without the money boxes keeps the lot's fees */
+  if (before && fields.paid === undefined && fields.fees === undefined) fields = Object.assign({}, fields, { fees: before.fees });
   const row = purchaseRow(fields, userId, own);
   const id = fields.id || U.newId('p');
   const saved = await withoutSpent(row, r => (fields.id
@@ -1952,10 +2010,20 @@ export async function savePurchase(fields) {
   if (!saved) throw new Error('That lot no longer exists.');
   const p = toPurchase(saved);
   store.mutate(m => { (m.purchases = m.purchases || {})[p.id] = p; });
+  await followFace(p, own);
   await afterPurchase(p, before);
   /* shared tickets sold elsewhere: every teammate in on them hears at once */
   if (own.some(t => t.shareId) && p.assigned.other.length) await pushSharedSold().catch(e => console.warn('[seat-tracker] shared sale push:', e.message));
   return p;
+}
+
+/* One face value for a lot: its tickets take the lot's (they keep it to
+ * show; what they cost is the lot's, SK.profit.eachOf) */
+async function followFace(p, own) {
+  const off = (own || []).filter(t => (Number(t.price) || null) !== (p.price || null) || t.currency !== p.currency);
+  if (!off.length) return;
+  const rows = await must(supa.from('tickets').update({ price: p.price, currency: p.currency }).in('id', off.map(t => t.id)).select()).catch(() => null);
+  if (rows) store.mutate(m => { for (const r of rows) (m.tickets = m.tickets || {})[r.id] = toTicket(r); });
 }
 
 /* A lot's Spent alone: what the bank charged (typed), or back to auto
@@ -2169,11 +2237,14 @@ export async function createTicketLot(fields, pages) {
   const list = (pages || []).filter(x => x && x.bytes && x.bytes.length);
   if (!list.length) throw new Error('No tickets to save: keep at least one page.');
   checkSerials(list, userId);
+  /* the face value typed on the sheet, else the pages' prices' average */
   const priced = list.filter(x => Number(x.price) > 0);
   const curs = [...new Set(priced.map(x => (SK.profit.CURRENCIES.includes(x.currency) ? x.currency : 'ALL')))];
-  const price = priced.length && curs.length === 1 ? Math.round(priced.reduce((n, x) => n + Number(x.price), 0) / priced.length * 100) / 100 : null;
-  const row = purchaseRow(Object.assign({}, fields, { qty: list.length, price, currency: curs.length === 1 ? curs[0] : fields.currency, assigned: {} }), userId,
-    list.map(x => ({ price: x.price, currency: x.currency })));
+  const typed = Number(fields.price) > 0;
+  const price = typed ? fields.price
+    : priced.length && curs.length === 1 ? Math.round(priced.reduce((n, x) => n + Number(x.price), 0) / priced.length * 100) / 100 : null;
+  const currency = typed || curs.length !== 1 ? fields.currency : curs[0];
+  const row = purchaseRow(Object.assign({}, fields, { qty: list.length, price, currency, assigned: {} }), userId, list.map(() => ({})));
   const id = U.newId('p');
   const saved = await withoutSpent(row, r => must(supa.from('purchases').insert([Object.assign({ id, user_id: userId }, r)]).select().single())).catch(needSchema);
   const p = toPurchase(saved);
@@ -2754,6 +2825,29 @@ export async function ticketFile(id) {
   const blob = await must(supa.storage.from('tickets').download(t.filePath));
   const name = `ticket-${(t.serial || t.seat || t.id).replace(/[^A-Za-z0-9]+/g, '-')}.pdf`;
   return new File([blob], name, { type: 'application/pdf' });
+}
+
+/* Several tickets' PDFs at once (a lot saved as one file), in the order
+ * given, a few at a time; a ticket with no PDF is left out and counted.
+ * One that fails to come stops it all, so no file is ever short a ticket.
+ * -> { files: [{ id, bytes }], none: [ticket id] } */
+export async function ticketPdfs(ids) {
+  const tix = ids.map(id => ticketFor(id));
+  const none = tix.filter(t => !t.filePath).map(t => t.id);
+  const want = tix.filter(t => t.filePath);
+  const files = new Array(want.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < want.length) {
+      const i = next++;
+      const t = want[i];
+      const blob = await must(supa.storage.from('tickets').download(t.filePath))
+        .catch(e => { throw new Error(`The PDF of ${ticketLabel(t)} could not be fetched: ${e.message}`); });
+      files[i] = { id: t.id, bytes: new Uint8Array(await blob.arrayBuffer()) };
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, want.length) }, worker));
+  return { files, none };
 }
 
 /* ---------------- after each sync ------------------------------------

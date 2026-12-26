@@ -1,4 +1,5 @@
 <script>
+  import { decimal } from '../lib/decimal.js';
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
@@ -111,13 +112,16 @@
 
   /* where a section's top sits once the strip has stuck: just under it */
   function line() {
-    return scroller.getBoundingClientRect().top + parseFloat(getComputedStyle(strip).top) + strip.offsetHeight;
+    const cs = getComputedStyle(strip);
+    const top = scroller.getBoundingClientRect().top + parseFloat(cs.top);
+    /* on a wide page the strip is a list beside the sections: it covers none of them */
+    return cs.flexDirection === 'column' ? top : top + strip.offsetHeight;
   }
   function setActive(k) {
     if (active === k) return;
     active = k;
     const b = strip && strip.querySelector(`[data-k="${k}"]`);
-    if (b) strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
+    if (b && getComputedStyle(strip).flexDirection !== 'column') strip.scrollTo({ left: b.offsetLeft - (strip.clientWidth - b.offsetWidth) / 2, behavior: 'smooth' });
   }
   function spy() {
     if (!scroller || !strip || performance.now() < lockUntil) return;
@@ -150,8 +154,10 @@
   });
 </script>
 
-<Page title="Settings" back={() => router.back('#/')} refresh={false}>
+<Page title="Settings" back={() => router.back('#/')} refresh={false} wide>
   {#if s}
+  <!-- a wide page: the sections' list on the left, the sections beside it -->
+  <div class="set">
     <!-- one tab per section; it follows the scroll, and a tap scrolls to its section -->
     <nav class="tabs" bind:this={strip} aria-label="Settings sections">
       {#each SECTIONS as t (t.key)}
@@ -159,6 +165,7 @@
       {/each}
     </nav>
 
+    <div class="secs">
     <section class="sec you" id="s-you">
       <header class="sec-head"><span class="sec-icon"><Icon name="user" size={20} /></span><span><h2>You</h2><p>Your name, how the app looks, and defaults for new requests</p></span></header>
       <h3 class="section-title">Profile</h3>
@@ -265,7 +272,7 @@
                 {#each PW.EVERY_CHOICES as n (n)}<option value={String(n)}>{n} min</option>{/each}
               </select></label>
             <label class="field" title="How far below the competitor's shown price the suggested price should show"><span>Gap</span>
-              <input class="input num" type="number" inputmode="decimal" min="0" step="any" value={pw.settings.gap} onchange={e => savePwNumber('gap', e.currentTarget.value)} disabled={!store.online} /></label>
+              <input class="input num" type="text" inputmode="decimal" use:decimal value={pw.settings.gap} onchange={e => savePwNumber('gap', e.currentTarget.value)} disabled={!store.online} /></label>
             <label class="field" title="The most one Update price may lower a listing. A bigger drop gets no Update button"><span>Max drop per update %</span>
               <input class="input num" type="number" inputmode="numeric" min="1" max="25" value={Math.round(pw.settings.maxDrop * 100)} onchange={e => savePwNumber('maxDrop', e.currentTarget.value)} disabled={!store.online} /></label>
           </div>
@@ -297,6 +304,14 @@
         <a class="row" href={href.accounts()}>
           <span class="grow"><span class="title">Buying accounts</span>
             <span class="sub">{v.accounts.length ? `${v.accounts.length} saved · only you see them` : 'Save the emails you buy tickets with'}</span></span>
+          <Icon name="chev" size={18} />
+        </a>
+      </div>
+      <h3 class="section-title">Ticket PDFs</h3>
+      <div class="group">
+        <a class="row" href={href.pdf()}>
+          <span class="grow"><span class="title">PDF tools</span>
+            <span class="sub">Merge pages from several PDFs into one, or split a PDF into several files</span></span>
           <Icon name="chev" size={18} />
         </a>
       </div>
@@ -342,9 +357,9 @@
       <div class="group pad">
         <div class="limits">
           <label class="field"><span>Default margin %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="100" step="0.5" value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="text" inputmode="decimal" use:decimal value={pctOf(s.vgScore.margin)} onchange={e => saveScore('margin', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>viagogo cut %</span>
-            <input class="input num" type="number" inputmode="decimal" min="0" max="50" step="0.5" value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
+            <input class="input num" type="text" inputmode="decimal" use:decimal value={pctOf(s.vgScore.cut)} onchange={e => saveScore('cut', e.currentTarget.value, 'pct')} /></label>
           <label class="field"><span>Profit weight</span>
             <input class="input num" type="number" inputmode="numeric" min="0" max="20" value={s.vgScore.adjProfit} onchange={e => saveScore('adjProfit', e.currentTarget.value)} /></label>
           <label class="field"><span>Demand weight</span>
@@ -405,7 +420,8 @@
       <button class="btn block danger out" onclick={signOut}>Sign out</button>
       <p class="muted tiny center">Seat Tracker app {__APP_VERSION__} · shared code from extension {SK.config.version}</p>
     </section>
-
+    </div>
+  </div>
   {/if}
 </Page>
 
@@ -415,7 +431,7 @@
   .seg { display: grid; grid-template-columns: repeat(3, 1fr); padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
   .seg.two-way { grid-template-columns: 1fr 1fr; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
   .head { min-height: 36px; font-size: 12px; color: var(--muted); font-weight: 600; }
   .col { width: 52px; text-align: center; flex: none; }
@@ -442,7 +458,7 @@
   a.row { color: inherit; }
   .tabs button {
     flex: none; min-height: 36px; padding: 0 16px; border: 0; border-radius: 99px;
-    background: var(--panel); box-shadow: 0 1px 0 var(--line); color: var(--ink);
+    background: var(--panel); border: 1px solid var(--line); color: var(--ink);
     font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; transition: background .2s, color .2s;
   }
   .tabs button.on { background: var(--ink); color: var(--bg); box-shadow: none; }
@@ -460,4 +476,29 @@
   .sec-head p { margin: 1px 0 0; font-size: 13.5px; color: var(--muted); }
   .sec :global(.section-title) { margin-top: 18px; }
   .limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+  /* with the sidebar the top bar no longer floats over the page: the strip sticks to the top, inside the gutter */
+  @media (min-width: 768px) {
+    .tabs { top: 0; margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; background: var(--bg); }
+  }
+  /* a wide page: the list of sections stays on the left; in each section a
+   * setting's name is on the left and its controls on the right */
+  .secs { min-width: 0; }
+  @container page (min-width: 900px) {
+    .set { display: grid; grid-template-columns: 180px minmax(0, 980px); gap: 0 40px; justify-content: center; align-items: start; }
+    .tabs {
+      top: 12px; flex-direction: column; gap: 2px; overflow: visible;
+      margin: 26px 0 0; padding: 0; background: none; border: 0;
+      -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .tabs button { text-align: left; border: 0; border-radius: var(--r); background: none; color: var(--muted); padding: 0 12px; min-height: 40px; font-size: 14.5px; }
+    .tabs button:hover { background: var(--hover); color: var(--ink); }
+    .tabs button.on { background: var(--selected); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent); }
+    .sec { display: grid; grid-template-columns: 200px minmax(0, 1fr); column-gap: 32px; align-items: start; scroll-margin-top: 12px; }
+    .sec > :global(*) { grid-column: 2; min-width: 0; }
+    .sec > .sec-head { grid-column: 1 / -1; margin-bottom: 8px; }
+    .sec > :global(.section-title) { grid-column: 1; margin-top: 18px; padding-top: 12px; line-height: 1.35; }
+    .sec > :global(.section-title) + :global(*) { margin-top: 18px; }
+    .sec > :global(.hint), .sec > :global(p) { margin-top: 8px; }
+  }
 </style>

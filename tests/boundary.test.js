@@ -63,7 +63,9 @@
  * Sync listings (2026-12-22, the extension's core/listingsync.js): the jobs
  * (listing_syncs) are never written straight; a press goes through
  * request_listing_sync, from lib/actions.js alone; only your PCs move a job
- * on (set_listing_sync). */
+ * on (set_listing_sync).
+ * Venue maps (2026-12-23, docs/plans/venue-maps.md in the extension): the
+ * drawings (venue_maps) are read only; they come from the SQL editor. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -85,7 +87,7 @@ const NEVER = ['scans', 'leases', 'event_health', 'catalog', 'catalog_sites', 'd
   'shares', 'shared_lots', 'shared_tickets', 'shared_links', 'shared_listings', 'shared_sales', 'shared_reservations',
   'vg_scans', 'vg_scan_days', 'vg_scan_enrolled', 'platform_layouts', 'platform_event_layouts',
   'handovers', 'handover_items', 'held_lots', 'held_tickets', 'held_links', 'held_listings', 'held_sales',
-  'transfers', 'transfer_offers', 'section_names', 'price_comparisons', 'price_updates', 'last_sale_asks', 'listing_syncs'];
+  'transfers', 'transfer_offers', 'section_names', 'price_comparisons', 'price_updates', 'last_sale_asks', 'listing_syncs', 'venue_maps'];
 const WRITE = /\.(insert|update|upsert|delete)\(/;
 const ACTIONS = join('src', 'lib', 'actions.js');
 

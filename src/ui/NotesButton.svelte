@@ -22,12 +22,14 @@
     bottom: calc(var(--tabbar-h) + var(--safe-b) + 14px);
     width: 52px; height: 52px; border-radius: 50%; border: 0;
     display: grid; place-items: center;
-    background: var(--accent); color: #fff; box-shadow: 0 4px 14px rgba(0, 0, 0, .22);
+    background: var(--accent); color: #fff; border: 2px solid var(--bg);
   }
+  /* tablets and up: Notes is in the sidebar */
+  @media (min-width: 768px) { .notes-fab { display: none; } }
   .notes-fab.low { bottom: calc(var(--safe-b) + 14px); }
   .notes-fab:active { transform: scale(.96); }
   .count {
-    position: absolute; top: -3px; right: -3px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px;
-    background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; line-height: 20px; text-align: center;
+    position: absolute; top: -3px; right: -3px; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px;
+    background: var(--bad); color: #fff; border: 2px solid var(--bg); font-size: 12px; font-weight: 700; line-height: 18px; text-align: center;
   }
 </style>

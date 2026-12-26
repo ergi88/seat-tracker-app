@@ -19,7 +19,8 @@
    * here and count as sold.
    *
    * A lot of tickets lists its tickets instead, each with its status
-   * (core/stages.js) and its PDF: view, share, save, replace. Tick some to
+   * (core/stages.js) and its PDF: view, share, save, replace; Save all PDFs
+   * saves every ticket of the lot as one PDF file. Tick some to
    * put them on a listing, mark them sold in a sale, or sold outside
    * viagogo. Tap one for its details, where its status can also be set by
    * hand (it holds until the facts change) and how it comes (a PDF, or a
@@ -27,19 +28,32 @@
    *
    * A new lot made here (no PDF yet) has its tickets at once, each waiting
    * for its PDF or its transfer; Upload PDF then fills them in, all or some.
+   * Its boxes fill each other (lib/tickets.js): one seat in Seats becomes
+   * the run of its tickets ("20" for 5: "20-24", kept up with Tickets until
+   * you edit it), a run typed sets Tickets (until you set it), the line
+   * under Seats says what each ticket gets, and the Sector picks its one
+   * open request (until you pick one). A seat saved on a ticket offers to
+   * fill the blank seats right after it (Fill the rest). One order number
+   * covers the whole lot: tickets from two orders are two lots.
    * Edit can add or drop tickets (only ones with nothing on them). A lot
    * still counted (from before) can get its PDF (Upload PDF) or its tickets
    * now (Make tickets); a frozen one (from before tickets) only shows, and
    * can be deleted.
    *
-   * Spent (L) is what the bank charged for the lot, in lek: auto at the
-   * rate of the day it was bought until you type the real charge (in the
-   * form, or straight on the lot's Spent line, frozen lots too). A sale
-   * outside viagogo keeps what it brought in lek the same way (Received). */
+   * Its money, apart (2026-12-24): Face value (one ticket, one for the lot)
+   * and Paid (what the order came to, fees in), in its currency: the fees
+   * and what a ticket cost are worked out (SK.profit.lotMoney). Spent (L) is
+   * what the bank charged for the lot, in lek: auto, the total paid at the
+   * rate of the day it was bought, until you type the real charge (in the
+   * form, or straight on the lot's Spent line, frozen lots too), which beats
+   * any rate. A sale outside viagogo keeps what it brought in lek the same
+   * way (Received). */
+  import { decimal } from '../lib/decimal.js';
   import Sheet from '../ui/Sheet.svelte';
   import Stepper from '../ui/Stepper.svelte';
   import Icon from '../ui/Icon.svelte';
   import SpentField from '../ui/SpentField.svelte';
+  import PaidField from '../ui/PaidField.svelte';
   import ExpectField from '../ui/ExpectField.svelte';
   import ReviewCard from '../ui/ReviewCard.svelte';
   import StatusPill from '../ui/StatusPill.svelte';
@@ -53,8 +67,8 @@
   import { savePurchase, saveLotSpent, deletePurchase, saveAccount, linkTickets, unlinkTicket, setTicketSale, updateTicket, replaceTicketPdf, deleteTicket, setTicketPin,
     makeTickets, setLotSize, setTicketDelivery, setReceived, addStubhubListing, saveShare, dropShare, sellSharedElsewhere, unsellSharedElsewhere, setWhose, saveLotExpect } from '../lib/actions.js';
   import ShareCard from '../ui/ShareCard.svelte';
-  import { isReceived } from '../lib/tickets.js';
-  import { viewTicket, downloadTicket, shareTicket, bytesOf } from '../lib/ticketfile.js';
+  import { isReceived, blankTickets, noteSeats, seatRun, restSeats } from '../lib/tickets.js';
+  import { viewTicket, downloadTicket, downloadLotPdf, shareTicket, bytesOf } from '../lib/ticketfile.js';
   import { splitPages } from '../lib/ticketpdf.js';
   import { buysOf, autoSpentOf, lekOn } from '../lib/model.js';
   import { assignedOf, placedOf, expectLocked } from '../lib/lots.js';
@@ -99,6 +113,8 @@
   /* a saved lot opens read-only; Edit shows the form */
   let editing = $state(!id);
   const fromP = x => ({ accountId: x.accountId, qty: x.qty, sectorId: x.sectorId || '', section: x.section || '', requestId: x.requestId || '', price: x.price ?? '',
+    /* Paid: empty while the lot has no fees (it stands as face value × tickets) */
+    paid: Number(x.fees) > 0 && P.paidOf(x) !== null ? String(P.paidOf(x)) : '',
     currency: x.currency, boughtOn: x.boughtOn, boughtFrom: x.boughtFrom || '', orderRef: x.orderRef, notes: x.notes, assigned: assignedOf(x),
     spentAll: x.spentAuto === false ? x.spentAll : null, spentAuto: x.spentAuto !== false });
   function startEdit() { f = fromP(p); priceAuto = false; allSales = false; editing = true; }
@@ -106,6 +122,8 @@
     if (f || !v || !gkey || (!ev && !g)) return;
     if (p) { f = fromP(p); return; }
     const r = requestId ? v.requests.find(x => x.id === requestId) : null;
+    requestPicked = !!r;
+    qtyTyped = !!(listing0 || sale0);
     f = {
       accountId: ev && ev.buys.next ? ev.buys.next.account.id : (rows[0] ? rows[0].account.id : ''),
       qty: r ? Math.max(1, Number(r.qty) - (r.purchased || 0)) : 1,
@@ -113,6 +131,7 @@
       section: '',
       requestId: r ? r.id : '',
       price: r && r.buy ? r.buy.amount : '',
+      paid: '',
       currency: (r && r.buy && r.buy.currency) || (ev ? ev.priceCurrency : 'ALL'),
       boughtOn: new Date().toISOString().slice(0, 10), orderRef: '', notes: '',
       /* Bought on: the event's ticket site, else where you bought last */
@@ -153,11 +172,15 @@
     const pr = priceOfSector(f.sectorId);
     if (pr) { f.price = pr.amount; f.currency = pr.currency; priceAuto = true; }
   }
-  function pickSector(sid) { f.sectorId = sid; fillPrice(); }
+  function pickSector(sid) { f.sectorId = sid; fillPrice(); autoRequest(); }
   const typedPrice = val => { f.price = val; priceAuto = val === ''; };
 
   /* picking a request brings its sector and price along */
   function pickRequest(rid) {
+    requestPicked = true;
+    takeRequest(rid);
+  }
+  function takeRequest(rid) {
     f.requestId = rid;
     const r = requests.find(x => x.id === rid);
     if (!r) return;
@@ -165,6 +188,51 @@
     if ((priceAuto || f.price === '') && r.buy) { f.price = r.buy.amount; f.currency = r.buy.currency || f.currency; priceAuto = true; }
     else fillPrice();
   }
+
+  /* ---- autofill, a new lot: what its boxes work out from each other ---- */
+  let requestPicked = $state(false);         // a request picked by hand (or the lot opened from one)
+  let qtyTyped = $state(false);              // Tickets set by hand (or by the listing or sale it came from)
+  let seatsRun = $state(null);               // Seats rewritten as a run: { row, start }, until you edit it
+  /* the sector picks its one open request */
+  function autoRequest() {
+    if (p || requestPicked) return;
+    const here = f.sectorId ? requests.filter(r => String(r.sec) === String(f.sectorId) && !r.done && !r.bought) : [];
+    if (here.length === 1) takeRequest(here[0].id);
+    else f.requestId = '';
+  }
+  const runBase = () => (seatsRun ? `${seatsRun.row ? `row ${seatsRun.row}, ` : ''}${seatsRun.start}` : noteSeats(f.assigned.seats).length === 1 ? f.assigned.seats : null);
+  /* Seats as a run of n from its one seat ("20" for 5: "20-24") */
+  function runSeats(n) {
+    const base = runBase();
+    if (base === null) return false;
+    const r = seatRun(base, n);
+    if (r) { f.assigned.seats = r.text; seatsRun = { row: r.row, start: r.start }; }
+    else if (seatsRun) f.assigned.seats = base;
+    return !!r;
+  }
+  function setQty(n) {
+    f.qty = n;
+    if (p) return;
+    qtyTyped = true;
+    runSeats(n);
+  }
+  function typeSeats(val) { f.assigned.seats = val; seatsRun = null; }
+  /* Seats left: one seat becomes the run; a run of another size sets Tickets */
+  function seatsDone() {
+    if (p) return;
+    if (runSeats(Number(f.qty))) return;
+    const n = noteSeats(f.assigned.seats).length;
+    if (n > 1 && n !== Number(f.qty) && !qtyTyped) f.qty = n;
+  }
+  /* what each ticket gets from Seats (lib/tickets.js blankTickets) */
+  const seatsSay = $derived.by(() => {
+    if (!f || (p && isTickets) || !String(f.assigned.seats || '').trim()) return null;
+    const n = Number(f.qty) || 0;
+    const list = blankTickets(n, f.assigned.seats);
+    if (!list.some(x => x.seat)) return { ok: false, text: `It doesn't name ${plural(n, 'seat')}: the tickets' seats stay blank, to fill one by one or from the PDF.` };
+    const rows = [...new Set(list.map(x => x.row))];
+    return { ok: true, text: `Tickets get: ${rows.length === 1 ? `${rows[0] ? `row ${rows[0]} · ` : ''}${n > 1 ? 'seats' : 'seat'} ${list.map(x => x.seat).join(', ')}` : list.map(x => `R${x.row} S${x.seat}`).join(', ')}` };
+  });
 
   /* what the picked account would hold for this event after this lot */
   const acct = $derived(f ? rows.find(r => r.account.id === f.accountId) || null : null);
@@ -178,11 +246,14 @@
 
   /* ---- Spent (L): what the bank charged ---- */
   const lotTickets = $derived(lotOf && lotOf.kind === 'tickets' ? lotOf.tickets.map(e => e.ticket) : []);
-  /* the lot's price in its own currency, all tickets: for the rate shown */
-  const foreignOf = (price, qty) => (lotTickets.length ? lotTickets.reduce((n, t) => n + (Number(t.price) > 0 ? Number(t.price) : Number(price) || 0), 0) : (Number(price) || 0) * (Number(qty) || 0));
-  /* while auto: the lot at the rate of the day it was bought, as the save works it out */
-  const formAutoL = $derived(f ? autoSpentOf(store.mirror, { price: f.price, currency: f.currency, qty: f.qty, boughtOn: f.boughtOn }, lotTickets) : null);
+  /* the form's money: face value and Paid -> face value, fees, the order's total */
+  const formMoney = $derived(f ? P.lotMoney(f.price, f.paid, f.qty, f.currency) : null);
+  /* while auto: the order's total at the rate of the day it was bought, as the save works it out */
+  const formAutoL = $derived(f ? autoSpentOf(store.mirror, { price: formMoney.price, fees: formMoney.fees, currency: f.currency, qty: f.qty, boughtOn: f.boughtOn }, []) : null);
   const viewAutoL = $derived(p ? autoSpentOf(store.mirror, p, lotTickets) : null);
+  /* the lot's money as it is: its face value, fees, the order's total and a ticket, in its currency */
+  const viewMoney = $derived(p && lotOf ? { price: Number(p.price) > 0 ? Number(p.price) : null, fees: Number(p.fees) || 0, each: lotOf.paidEach,
+    paid: P.paidOf({ price: p.price, fees: p.fees, qty: lotOf.held ? p.qty : lotOf.qty }) } : null);
   /* straight on the lot's Spent line (a frozen lot's too) */
   let spending = $state(false);
   let sp = $state(null);
@@ -306,6 +377,8 @@
   /* Received (L): what the sale brought in lek, all its tickets: typed, else
    * its price at the rate of the day it sold */
   const sellAutoL = $derived(sell ? lekOn(store.mirror, Number(sell.price) * Number(sell.qty), sell.currency, sell.on) : null);
+  /* the box is text (a comma works), the lot keeps a number: null when empty */
+  const sellPrice = () => (sell.price === '' || sell.price == null || !Number.isFinite(Number(sell.price)) ? null : Number(sell.price));
   const sellLek = () => (Number(sell.lek) > 0 ? { lek: Number(sell.lek), lekAuto: false } : { lek: sellAutoL, lekAuto: true });
   async function saveSell() {
     const q = Number(sell.qty) || 0;
@@ -325,7 +398,7 @@
       /* the ticked tickets (else the first not sold); the ones listed say so */
       const took = sellable.slice(0, q);
       const oid = 'o' + Date.now().toString(36);
-      a.other.push(Object.assign({ id: oid, qty: took.length, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where,
+      a.other.push(Object.assign({ id: oid, qty: took.length, price: sellPrice(), currency: sell.currency, on: sell.on, where: sell.where,
         seats: sell.seats || took.map(e => e.ticket.seat).filter(Boolean).join(', '), tickets: took.map(e => e.ticket.id) }, sellLek()));
       const listed = took.filter(e => e.listings.length).length;
       if (await persist(a, `${plural(took.length, 'ticket')} sold${listed ? ': take them off their listing too' : ''}`)) { selling = false; chosen = new Set(); flashRow('o:' + oid); }
@@ -343,7 +416,7 @@
       off.push(`${d} off #${String(o.listing.id).slice(-5)}`);
     }
     const oid = 'o' + Date.now().toString(36);
-    a.other.push(Object.assign({ id: oid, qty: q, price: sell.price, currency: sell.currency, on: sell.on, where: sell.where, seats: sell.seats }, sellLek()));
+    a.other.push(Object.assign({ id: oid, qty: q, price: sellPrice(), currency: sell.currency, on: sell.on, where: sell.where, seats: sell.seats }, sellLek()));
     if (await persist(a, `${plural(q, 'ticket')} sold${off.length ? ` · ${off.join(', ')}: take them off viagogo too` : ''}`)) { selling = false; flashRow('o:' + oid); }
   }
   async function takeSale(e) {
@@ -469,13 +542,29 @@
     if (n !== undefined) chosen = new Set();
   }
   function openEdit(t) {
+    fillRest = null;
     if (panel === 'edit:' + t.id) { panel = ''; return; }
-    td = { sectorText: t.sectorText, row: t.row, seat: t.seat, serial: t.serial, price: t.price ?? '', currency: t.currency };
+    /* its price is the lot's face value (one for the lot: Edit changes it) */
+    td = { sectorText: t.sectorText, row: t.row, seat: t.seat, serial: t.serial };
     panel = 'edit:' + t.id;
   }
   async function saveTicket(t) {
     const ok = await run(() => updateTicket(t.id, td), 'Ticket saved');
-    if (ok !== undefined) panel = '';
+    if (ok !== undefined) {
+      panel = '';
+      /* Fill the rest: the blank seats right after it, on from its seat */
+      const list = lotOf ? restSeats(lotOf.tickets.map(e => e.ticket), ok.id) : [];
+      fillRest = list.length ? { after: ok.seat, list } : null;
+    }
+  }
+  let fillRest = $state(null);               // { after: seat, list: [{ id, seat, row }] }
+  async function fillTheRest() {
+    const list = fillRest.list;
+    const n = await run(async () => {
+      for (const x of list) await updateTicket(x.id, x.row ? { seat: x.seat, row: x.row } : { seat: x.seat });
+      return list.length;
+    }, k => `${plural(k, 'seat')} filled in`);
+    if (n !== undefined) fillRest = null;
   }
   /* a status set by hand, over the worked-out one (null, or that one: back to it) */
   function pinTo(e, k) {
@@ -517,6 +606,16 @@
     else if (how === 'saved') store.toast('Saved to the phone: it cannot share files from here.');
   }
   const uploadPdf = () => router.swapSheet({ kind: 'newlot', purchaseId: p.id });
+  /* every ticket's PDF in the lot, in page order, as one file */
+  const withPdf = $derived(isTickets ? lotOf.tickets.filter(e => e.ticket.filePath).length : 0);
+  let savingAll = $state(false);
+  async function saveAll() {
+    savingAll = true;
+    const title = [evName, p.section || (lotOf.tickets.find(e => e.ticket.sectorText) || { ticket: {} }).ticket.sectorText, p.orderRef].filter(Boolean).join(' ');
+    const r = await run(() => downloadLotPdf(lotOf.tickets.map(e => e.ticket.id), title));
+    savingAll = false;
+    if (r) store.toast(`Saved ${plural(r.saved, 'ticket')} as one PDF${r.none ? ` · ${r.none} with no PDF left out` : ''}`);
+  }
 
   /* ---------------- shared with teammates ----------------
    * The buyer ticks tickets (or the whole lot) and shares them: each one's
@@ -694,13 +793,13 @@
         {#if isTickets}<p class="tiny muted pad">{chosenE.length ? 'The ticked tickets' : 'The first tickets not sold'}{sellable.slice(0, sell.qty).some(e => e.listings.length) ? ', listed: take them off their listing too' : ''}.</p>
         {:else if sell.qty > freeRoom}<p class="tiny muted pad">{plural(sell.qty - freeRoom, 'ticket')} come off this lot's viagogo listing: take them off viagogo too.</p>{/if}
         <div class="two">
-          <label class="field"><span>Got a ticket</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={sell.price} placeholder="—" /></label>
+          <label class="field"><span>Got a ticket</span><input class="input num" type="text" inputmode="decimal" use:decimal bind:value={sell.price} placeholder="—" /></label>
           <label class="field"><span>Currency</span><select class="input" bind:value={sell.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
           <label class="field"><span>Where</span><input class="input" bind:value={sell.where} autocomplete="off" placeholder="cash, a friend, a site" /></label>
           <label class="field"><span>Seats</span><input class="input" bind:value={sell.seats} autocomplete="off" placeholder={x.seats || 'e.g. 10-15'} /></label>
           <label class="field"><span>Sold on</span><input class="input" type="date" bind:value={sell.on} /></label>
           <label class="field"><span>Received (L){Number(sell.lek) > 0 ? '' : sellAutoL !== null ? ' · auto' : ''}</span>
-            <input class="input num auto" type="number" inputmode="decimal" min="0" step="any" bind:value={sell.lek}
+            <input class="input num auto" type="text" inputmode="decimal" use:decimal bind:value={sell.lek}
               placeholder={sellAutoL !== null ? String(Math.round(sellAutoL)) : 'all its tickets'} /></label>
         </div>
         {#if sell.currency !== 'ALL'}<p class="tiny muted pad">Received: the lek it brought, all its tickets. Left as it is, it is the price at the rate of the day it sold; type what you really got.</p>{/if}
@@ -733,12 +832,19 @@
         <button class="line link" onclick={openTransfer} disabled={busy}><span>Transfer</span>
           <b class="ell">{offer ? `waiting for ${nameOfUser(offer.toUser)} · ${plural(offer.tickets, 'ticket')}` : 'to a teammate'}<Icon name="chev" size={16} /></b></button>
       {/if}
-      <div class="line"><span>Paid</span><b class="num">{Number(p.price) > 0 ? `${money(p.price, p.currency)} each` : x.each !== null ? `${lek(x.each)} each (price list)` : 'no price'}</b></div>
+      {#if viewMoney && viewMoney.each !== null}
+        <div class="line"><span>Face value</span><b class="num">{viewMoney.price ? `${money(viewMoney.price, p.currency)} a ticket` : '—'}</b></div>
+        <div class="line"><span>Fees</span><b class="num">{money(viewMoney.fees, p.currency)}</b></div>
+        <div class="line"><span>Paid</span><b class="num">{viewMoney.paid !== null ? money(viewMoney.paid, p.currency) : '—'}</b></div>
+        <div class="line"><span>Cost a ticket</span><b class="num">{money(viewMoney.each, p.currency)}{x.each !== null && p.currency !== 'ALL' ? ` · ${lek(x.each)}` : ''}</b></div>
+      {:else}
+        <div class="line"><span>Paid</span><b class="num">{x.each !== null ? `${lek(x.each)} a ticket (price list)` : 'no price'}</b></div>
+      {/if}
       {#if partner}
         <div class="line"><span>Spent{splits.length ? ' (theirs, for these)' : ''}</span><b class="num">{x.costL !== null ? lek(x.costL) : '—'}</b></div>
       {:else if spending && sp}
         <div class="spentedit" use:reveal={'center'}>
-          <SpentField bind:total={sp.total} bind:auto={sp.auto} autoL={viewAutoL} qty={x.qty} foreign={foreignOf(p.price, x.qty)} currency={p.currency} day={p.boughtOn} />
+          <SpentField bind:total={sp.total} bind:auto={sp.auto} autoL={viewAutoL} qty={x.qty} foreign={viewMoney ? viewMoney.paid : null} currency={p.currency} day={p.boughtOn} />
           <div class="sellbtns">
             <button class="btn" onclick={() => (spending = false)} disabled={busy}>Cancel</button>
             <button class="btn primary grow1" onclick={saveSpent} disabled={busy}>{busy ? 'Saving…' : 'Save Spent'}</button>
@@ -784,7 +890,11 @@
 
     {#if isTickets}
       <div class="sechead"><h3 class="section-title">Tickets · {x.qty}</h3>
-        {#if chosen.size}<button class="btn small" onclick={() => (chosen = new Set())}>Clear {chosen.size}</button>{/if}</div>
+        <span class="headbtns">
+          {#if withPdf}<button class="btn small" onclick={saveAll} disabled={busy || savingAll} aria-label="Save all the lot's ticket PDFs as one PDF file">
+            <Icon name="download" size={16} /> {savingAll ? 'Saving…' : withPdf === x.tickets.length ? 'Save all PDFs' : `Save ${withPdf} PDFs`}</button>{/if}
+          {#if chosen.size}<button class="btn small" onclick={() => (chosen = new Set())}>Clear {chosen.size}</button>{/if}
+        </span></div>
       <div class="box tix">
         {#each x.tickets as e (e.ticket.id)}
           {@const t = e.ticket}
@@ -846,7 +956,6 @@
                   <label class="field"><span>Row</span><input class="input" bind:value={td.row} autocomplete="off" /></label>
                   <label class="field"><span>Seat</span><input class="input" bind:value={td.seat} autocomplete="off" /></label>
                   <label class="field"><span>Ticket number</span><input class="input" bind:value={td.serial} autocomplete="off" /></label>
-                  <label class="field"><span>Price ({td.currency})</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={td.price} /></label>
                 </div>
                 <label class="field"><span>Sector as printed</span><input class="input" bind:value={td.sectorText} autocomplete="off" /></label>
                 <div class="sellbtns wrapbtns">
@@ -860,6 +969,13 @@
           </div>
         {/each}
       </div>
+      {#if fillRest && !partner}
+        <div class="restbar">
+          <span class="grow">Seat {fillRest.after} saved. {fillRest.list.length === 1 ? 'The ticket after it has' : `The ${fillRest.list.length} tickets after it have`} no seat.</span>
+          <button class="btn small primary" onclick={fillTheRest} disabled={busy}>Fill the rest: {fillRest.list[0].seat}{fillRest.list.length > 1 ? `–${fillRest.list[fillRest.list.length - 1].seat}` : ''}</button>
+          <button class="btn small" onclick={() => (fillRest = null)} aria-label="No, leave them blank"><Icon name="close" size={16} /></button>
+        </div>
+      {/if}
       {#if chosen.size}
         <div class="sellbtns wrapbtns">
           <button class="btn small" onclick={openList} disabled={busy || !sellable.length}>Put on listing</button>
@@ -909,7 +1025,7 @@
               <input class="input" bind:value={shNo} inputmode="numeric" autocomplete="off" placeholder="as StubHub shows it" /></label>
             <div class="two">
               <label class="field"><span>Price a ticket (if you know it)</span>
-                <input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={shPrice} /></label>
+                <input class="input num" type="text" inputmode="decimal" use:decimal bind:value={shPrice} /></label>
               <label class="field"><span>Currency</span>
                 <select class="input" bind:value={shCur}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
             </div>
@@ -1062,7 +1178,7 @@
 
     <div class="box">
       {#if isTickets}<div class="line"><span>Tickets</span><Stepper value={f.qty} min={Math.max(1, lotOf.qty - spareN)} max={999} label="tickets in the lot" onchange={n => (f.qty = n)} /></div>
-      {:else}<div class="line"><span>Tickets</span><Stepper value={f.qty} max={999} onchange={n => (f.qty = n)} /></div>{/if}
+      {:else}<div class="line"><span>Tickets</span><Stepper value={f.qty} max={999} onchange={setQty} /></div>{/if}
       {#if !p}
         <label class="line"><span>They come</span>
           <select class="input mini" bind:value={f.delivery}><option value="pdf">as a PDF</option><option value="mobile">by mobile transfer</option></select></label>
@@ -1082,16 +1198,19 @@
       {:else}
         <label class="line"><span>Section</span><input class="input mini" bind:value={f.section} autocomplete="off" placeholder="as on viagogo" /></label>
       {/if}
-      <label class="line"><span>Seats</span><input class="input mini" bind:value={f.assigned.seats} autocomplete="off" placeholder="e.g. row 5, 10-20" /></label>
+      <label class="line"><span>Seats</span><input class="input mini" value={f.assigned.seats} oninput={e => typeSeats(e.currentTarget.value)} onchange={seatsDone}
+        autocomplete="off" placeholder={p ? 'e.g. row 5, 10-20' : 'e.g. row 5, 20: the first seat'} /></label>
     </div>
+    {#if seatsSay}<p class="tiny pad seatsay" class:muted={seatsSay.ok} class:low={!seatsSay.ok}>{seatsSay.text}</p>{/if}
 
     <div class="two">
-      <label class="field"><span>Paid a ticket</span><input class="input num" type="number" inputmode="decimal" min="0" step="any" value={f.price} oninput={e => typedPrice(e.currentTarget.value)} placeholder="—" /></label>
+      <label class="field"><span>Face value a ticket</span><input class="input num" type="text" inputmode="decimal" use:decimal value={f.price} oninput={e => typedPrice(e.currentTarget.value)} placeholder="—" /></label>
       <label class="field"><span>Currency</span>
         <select class="input" bind:value={f.currency}>{#each P.CURRENCIES as c}<option value={c}>{c}</option>{/each}</select></label>
     </div>
     {#if autoPrice && priceAuto && f.price !== ''}<p class="tiny muted src">{SOURCE[autoPrice.source]}{autoPrice.range ? ` (${money(autoPrice.range[0], autoPrice.currency)} – ${money(autoPrice.range[1], autoPrice.currency)})` : ''}</p>{/if}
-    <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} autoL={formAutoL} qty={f.qty} foreign={foreignOf(f.price, f.qty)} currency={f.currency} day={f.boughtOn} />
+    <PaidField bind:paid={f.paid} face={f.price} qty={f.qty} currency={f.currency} />
+    <SpentField bind:total={f.spentAll} bind:auto={f.spentAuto} autoL={formAutoL} qty={f.qty} foreign={formMoney ? formMoney.paid : null} currency={f.currency} day={f.boughtOn} />
     {#if !id}<ExpectField bind:value={f.expectPayout} currency={f.currency} qty={f.qty} costL={f.spentAuto ? formAutoL : f.spentAll} day={f.boughtOn} />{/if}
     <h3 class="section-title">Account</h3>
     <div class="accounts" role="radiogroup" aria-label="Account">
@@ -1122,11 +1241,11 @@
     {#if !p}{@render placement()}
     {:else if room < 0}<p class="warn top">{plural(placed, 'ticket')} of this lot are on listings, sales or sold: Tickets can't go below that.</p>{/if}
 
-    {#if f.requestId}<p class="tiny muted pad">Once lots cover the request's tickets it turns Bought{f.price !== '' ? ', and takes this price if it has none' : ''}.</p>{/if}
+    {#if f.requestId}<p class="tiny muted pad">Once lots cover the request's tickets it turns Bought{f.price !== '' ? ', and takes what a ticket cost (fees in) if it has no price' : ''}.</p>{/if}
 
     {#snippet footer()}
       {#if p}<button class="btn danger" onclick={remove} disabled={busy} aria-label="Delete lot"><Icon name="trash" size={18} /></button>{/if}
-      <button class="btn primary block" onclick={save} disabled={busy || !f.accountId || room < 0}>{busy ? 'Saving…' : p ? 'Save' : `Add ${plural(f.qty, 'ticket')}`}</button>
+      <button class="btn primary block" onclick={save} disabled={busy || !f.accountId || room < 0 || !!(formMoney && formMoney.problem)}>{busy ? 'Saving…' : p ? 'Save' : `Add ${plural(f.qty, 'ticket')}`}</button>
       {#if p}<button class="btn" onclick={() => (editing = false)} disabled={busy}>Cancel</button>
       {:else}<button class="btn close" onclick={() => router.closeSheet()} aria-label="Close"><Icon name="down" size={18} /></button>{/if}
     {/snippet}
@@ -1154,7 +1273,7 @@
   .left.zero { color: var(--muted); background: var(--nonebg); }
   .new { display: flex; gap: 8px; margin-top: 2px; }
   .new .input { flex: 1; min-width: 0; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 14px; margin: 14px 0 12px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 14px; margin: 14px 0 12px; }
   /* whose its tickets are (selling for someone else) */
   .whose { padding: 10px 0 12px; border-top: 1px solid var(--line); }
   .whose p { margin: 6px 0 0; }
@@ -1168,6 +1287,9 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
   .pad { margin: 8px 4px 0; }
   .src { margin: -6px 4px 12px; }
+  .seatsay { margin: -6px 4px 12px; }
+  /* after a seat is saved: fill the blank ones after it */
+  .restbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -4px 0 12px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13.5px; }
   .close { flex: none; margin-left: auto; }
   .note { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--lowbg, var(--soft)); color: var(--ink); font-size: 13.5px; }
   .input.seat { flex: none; width: 34%; min-height: 40px; padding: 6px 10px; }
@@ -1177,6 +1299,7 @@
   .sechead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 8px; }
   .sechead h3 { margin: 0; }
   .sechead .btn { min-height: 32px; }
+  .headbtns { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
   .inl { border: 0; background: none; padding: 0; font: inherit; font-weight: 700; color: var(--accent); cursor: pointer; }
   .note { margin: 0 0 12px; }
   .accounts { margin-bottom: 14px; }
@@ -1196,8 +1319,9 @@
   .link { width: 100%; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 0; }
   .link :global(svg) { color: var(--muted); flex: none; }
   .plainbtn { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0 0 4px; }
-  .tiles div { background: var(--soft); border-radius: 12px; padding: 10px; display: grid; gap: 2px; min-width: 0; }
+  /* the numbers: one strip, its cells split by lines (not boxes in the box) */
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); margin: 0 0 4px; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .tiles div { padding: 10px; display: grid; gap: 2px; min-width: 0; align-content: start; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
   .tiles span, .tiles small { font-size: 12px; color: var(--muted); }
   .tiles b { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }

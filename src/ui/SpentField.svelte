@@ -12,6 +12,7 @@
    *   qty     tickets in the lot
    *   foreign the lot's price in its currency, all tickets (for the rate shown)
    *   currency, day ('YYYY-MM-DD': the day it was bought) */
+  import { decimal } from '../lib/decimal.js';
   import { SK } from '../lib/sk.js';
 
   let { total = $bindable(null), auto = $bindable(true), autoL = null, qty = 1, foreign = null, currency = 'ALL', day = '' } = $props();
@@ -54,10 +55,10 @@
   </div>
   <div class="two">
     <label class="field"><span>Per ticket</span>
-      <input class="input num" class:auto={pTxt === ''} type="number" inputmode="decimal" min="0" step="any"
+      <input class="input num" class:auto={pTxt === ''} type="text" inputmode="decimal" use:decimal
         value={pTxt} placeholder={show(per) || '—'} oninput={e => typePer(e.currentTarget.value)} /></label>
     <label class="field"><span>Total{n > 1 ? ` · ${n} tickets` : ''}</span>
-      <input class="input num" class:auto={tTxt === ''} type="number" inputmode="decimal" min="0" step="any"
+      <input class="input num" class:auto={tTxt === ''} type="text" inputmode="decimal" use:decimal
         value={tTxt} placeholder={show(shown) || '—'} oninput={e => typeTotal(e.currentTarget.value)} /></label>
   </div>
 </div>

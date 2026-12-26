@@ -162,7 +162,7 @@
   .filters { margin-bottom: 10px; }
   .compose-row { margin-top: 8px; }
   .compose-row.end { justify-content: flex-end; }
-  .compose { background: var(--soft); border-radius: 12px; padding: 10px; margin-bottom: 12px; }
+  .compose { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 10px; margin-bottom: 12px; }
   .compose textarea, .note textarea { width: 100%; resize: vertical; }
   .fchip, .kchip { border: 1px solid var(--line); background: var(--bg); color: inherit; border-radius: 999px; padding: 4px 11px; font-size: 13px; }
   .fchip.on, .kchip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }

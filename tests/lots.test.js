@@ -2,7 +2,7 @@
  * no lot covers is still to buy. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lotsOf, sumOf, placedOf, buyOfLots, ticketRows, stillCounted } from '../src/lib/lots.js';
+import { lotsOf, sumOf, placedOf, buyOfLots, ticketRows, stillCounted, isQuick, assignedOf } from '../src/lib/lots.js';
 import { buildView, pipelineOf } from '../src/lib/model.js';
 import { SK } from '../src/lib/sk.js';
 import { demoMirror, ME } from '../src/lib/demo.js';
@@ -165,8 +165,8 @@ test('coverage: which lots fill a listing and a sale, and what their tickets cos
   assert.deepEqual(inv.saleLots.S1.map(x => [x.lot.id, x.qty]), [[a.id, 3]]);
   assert.deepEqual(buyOfLots(inv.saleLots.S1), { amount: 3000, currency: 'ALL', qty: 3, unpriced: 0, lek: 3000 });
   /* weighted over the tickets, unpriced lots left out */
-  const mixed = buyOfLots([{ lot: { priceFrom: 'paid', p: { price: 3000, currency: 'ALL' }, each: 3000 }, qty: 1 },
-    { lot: { priceFrom: 'paid', p: { price: 4000, currency: 'ALL' }, each: 4000 }, qty: 3 },
+  const mixed = buyOfLots([{ lot: { priceFrom: 'paid', p: { price: 3000, currency: 'ALL' }, paidEach: 3000, each: 3000 }, qty: 1 },
+    { lot: { priceFrom: 'paid', p: { price: 4000, currency: 'ALL' }, paidEach: 4000, each: 4000 }, qty: 3 },
     { lot: { priceFrom: 'list', p: { price: 0 }, each: 2000 }, qty: 5 }]);
   assert.deepEqual(mixed, { amount: 3750, currency: 'ALL', qty: 4, unpriced: 5, lek: 3750 });
   assert.equal(buyOfLots([]), null);
@@ -317,16 +317,18 @@ test('once the event is over, a lot\'s unsold tickets are unsold; their cost is 
   assert.equal(inv.groups[0].total.ticketed, 2);
 });
 
-test('what tickets cost: each its own price, else the lot\'s; another currency in lek', () => {
-  const p = lot(3, 2000, {});
+test('what tickets cost: the lot\'s face value and its share of the fees, the same for each', () => {
+  /* 3 tickets of 2,000 L face value, 300 L of fees for the order: 6,300 L paid */
+  const p = lot(3, 2000, {}, { fees: 300 });
   const t = tix(p.id, 3, i => [{ price: 2575 }, { price: null }, { price: 30, currency: 'USD' }][i]);
   const inv = run({ purchases: [p], tickets: t });
   const x = inv.groups[0].lots[0];
-  assert.deepEqual(x.tickets.map(e => e.eachL), [2575, 2000, 3000]);
-  assert.equal(x.costL, 2575 + 2000 + 3000);
-  assert.deepEqual(buyOfLots([{ lot: x, qty: 2, tickets: x.tickets.slice(0, 2) }]), { amount: (2575 + 2000) / 2, currency: 'ALL', qty: 2, unpriced: 0, lek: (2575 + 2000) / 2 });
-  const all = buyOfLots([{ lot: x, qty: 3, tickets: x.tickets }]);
-  assert.deepEqual([all.currency, all.amount], ['ALL', Math.round((2575 + 2000 + 3000) / 3)]);
+  assert.equal(x.paidEach, 2100);
+  assert.deepEqual(x.tickets.map(e => e.eachL), [2100, 2100, 2100], 'one face value for the lot: a ticket\'s own price is not its cost');
+  assert.equal(x.costL, 6300);
+  assert.deepEqual(buyOfLots([{ lot: x, qty: 2, tickets: x.tickets.slice(0, 2) }]), { amount: 2100, currency: 'ALL', qty: 2, unpriced: 0, lek: 2100 });
+  const none = run({ purchases: [lot(2, null, {})], tickets: tix('pX', 0) }).groups[0].lots[0];
+  assert.equal(none.paidEach, null, 'no face value: no price');
 });
 
 /* ---------------- Spent: what the bank charged, kept in lek ---------------- */
@@ -343,15 +345,18 @@ test('a lot\'s Spent is what it cost, whatever the rate; with none, the rate of 
   assert.equal(run({ purchases: [lot(2, 2575, {})] }).groups[0].lots[0].estimate, false, 'a lot bought in lek is exact');
 });
 
-test('a lot of tickets shares its Spent by each ticket\'s price; one with none counts as the average', () => {
-  const p = lot(3, 50, {}, { currency: 'USD', spentAll: 9000 });
+test('a lot of tickets shares its Spent evenly: what the bank took beats any rate', () => {
+  const p = lot(3, 50, {}, { currency: 'USD', fees: 6, spentAll: 9000 });
   const t = tix(p.id, 3, i => [{ price: 40, currency: 'USD' }, { price: null }, { price: 50, currency: 'USD' }][i]);
   const x = run({ purchases: [p], tickets: t }).groups[0].lots[0];
-  [40, 45, 50].forEach((w, i) => near(x.tickets[i].eachL, 9000 * w / 135));
+  x.tickets.forEach(e => near(e.eachL, 3000));
   near(x.costL, 9000);
   const lb = buyOfLots([{ lot: x, qty: 1, tickets: [x.tickets[0]] }]);
-  assert.deepEqual([lb.amount, lb.currency], [40, 'USD']);
-  near(lb.lek, 9000 * 40 / 135);
+  assert.deepEqual([lb.amount, lb.currency], [52, 'USD'], 'a ticket: $50 face value + $2 of the fees');
+  near(lb.lek, 3000);
+  /* no Spent yet: what the order came to, at the rate of the day it was bought */
+  const est = run({ purchases: [lot(2, 70, {}, { currency: 'USD', fees: 10, spentAll: null })] }).groups[0].lots[0];
+  assert.deepEqual([est.costL, est.estimate], [15000, true], '($70 × 2 + $10) × 100');
 });
 
 test('a sale outside viagogo brought its own lek, else its price at the rate of its day', () => {
@@ -510,6 +515,26 @@ test('lots still counted: not frozen, not of a past event, not already tickets',
   const old = lot(2, 1000, {}, { eventKey: 'e0' });
   const inv = lotsOf({ events: [ev, pastEv], purchases: [counted, frozen, ticketed, old], tickets: tix(ticketed.id, 1), listings: [], sales: [], lekOf, isPaid, now: NOW });
   assert.deepEqual(stillCounted(inv).map(l => l.id), [counted.id]);
+});
+
+test('a quick lot is a count by choice: never "still counted", and its mark is kept', () => {
+  const counted = lot(2, 1000, {});
+  const quick = lot(3, 2500, { quick: true }, { expectPayout: 18000 });
+  const inv = lotsOf({ events: [ev], purchases: [counted, quick], tickets: [], listings: [], sales: [], lekOf, isPaid, now: NOW });
+  assert.deepEqual(stillCounted(inv).map(l => l.id), [counted.id]);
+  assert.ok(isQuick(quick) && !isQuick(counted) && !isQuick(null));
+  assert.equal(assignedOf(quick).quick, true, 'Edit and sales keep it');
+  assert.equal('quick' in assignedOf(counted), false);
+  const x = inv.groups[0].lots.find(l => l.id === quick.id);
+  assert.equal(x.qty, 3, 'it counts its tickets like any lot');
+});
+
+test('a quick lot with its payout: every ticket sold, the payout in its own currency is money in', () => {
+  const quick = lot(4, 2500, { quick: true, other: [{ id: 'o1', qty: 4, price: 60, currency: 'USD', on: '2026-11-14', where: 'viagogo', seats: '' }] });
+  const x = run({ purchases: [quick] }).groups[0].lots[0];
+  assert.equal(x.sold, 4);
+  assert.equal(x.payoutL, 4 * 60 * 100, "$60 a ticket, in lek at its day's rate");
+  assert.equal(stillCounted(run({ purchases: [quick] })).length, 0);
 });
 
 /* ---------------- reservations (a buyer viagogo is checking) ---------------- */

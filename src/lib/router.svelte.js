@@ -10,6 +10,7 @@
  *   #/tickets     your tickets by status      #/tickets?status=<stage|purchased>&event=<key>
  *   #/venues      the team's venues (from Settings)
  *   #/whatsnew    What's new: every version of the app and the extension (from Settings)
+ *   #/pdf         PDF tools: merge and split any PDFs (from Inventory and Settings)
  *
  * Changing route runs inside a view transition, sliding forward into a
  * detail page and back out of it, cross-fading between tabs. Sheets put
@@ -28,7 +29,7 @@
 import { flushSync } from 'svelte';
 
 export const TABS = ['now', 'events', 'inventory', 'money', 'inbox'];
-const DEPTH = { now: 0, events: 0, inventory: 0, money: 0, inbox: 0, settings: 1, event: 1, vg: 1, tickets: 1, add: 2, map: 2, accounts: 2, venues: 2, whatsnew: 2 };
+const DEPTH = { now: 0, events: 0, inventory: 0, money: 0, inbox: 0, settings: 1, event: 1, vg: 1, tickets: 1, add: 2, map: 2, accounts: 2, venues: 2, whatsnew: 2, pdf: 1 };
 
 /* the same sheet, whatever tab it was on */
 const sameSheet = (a, b) => !!a && !!b && a.kind === b.kind && (a.id ?? null) === (b.id ?? null) &&
@@ -120,6 +121,9 @@ class Router {
   }
 
   openSheet(sheet) {
+    /* one open already (a docked sheet leaves the page usable, so another row
+     * can be opened beside it): this one takes its place and its history entry */
+    if (this.sheet && history.state && history.state.sheet) { this.sheet = sheet; return; }
     this.sheet = sheet;
     history.pushState({ sheet: true }, '');
   }
@@ -159,6 +163,7 @@ export const href = {
   accounts: () => '#/accounts',
   venues: () => '#/venues',
   whatsnew: () => '#/whatsnew',
+  pdf: () => '#/pdf',
   inventory: () => '#/inventory',
   /* status: a stage or 'purchased'; event: an inventory group's key */
   tickets: (status, event) => {

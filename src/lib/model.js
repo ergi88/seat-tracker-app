@@ -196,26 +196,20 @@ export function lekOn(m, amount, currency, day, now = Date.now()) {
   return r === null ? null : Math.round(r * 100) / 100;
 }
 
-/* A lot's Spent while it is auto: its tickets at their own prices (else the
- * lot's), or the lot's price × tickets, at the rate of the day it was bought
- * (as schema.sql filled the lots there were). p = { price, currency, qty,
- * boughtOn }; tickets = [{ price, currency }]. null: no price, or no rate. */
+/* A lot's Spent while it is auto: what the order came to (its face value ×
+ * tickets + its fees, SK.profit.paidOf) at the rate of the day it was
+ * bought. p = { price, fees, currency, qty, boughtOn }; tickets: its
+ * tickets, when it has them (they say how many; a lot with no face value
+ * takes their prices' average as one). null: no price, or no rate. */
+export function lotFaceOf(p, tickets) {
+  if (Number(p.price) > 0) return Number(p.price);
+  const priced = (tickets || []).filter(t => Number(t.price) > 0);
+  return priced.length ? Math.round(priced.reduce((n, t) => n + Number(t.price), 0) / priced.length * 100) / 100 : null;
+}
 export function autoSpentOf(m, p, tickets, now = Date.now()) {
   const own = tickets || [];
-  if (own.length) {
-    let sum = 0, priced = 0;
-    for (const t of own) {
-      const mine = Number(t.price) > 0;
-      const price = mine ? Number(t.price) : Number(p.price);
-      if (!(price > 0)) continue;
-      const lek = lekOn(m, price, mine ? t.currency || 'ALL' : p.currency, p.boughtOn, now);
-      if (lek === null) return null;
-      sum += lek;
-      priced++;
-    }
-    return priced ? Math.round(sum * 100) / 100 : null;
-  }
-  return Number(p.price) > 0 && Number(p.qty) > 0 ? lekOn(m, Number(p.price) * Number(p.qty), p.currency, p.boughtOn, now) : null;
+  const lot = Object.assign({}, p, { price: lotFaceOf(p, own), qty: own.length || Number(p.qty) || 0 });
+  return SK.profit.autoSpent(lot, m.fx, SK.settings.normalize(m.team || {}).fxOverride, now);
 }
 
 function buyOf(m, r, ev, sectorId, listing) {
@@ -251,8 +245,7 @@ export function spentBySeller(m, purchases, from = '', me = '') {
     if (!(f > 0)) continue;
     const k = p.boughtFrom || '';
     const row = out[k] = out[k] || { seller: k, label: SK.events.sellerLabel(k) || 'Not said', lek: 0, lots: 0, tickets: 0, noLek: 0 };
-    const spent = Number(p.spentAll) > 0 ? Number(p.spentAll)
-      : Number(p.price) > 0 ? lekOn(m, Number(p.price) * (Number(p.qty) || 0), p.currency, p.boughtOn) : null;
+    const spent = Number(p.spentAll) > 0 ? Number(p.spentAll) : autoSpentOf(m, p, []);
     row.lots++;
     row.tickets += Math.round((Number(p.qty) || 0) * f);
     if (spent === null) row.noLek++; else row.lek = Math.round((row.lek + spent * f) * 100) / 100;
@@ -658,6 +651,8 @@ export function buildView(m, me, opts = {}) {
       whenText: ev.startsOn ? E.whenText(ev) : '', over: !!(ev.startsOn && E.isOver(ev, undefined, now)),
       links: E.linksOf(ev).map(l => Object.assign({}, l, { href: E.linkUrl(l) })),
       ticketUrl: ev.ticketUrl || '', faceCurrency: ev.faceCurrency || '', notes: ev.notes || '',
+      /* its picture (2026-12-23): a web address, '' = its type's art (ui/EventCover) */
+      imageUrl: ev.imageUrl || '',
       /* the team's Passed pin (listing-score.md 7); lane and laneLabel come below */
       stagePin: ev.stagePin || null, pinnedOver: ev.pinnedOver || null,
       /* what the form would warn about (no viagogo link…), on hand-made events */

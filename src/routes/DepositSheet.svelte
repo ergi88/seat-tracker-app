@@ -8,6 +8,7 @@
    *
    * Opened from the Money tab's Bank: new (currency, saleIds: ticked to
    * begin with) or an existing one (id). */
+  import { decimal } from '../lib/decimal.js';
   import Sheet from '../ui/Sheet.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
@@ -109,9 +110,9 @@
 
     <div class="two">
       <label class="field"><span>Came ({f.currency})</span>
-        <input class="input num auto" type="number" inputmode="decimal" min="0" step="any" bind:value={f.amount} placeholder={salesAmount ? String(salesAmount) : '—'} /></label>
+        <input class="input num auto" type="text" inputmode="decimal" use:decimal bind:value={f.amount} placeholder={salesAmount ? String(salesAmount) : '—'} /></label>
       <label class="field"><span>Bank credited (L){typedL ? '' : autoL !== null ? ' · auto' : ''}</span>
-        <input class="input num auto" type="number" inputmode="decimal" min="0" step="any" bind:value={f.lek} placeholder={autoL !== null ? String(Math.round(autoL)) : '—'} /></label>
+        <input class="input num auto" type="text" inputmode="decimal" use:decimal bind:value={f.lek} placeholder={autoL !== null ? String(Math.round(autoL)) : '—'} /></label>
     </div>
     <p class="tiny muted pad sum">
       {#if fee > 0}{money(fee, f.currency)} fee: {money(salesAmount, f.currency)} paid out, {money(amount, f.currency)} came. {:else if fee < 0}{money(-fee, f.currency)} more came than the sales paid out. {/if}
@@ -137,7 +138,7 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
   .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 6px 0 0; }
   .sechead h3 { margin: 0; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 12px; margin: 8px 0 12px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 12px; margin: 8px 0 12px; }
   .line { display: flex; align-items: center; gap: 10px; min-height: 54px; }
   .line + .line { border-top: 1px solid var(--line); }
   .pick { cursor: pointer; }

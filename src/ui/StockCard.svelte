@@ -97,7 +97,7 @@
 {/if}
 
 <style>
-  .card { background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); padding: 14px; margin-bottom: 14px; display: grid; gap: 10px; }
+  .card { background: var(--panel); border-radius: var(--r-card); border: 1px solid var(--line); padding: 14px; margin-bottom: 14px; display: grid; gap: 10px; }
   .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--softer); }
   .bar i { display: block; height: 100%; }
   .sold { background: var(--s-ok); }
@@ -112,10 +112,12 @@
   .stline { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
   .stline .go { flex: none; font-size: 13.5px; }
 
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .tiles div { background: var(--soft); border-radius: 12px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
-  .tiles div.warn { box-shadow: inset 3px 0 0 var(--s-low); }
-  .tiles div.good { box-shadow: inset 3px 0 0 var(--s-ok); }
+  /* the numbers: one strip, its cells split by lines (not boxes in the box) */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+  .tiles div { --edge: -1px 0 0 var(--line), 0 -1px 0 var(--line); padding: 10px 12px; display: grid; gap: 2px; min-width: 0; align-content: start; box-shadow: var(--edge); }
+  .tiles div.warn { box-shadow: var(--edge), inset 3px 0 0 var(--s-low); }
+  .tiles div.good { box-shadow: var(--edge), inset 3px 0 0 var(--s-ok); }
+  @container page (min-width: 700px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
   .tiles b { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tiles span { font-size: 12px; color: var(--muted); }
   .ok { color: var(--ok); } .bad { color: var(--bad); }

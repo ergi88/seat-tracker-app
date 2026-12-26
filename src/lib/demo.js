@@ -4,8 +4,9 @@
  * build never includes it. Also the fixture of tests/model.test.js.
  * ------------------------------------------------------------------ */
 import { emptyMirror } from './shapes.js';
-import { VENUES } from './venues.js';
 import { SK } from './sk.js';
+/* Air Albania's drawing, the one copied from the extension (npm run sync-core) */
+import AIR_ALBANIA from '../shared/maps/air-albania.json' with { type: 'json' };
 
 export const ME = 'u-me';
 export const MATE = 'u-mate';
@@ -34,7 +35,7 @@ function packed(sec, rows, at) {
 const FIXED = { E105: '11', E106: '12', W105: '13', N101: '14', S203: '15' };
 const SOLD = new Set(['E205', 'E206', 'E207', 'E104', 'V VIP', 'SKYBOX', 'MEDIA']);
 function airAlbaniaSectors() {
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   return [...v.sections.map(s => s.code), ...v.offMap].map((code, i) => ({
     id: FIXED[code] || String(100 + i), code, name: code.length <= 5 ? 'TRIBUNA ' + code : code,
     meta: { idSM: '900', tipoM: '1', status: SOLD.has(code) ? 'soldout' : 'high' }
@@ -108,7 +109,7 @@ function barScan(at) {
  * letter of each (as schema.sql seeds them), the corners their own */
 const DEMO_VENUE = 'v-air-albania';
 function demoVenue() {
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   const stand = code => (/^[NESVW]\d{3}$/.test(code) ? code[0] : 'Corners');
   return {
     id: DEMO_VENUE, name: 'Air Albania Stadium', city: 'Tirana', country: 'AL', tz: 'Europe/Tirane', kind: 'stadium', capacity: 22500,
@@ -134,6 +135,7 @@ export function demoMirror(now = Date.now()) {
   const day = new Date(now).toISOString().slice(0, 10);
   const m = emptyMirror();
   m.venues = { [DEMO_VENUE]: demoVenue() };
+  m.maps = { 'air-albania': AIR_ALBANIA };
   m.team = { autoMin: 5, buyLimits: { ebileta: 4 } };
   m.profiles = {
     [ME]: { displayName: 'Sam', settings: { phoneTopic: 'demo-topic', priceWatch: { device: 'pc1', everyMin: 15, gap: 2, maxDrop: 0.1 } }, snoozeUntil: 0 },
@@ -297,7 +299,7 @@ export function demoMirror(now = Date.now()) {
     /* lots: 4 on the E106 listing, 2 that went to a sale by hand. Spent: what
      * the bank charged, in lek; p2 was paid in euros and its charge typed */
     p1: buy('p1', 'a1', 4, { requestId: 'r1', orderRef: 'EB-88213', spentAll: 16000, spentAuto: true, expectPayout: 24000, expectAt: now, assigned: { listings: { 20000000001: 4 }, sales: {}, seats: 'row 8, 10-13' } }),
-    p2: buy('p2', 'a2', 2, { requestId: 'r1', price: 41.5, currency: 'EUR', spentAll: 8000, spentAuto: false, expectPayout: 120, expectAt: now, assigned: { listings: {}, sales: { 1460021001: 2 } } }),
+    p2: buy('p2', 'a2', 2, { requestId: 'r1', price: 38, fees: 7, currency: 'EUR', spentAll: 8000, spentAuto: false, expectPayout: 120, expectAt: now, assigned: { listings: {}, sales: { 1460021001: 2 } } }),
     /* a past event's lot nobody said was sold: it shows as unsold; from before tickets, so frozen */
     p3: buy('p3', 'a3', 10, { eventKey: SEN_KEY, sectorId: null, price: 3000, spentAll: 30000, spentAuto: true, boughtOn: '2026-10-01', frozen: true, expectPayout: 45000, expectAt: Date.parse('2026-10-01'), assigned: { listings: {}, sales: {}, seats: 'tables 41-45' } }),
     /* a lot made from its PDF, for a viagogo event nobody tracks: three tickets, on no listing yet */
@@ -462,7 +464,7 @@ export function demoVgScans(now) {
   /* the same scans the mirror listed, when asked again without a time */
   if (now === undefined && lastVg) return lastVg;
   if (now === undefined) now = Date.now();
-  const v = VENUES.find(x => x.id === 'air-albania');
+  const v = SK.maps.revive(AIR_ALBANIA);
   const codes = [...v.sections.map(s => s.code), 'V VIP'];
   const hash = str => { let h = 7; for (const ch of str) h = (h * 31 + ch.charCodeAt(0)) % 99991; return h; };
   const rows = [];

@@ -10,7 +10,8 @@
   import { store } from '../lib/store.svelte.js';
   import { ago, clock } from '../lib/fmt.js';
 
-  let { compact = false } = $props();
+  /* place: 'bar' (a page's top bar, phones) or 'side' (the sidebar: a row, its menu opens upward) */
+  let { compact = false, place = 'bar' } = $props();
   let open = $state(false);
   let root = $state();
 
@@ -50,11 +51,13 @@
   });
 </script>
 
-<div class="pcs" bind:this={root}>
+<div class="pcs {place}" bind:this={root}>
   <button class="pill-btn {tone}" onclick={() => (open = !open)} aria-expanded={open} aria-haspopup="true"
-    aria-label="{unknown ? 'PCs online: unknown' : `${online.length} PC${online.length === 1 ? '' : 's'} online`}">
-    <span class="led"></span>
-    {#if compact}
+    aria-label="{unknown ? 'PCs online: unknown' : `${online.length} PC${online.length === 1 ? '' : 's'} online`}. {syncedText}">
+    <span class="live {tone === 'on' ? 'ok' : tone === 'off' ? 'bad' : 'warn'}" aria-hidden="true"></span>
+    {#if place === 'side'}
+      <span class="side-txt"><b>{unknown ? 'PCs: unknown' : online.length ? `${online.length} PC${online.length === 1 ? '' : 's'} online` : 'No PC online'}</b><small class:bad={store.stale || store.sync.error}>{syncedText.replace('This phone synced', 'Synced')}</small></span>
+    {:else if compact}
       <span class="num">{unknown ? '?' : online.length}</span>
     {:else}
       <span>{unknown ? 'Online' : online.length ? 'Online' : 'Offline'}</span><span class="sep">|</span><span class="num">{unknown ? '?' : online.length}</span>
@@ -63,7 +66,7 @@
   </button>
 
   {#if open}
-    <div class="menu" role="dialog" aria-label="PCs" transition:fly={{ y: -6, duration: 160 }}>
+    <div class="menu" role="dialog" aria-label="PCs" transition:fly={{ y: place === 'side' ? 6 : -6, duration: 160 }}>
       <p class="head {tone}">{headline}</p>
       <div class="sync">
         <span class:bad={store.stale || store.sync.error}>{syncedText}</span>
@@ -93,28 +96,36 @@
 <style>
   .pcs { position: relative; }
   .pill-btn {
-    display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px 0 9px; margin-left: 8px;
-    border: 0; border-radius: 99px; font-size: 13px; font-weight: 650; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px 0 10px; margin-left: 8px;
+    border: 1px solid var(--line); border-radius: 99px; font-size: 13px; font-weight: 650; cursor: pointer;
     background: var(--soft); color: var(--ink);
   }
-  .pill-btn:active { filter: brightness(.95); }
-  .pill-btn.on { background: var(--okbg); color: var(--ok); }
-  .pill-btn.off { background: var(--badbg); color: var(--bad); }
+  .pill-btn:hover { filter: brightness(.97); }
+  .pill-btn.on { background: var(--okbg); color: var(--ok); border-color: transparent; }
+  .pill-btn.off { background: var(--badbg); color: var(--bad); border-color: transparent; }
   .pill-btn.unknown { color: var(--muted); }
   .sep { opacity: .45; font-weight: 400; }
-  .led { width: 8px; height: 8px; border-radius: 50%; background: var(--s-none); flex: none; }
-  .on .led { background: var(--s-ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--s-ok) 25%, transparent); animation: pulse 2.4s ease-in-out infinite; }
-  .off .led { background: var(--s-bad); }
-  @keyframes pulse { 50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--s-ok) 8%, transparent); } }
-  .caret { opacity: .6; transition: transform .2s; }
+  .caret { opacity: .6; transition: transform .2s; flex: none; }
   .caret.up { transform: rotate(180deg); }
+
+  /* in the sidebar: a full-width row, two lines */
+  .side .pill-btn { display: flex; width: 100%; height: auto; min-height: 44px; margin: 0; padding: 6px 10px; border-radius: var(--r); text-align: left; }
+  .side-txt { flex: 1; min-width: 0; display: grid; line-height: 1.25; }
+  .side-txt b { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-txt small { font-size: 11.5px; font-weight: 500; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side-txt small.bad { color: var(--bad); }
+  @media (max-width: 1023.98px) {
+    .side .pill-btn { width: auto; min-height: 36px; padding: 0 10px; border-radius: 99px; }
+    .side .side-txt, .side .caret { display: none; }
+  }
 
   .menu {
     position: absolute; top: calc(100% + 8px); left: 8px; z-index: 30;
     width: min(320px, calc(100vw - 24px)); max-height: 70vh; overflow-y: auto;
-    background: var(--panel); border-radius: 14px; padding: 12px 14px;
-    box-shadow: 0 12px 40px var(--shadow), 0 0 0 1px var(--line);
+    background: var(--panel); border-radius: var(--r-card); padding: 12px 14px;
+    border: 1px solid var(--line);
   }
+  .side .menu { top: auto; bottom: calc(100% + 8px); left: 0; }
   .head { margin: 0 0 6px; font-weight: 650; font-size: 14px; }
   .head.on { color: var(--ok); } .head.off { color: var(--bad); } .head.unknown { color: var(--low); }
   .sync { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0 2px; font-size: 13px; color: var(--muted); }
@@ -123,7 +134,7 @@
   .label { margin: 10px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .pc { display: flex; align-items: center; gap: 10px; padding: 7px 0; }
   .pc + .pc { border-top: 1px solid var(--line); }
-  .pc.off { opacity: .65; }
+  .pc.off { opacity: .75; }
   .grow { flex: 1; min-width: 0; display: grid; }
   .grow b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: 12px; color: var(--muted); }

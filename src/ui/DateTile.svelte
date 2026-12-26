@@ -42,6 +42,12 @@
   .lg .day { font-size: 28px; padding-top: 4px; }
   .lg .wd { font-size: 12px; padding-bottom: 6px; }
 
+  /* sm: the corner of an Events card, over its picture */
+  .sm { width: 40px; border-radius: 9px; box-shadow: 0 2px 8px rgba(0, 0, 0, .35); }
+  .sm .mon { font-size: 9px; padding: 2px 0 1px; }
+  .sm .day { font-size: 16px; padding-top: 2px; }
+  .sm .wd { font-size: 9px; padding: 0 0 3px; }
+
   /* fill: as tall as whatever holds it (the Now cards), the day centred in the middle */
   .fill { width: 62px; align-self: stretch; grid-template-rows: auto 1fr auto; }
   .fill .mon { font-size: 11px; padding: 4px 0 3px; }

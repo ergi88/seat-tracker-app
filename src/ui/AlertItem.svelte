@@ -1,11 +1,14 @@
 <script>
-  /* One inbox alert. Swipe left: delete (with Undo). Tap: its link, when
-   * it has one. */
+  /* One inbox alert, a row of the Inbox's list. Its severity (crit, warn,
+   * ok, info) is the stripe on its left and is read out; a new one has a
+   * dot. Swipe left, or ×, deletes it (with Undo). Tap: its link, when it
+   * has one. */
   import { when } from '../lib/fmt.js';
   import { deleteAlertsWithUndo, requestPriceUpdate } from '../lib/actions.js';
   import { store } from '../lib/store.svelte.js';
 
-  let { a, emoji = '🔔', fresh = false } = $props();
+  let { a, emoji = '🔔', fresh = false, sev = 'info' } = $props();
+  const SEV_TEXT = { crit: 'Urgent', warn: 'Needs you', ok: 'Good news', info: 'Info' };
 
   let dx = $state(0);
   let dragging = $state(false);
@@ -49,18 +52,20 @@
   }
 </script>
 
-<div class="wrap">
+<div class="wrap {sev}" role="listitem">
   <div class="under" class:hot={dx <= -TRIGGER} style:opacity={dx < 0 ? 1 : 0}>Delete</div>
   <svelte:element this={a.click ? 'a' : 'div'} class="item" class:new={fresh} class:dragging
     href={a.click || undefined} target={a.click ? '_blank' : undefined} rel={a.click ? 'noopener' : undefined}
-    style:transform="translateX({dx}px)" role={a.click ? undefined : 'listitem'}
+    style:transform="translateX({dx}px)"
     onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onclick={click}>
     <span class="em" aria-hidden="true">{emoji}</span>
     <span class="grow">
-      <span class="top"><b>{a.title}</b><span class="tiny muted">{when(a.createdAt)}</span></span>
+      <span class="top"><b>{#if fresh}<span class="fresh" aria-hidden="true"></span>{/if}{a.title}</b><span class="tiny muted when">{when(a.createdAt)}</span></span>
+      <span class="sr-only">{SEV_TEXT[sev]}{fresh ? ', new' : ''}.</span>
       <span class="msg">{a.message}</span>
     </span>
   </svelte:element>
+  <button class="del" type="button" onclick={() => deleteAlertsWithUndo([a.id], 'Alert deleted')} aria-label="Delete this alert" style:transform="translateX({dx}px)">×</button>
   {#if a.price && a.price.state !== 'none'}
     <div class="pw" style:transform="translateX({dx}px)">
       {#if a.price.state === 'ready'}
@@ -74,25 +79,40 @@
 </div>
 
 <style>
-  .wrap { position: relative; border-radius: var(--r-card); overflow: hidden; }
+  .wrap { position: relative; overflow: hidden; background: var(--panel); }
   .under {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-end; padding: 0 22px;
-    font-weight: 700; color: #fff; background: var(--s-none); transition: background .15s;
+    font-weight: 700; color: var(--on-fill); background: var(--s-none); transition: background .15s;
   }
   .under.hot { background: var(--s-bad); }
   .item {
-    position: relative; display: flex; gap: 12px; padding: 12px 14px; border-radius: var(--r-card);
-    background: var(--panel); color: var(--ink); box-shadow: 0 1px 0 var(--line);
+    position: relative; display: flex; gap: 12px; padding: 12px 48px 12px 16px;
+    background: var(--panel); color: var(--ink); text-decoration: none !important;
     transition: transform .3s var(--ease); touch-action: pan-y; user-select: none; -webkit-user-select: none;
   }
+  a.item:hover { background: var(--hover); }
   .item.dragging { transition: none; }
-  .item.new { box-shadow: inset 3px 0 0 var(--accent), 0 1px 0 var(--line); }
-  .em { font-size: 22px; line-height: 1.2; }
+  /* the severity stripe */
+  .item::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: transparent; }
+  .crit .item::before { background: var(--s-bad); }
+  .warn .item::before { background: var(--warn); }
+  .ok .item::before { background: var(--s-ok); }
+  .crit .item { background: color-mix(in srgb, var(--s-bad) 7%, var(--panel)); }
+  .em { font-size: 20px; line-height: 1.25; flex: none; }
   .grow { flex: 1; min-width: 0; display: grid; gap: 2px; }
-  .top { display: flex; justify-content: space-between; gap: 8px; }
-  .msg { white-space: pre-line; font-size: 14px; }
-  .pw { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 14px 12px 48px; margin-top: -6px;
-    background: var(--panel); border-radius: 0 0 var(--r-card) var(--r-card); transition: transform .3s var(--ease); }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .top b { min-width: 0; }
+  .when { flex: none; }
+  .fresh { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+  .msg { white-space: pre-line; font-size: 14px; color: var(--ink); }
+  .del {
+    position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; border: 0; border-radius: var(--r);
+    background: none; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; transition: transform .3s var(--ease);
+  }
+  .del:hover { background: var(--hover); color: var(--ink); }
+  .pw { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 16px 12px 48px; margin-top: -4px;
+    background: inherit; transition: transform .3s var(--ease); }
+  .crit .pw { background: color-mix(in srgb, var(--s-bad) 7%, var(--panel)); }
   .pw-state { font-weight: 650; font-size: 14px; }
   .pw-state.bad { color: var(--low); }
 </style>

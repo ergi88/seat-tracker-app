@@ -124,7 +124,7 @@
 
     {#if c.sectors.length}
       <h3 class="sub-title">Map sectors{named.length < c.sectors.length ? ` · ${named.length} of ${c.sectors.length} named` : ''}</h3>
-      <div class="group">
+      <div class="group grid-rows">
         {#each shownSectors as s (s.code)}
           <div class="row sec">
             <span class="code">{s.code}</span>

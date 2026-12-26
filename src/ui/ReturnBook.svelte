@@ -104,6 +104,9 @@
     {/each}
   </div>
 
+  <!-- a wide page: the totals and the two clocks on the left, the ranking on the right -->
+  <div class="rt">
+  <div class="rt-sum">
   <div class="tiles">
     <div>
       <span>Return per day</span>
@@ -138,6 +141,8 @@
     <p class="muted small">How much each date counts in the days the money was out. A sale whose payout is not in the bank yet counts the days to today.</p>
   </div>
 
+  </div>
+  <div class="rt-list">
   <div class="controls">
     <label class="field grow">
       <span class="muted small">Group by</span>
@@ -266,25 +271,34 @@
       {/if}
     </div>
   {/if}
+  </div>
+  </div>
 {/if}
 
 <style>
   .seg { display: grid; padding: 3px; border-radius: 11px; background: var(--softer); }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .seg.periods { grid-template-columns: repeat(3, 1fr); }
   .seg.rank { grid-template-columns: 1fr 1fr; }
   .seg.rank button { font-size: 13px; padding: 0 10px; white-space: nowrap; }
 
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .tiles div { background: var(--panel); border-radius: var(--r-card); padding: 12px; display: grid; gap: 2px; box-shadow: 0 1px 0 var(--line); min-width: 0; }
+  /* the totals: one strip, its cells split by lines */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; margin-top: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tiles div { padding: 12px; display: grid; gap: 2px; min-width: 0; align-content: start; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+  .rt { display: grid; gap: 0 var(--sp-5); align-items: start; }
+  .rt-sum, .rt-list { min-width: 0; }
+  @container page (min-width: 1000px) {
+    .rt { grid-template-columns: minmax(320px, 1fr) minmax(0, 1.6fr); }
+    .rt-sum { position: sticky; top: 12px; }
+  }
   .tiles b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tiles span { font-size: 12px; color: var(--muted); }
   .tiles small { font-size: 11.5px; }
   .ok { color: var(--ok); } .bad { color: var(--bad); }
   .note { margin: 6px 4px 0; }
 
-  .weights { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: 0 1px 0 var(--line); display: grid; gap: 6px; }
+  .weights { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); display: grid; gap: 6px; }
   .wl { display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
   .wl b { color: var(--ink); }
   .weights input { width: 100%; accent-color: var(--accent); }

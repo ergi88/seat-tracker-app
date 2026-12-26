@@ -60,8 +60,8 @@
 {/if}
 
 <style>
-  .card { display: grid; gap: 3px; padding: 12px 14px; border-radius: 12px; background: var(--soft); margin-bottom: 12px; }
-  .check { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--soft); margin-bottom: 12px; }
+  .card { display: grid; gap: 3px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); margin-bottom: 12px; }
+  .check { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line); margin-bottom: 12px; }
   .check input { width: 22px; height: 22px; margin: 1px 0 0; accent-color: var(--accent); flex: none; }
   .check span { display: grid; gap: 2px; font-size: 15px; }
   .check small { font-size: 12px; }

@@ -9,6 +9,7 @@
    *
    * Opened from Money → Bank: key (the person you sell for), from (the
    * teammate who sold for you), or id (one to change). */
+  import { decimal } from '../lib/decimal.js';
   import Sheet from '../ui/Sheet.svelte';
   import Icon from '../ui/Icon.svelte';
   import { SK } from '../lib/sk.js';
@@ -104,7 +105,7 @@
             <input type="checkbox" checked={f.picked.has(i.ref)} onchange={() => toggle(i.ref)} />
             <span class="grow"><b>{itemTitle(i)}</b><small>{itemSub(i)}</small></span>
             {#if i.lek === null}
-              <input class="input num lekin" type="number" inputmode="decimal" min="0" step="any" bind:value={f.lek[i.ref]} placeholder="L" aria-label="Its lek" />
+              <input class="input num lekin" type="text" inputmode="decimal" use:decimal bind:value={f.lek[i.ref]} placeholder="L" aria-label="Its lek" />
             {:else}
               <span class="num amt">{i.final ? '' : '≈ '}{lek(i.lek)}</span>
             {/if}
@@ -117,9 +118,9 @@
 
       <div class="two">
         <label class="field"><span>Fee kept (L)</span>
-          <input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value={f.fee} placeholder="0" /></label>
+          <input class="input num" type="text" inputmode="decimal" use:decimal bind:value={f.fee} placeholder="0" /></label>
         <label class="field"><span>Handed over (L){f.amount === '' ? ' · auto' : ''}</span>
-          <input class="input num auto" type="number" inputmode="decimal" min="0" step="any" bind:value={f.amount} placeholder={String(autoAmount)} /></label>
+          <input class="input num auto" type="text" inputmode="decimal" use:decimal bind:value={f.amount} placeholder={String(autoAmount)} /></label>
       </div>
       <p class="tiny muted pad sum">{lek(sum)} is {iSell ? 'theirs' : 'yours'}{fee ? `, less ${lek(fee)} kept for the transfer` : ''}. {iSell && who && who.user ? `${whoName} sees it in the app, and hears it was handed over (never how much).` : ''}</p>
 
@@ -139,7 +140,7 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0; }
   .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 14px 0 0; }
   .sechead h3 { margin: 0; }
-  .box { background: var(--soft); border-radius: 12px; padding: 0 12px; margin: 8px 0 4px; }
+  .box { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: 0 12px; margin: 8px 0 4px; }
   .line { display: flex; align-items: center; gap: 10px; min-height: 54px; }
   .line + .line { border-top: 1px solid var(--line); }
   .pick { cursor: pointer; }

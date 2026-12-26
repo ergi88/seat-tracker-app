@@ -9,7 +9,7 @@ import { buildView } from '../src/lib/model.js';
 import { specOf, emptyMirror, prune, placeVenues } from '../src/lib/shapes.js';
 import { summaryFor, checkFor, tribuneOf, tribunesOf, onTribune, groupSections } from '../src/lib/names.js';
 import { offMap } from '../src/lib/sold.js';
-import { VENUES } from '../src/lib/venues.js';
+import AIR_ALBANIA from '../src/shared/maps/air-albania.json' with { type: 'json' };
 import { demoMirror, ME } from '../src/lib/demo.js';
 
 const NOW = Date.parse('2026-10-09T12:00:00Z');
@@ -72,7 +72,7 @@ test('the Sections check: listings per name from the newest stored scan, else th
 });
 
 test('tribunes on the map: listings and sales on a tribune name grouped on its sections; a sector of its own wins', () => {
-  const venue = VENUES.find(x => x.id === 'air-albania');
+  const venue = AIR_ALBANIA;
   const drawn = venue.sections.map(s => s.code);
   const m = withNames([row(1, 'East Stand', drawn.slice(0, 3), 'picked'), row(2, drawn[5], [drawn[5]], 'picked')]);
   const ev = buildView(m, ME, { now: NOW }).events.find(e => e.key === KEY);

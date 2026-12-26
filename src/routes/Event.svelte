@@ -1,10 +1,11 @@
 <script>
   import Page from '../ui/Page.svelte';
   import Icon from '../ui/Icon.svelte';
-  import RequestCard from '../ui/RequestCard.svelte';
+  import RequestList from '../ui/RequestList.svelte';
   import Banners from '../ui/Banners.svelte';
   import StadiumMap from '../ui/StadiumMap.svelte';
   import DateTile from '../ui/DateTile.svelte';
+  import EventCover from '../ui/EventCover.svelte';
   import BuysCard from '../ui/BuysCard.svelte';
   import StockCard from '../ui/StockCard.svelte';
   import LastSales from '../ui/LastSales.svelte';
@@ -75,7 +76,7 @@
     .filter(([k]) => !(hand && k === 'requests')) : []);
   /* a filter whose last request went away falls back to all */
   $effect(() => { if (only !== 'all' && !tally[only]) only = 'all'; });
-  const venue = $derived(venueFor(ev));
+  const venue = $derived(venueFor(ev, store.maps));
   /* phase 3: a ticket-site event this hand-made one looks like (the same
    * venue and day, or the same viagogo event), said on its page */
   const twin = $derived.by(() => {
@@ -312,7 +313,7 @@
 </script>
 
 <Page title={ev ? ev.info.name : 'Event'} subtitle={ev ? `[${ev.num}] · ${ev.siteLabel}` : ''}
-  back={() => router.back('#/events')}>
+  back={() => router.back('#/events')} wide>
   {#snippet actions()}
     {#if ev}
       {#if ev.url}<a class="icon-btn" href={ev.url} target="_blank" rel="noopener" aria-label="Open on {ev.siteLabel}"><Icon name="external" /></a>{/if}
@@ -328,8 +329,18 @@
   {:else if !ev}
     <div class="empty"><p>This event is no longer tracked.</p><a class="btn" href="#/events">All events</a></div>
   {:else}
+    <!-- a wide page: what to act on (the requests, buying, sections, sales) in
+         the main column; the map, stored scans, scan settings and price watch
+         beside it. On a phone the side follows the main column. -->
+    <div class="evp">
+    <div class="evp-main">
     <!-- when and where, split from the site's title -->
+    <!-- its picture behind (2026-12-23: the team's, or its type's art), as on its Events card -->
     <div class="facts" title={ev.title}>
+      <EventCover url={ev.imageUrl} kind={ev.kind} />
+      <span class="facts-shade"></span>
+      <button class="pic-btn" type="button" onclick={() => router.openSheet({ kind: 'eventImage', eventKey: key })}
+        aria-label="Set this event's picture" title="Set this event's picture"><Icon name="image" size={16} /> <span>Picture</span></button>
       <DateTile time={ev.time} size="lg" />
       <div class="facts-body">
         <b class="when">{ev.time !== null ? longDay(ev.time) : 'No date yet'}</b>
@@ -390,129 +401,6 @@
     {/if}
     {#if ev.notes}<p class="notes">{ev.notes}</p>{/if}
 
-    {#if venue}
-      <a class="stadium" href={href.map(key)} aria-label="Open the {venue.name} map">
-        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} groups={listedGroups} interactive={false} /></div>
-        <div class="cap"><span><b>{venue.name}</b><span class="muted small">Free seats, your requests and listings by section</span></span><span class="open">Open map <Icon name="chev" size={16} /></span></div>
-      </a>
-    {/if}
-
-    <!-- the team's stored scans of its viagogo and StubHub pages (from the PC drawers), and their daily records -->
-    {#if ev.vgScans || ev.shScans}
-      <div class="group vgscans">
-        {#each [ev.vgScans, ev.shScans].filter(Boolean) as g (g.key)}
-          <a class="row" href={href.vg(g.key)}>
-            <span class="grow"><span class="title">{g.platform} listings</span>
-              <span class="sub">{#if g.latest}stored {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{g.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(g.days.length, 'daily record')}{/if}</span></span>
-            <Icon name="chev" size={18} />
-          </a>
-        {/each}
-      </div>
-    {/if}
-
-    <!-- automatic scans: how often PCs scan its viagogo and StubHub pages, and what they read -->
-    {#if ev.listScan && ev.listScan.pages.length}
-      {@const L = ev.listScan}
-      <div class="group autoscan">
-        <div class="as-head">
-          <b>Automatic scans</b>
-          <span class="muted small">{ev.status === 'cancelled' ? 'not while cancelled' : L.every ? L.everyText : 'off'}{L.lastAt ? ` · last stored ${ago(L.lastAt)}${L.lastBy ? ' by ' + L.lastBy : ''}` : ''}</span>
-        </div>
-        <div class="as-two">
-          <label class="field"><span>How often</span>
-            <select class="input" value={everyValue} onchange={e => setEvery(e.currentTarget.value)} disabled={lsBusy}>
-              <option value="team">Team default ({LS.everyText(LS.teamMinutes(v.settings))})</option>
-              {#each LS.EVERY_CHOICES as n (n)}<option value={String(n)}>{n ? LS.everyText(n).replace(/^every/, 'Every') : 'Off'}</option>{/each}
-            </select></label>
-          <label class="field"><span>What they read</span>
-            <select class="input" value={scopeShown} onchange={e => setScope(e.currentTarget.value)} disabled={lsBusy}>
-              {#each LS.SCOPES as k (k)}<option value={k}>{scopeOption(k)}</option>{/each}
-            </select></label>
-        </div>
-        <label class="field" title="The PC that runs them, in a background tab (shared with the team). Its 'Take part in scheduled listing scans' switch must be on. While it is offline (15 min) or can't scan, the team's PCs take over and its owner is told."><span>Which PC scans</span>
-          <select class="input" value={L.device || ''} onchange={e => setPc(e.currentTarget.value)} disabled={lsBusy}>
-            <option value="">The team's PCs (none picked)</option>
-            {#each L.pcs as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
-            {#if L.device && !L.pcs.some(p => p.id === L.device)}<option value={L.device}>A PC no longer on the list</option>{/if}
-          </select></label>
-        {#if L.pc && L.pc.text && L.every}
-          <p class="small as-line" class:as-warn={L.pc.mode === 'takeover'}>{L.pc.mode === 'takeover' ? L.pc.text : `Scans run ${L.pc.text}`}</p>
-        {/if}
-        {#if L.setting.scope === 'picked' && !picking}
-          <p class="small as-line">{SK.listScan.scopeText({ kind: 'picked', codes: L.setting.codes })} <button class="btn small" onclick={openPick} disabled={lsBusy}>Sectors…</button></p>
-        {/if}
-        {#if L.setting.scope === 'stands' && !L.stands}
-          <p class="small muted as-line">Its venue has no stands yet: give its sections their stands in the venue (Settings → Venues) for this to read anything.</p>
-        {/if}
-        {#if picking}
-          <div class="as-pick">
-            {#if !ev.sectors.length}
-              <p class="small muted">This event has no sectors to pick: give its venue its sections first.</p>
-            {:else}
-              <input class="input" type="search" placeholder="Search a sector" bind:value={pickQ} />
-              <div class="as-list">
-                {#each pickGroups as g (g.stand)}
-                  {@const all = g.list.every(s => picking.has(SK.util.normKey(s.code)))}
-                  <label class="as-stand"><input type="checkbox" checked={all} onchange={e => togglePick(g.list.map(s => s.code), e.currentTarget.checked)} /> {g.stand || 'No stand'} <span class="muted">({g.list.length})</span></label>
-                  {#each g.list as s (s.id)}
-                    <label class="as-sec"><input type="checkbox" checked={picking.has(SK.util.normKey(s.code))} onchange={e => togglePick([s.code], e.currentTarget.checked)} /> <b>{s.code}</b>{#if s.name && s.name !== s.code} <span class="muted">{s.name}</span>{/if}</label>
-                  {/each}
-                {:else}
-                  <p class="small muted">No sector matches "{pickQ.trim()}".</p>
-                {/each}
-              </div>
-            {/if}
-            <div class="as-actions">
-              <span class="muted small grow">{plural(picking.size, 'sector')} picked</span>
-              <button class="btn small" onclick={() => (picking = null)} disabled={lsBusy}>Cancel</button>
-              <button class="btn small primary" onclick={savePick} disabled={lsBusy || !ev.sectors.length}>Save</button>
-            </div>
-          </div>
-        {/if}
-        {#each L.pages as p (p.market)}
-          {#each p.ids as id (id)}
-            {@const en = enrolledOf(p.market, id)}
-            <div class="as-page">
-              <MarketChip market={p.market} />
-              <span class="grow">
-                <span>{id} · {p.why ? `skipped: ${p.why}` : p.text}</span>
-                <span class="muted small">{en ? (en.enrolled ? `on the schedule since ${when(en.since)}` : 'Not on the schedule yet: scan it once by hand in the extension to start') : enrolledFailed ? 'Whether it is on the schedule could not be read' : ''}</span>
-              </span>
-            </div>
-          {/each}
-        {/each}
-      </div>
-    {/if}
-
-    <!-- Price watch (yours): your listings here against the cheapest competitors in their section -->
-    {#if ev.priceWatch}
-      {@const P = ev.priceWatch}
-      <div class="group autoscan pricewatch">
-        <div class="as-head">
-          <b>Price watch</b>
-          <span class="muted small">yours only</span>
-        </div>
-        <label class="field" title="Your price watch PC compares your viagogo listings here with the cheapest competitors in their section, tells you when one is ahead, and offers Update price (Settings → Price watch)"><span>Price watch</span>
-          <select class="input" value={pwValue} onchange={e => pwSet(e.currentTarget.value)} disabled={!!pwBusy || !store.online}>
-            <option value="off">Off</option>
-            <option value="">On · every {PW.settingsOf(v.settings).everyMin} min (your setting)</option>
-            {#each PW.EVERY_CHOICES as n (n)}<option value={String(n)}>On · every {n} min</option>{/each}
-          </select></label>
-        {#if P.line}<p class="small as-line" class:as-warn={P.state === 'waiting'}>{P.line}</p>{/if}
-        {#if P.ticked}
-          {#each P.listings as l (l.id)}
-            <div class="as-page">
-              <span class="grow">
-                <span>{l.section || '—'} · {l.id} · {PW.cash(Number(l.price), l.currency)} listed</span>
-                <span class="muted small">{pwAhead(l.cmp)}{l.cmp ? ` · ${when(Date.parse(l.cmp.at))}` : ''}{l.job && (l.job.status === 'queued' || l.job.status === 'running') ? ` · updating to ${PW.cash(Number(l.job.to_price), l.job.currency)}…` : l.job && l.job.status === 'failed' && l.cmp && String(l.job.comparison_id) === String(l.cmp.id) ? ` · update failed: ${PW.reasonText(l.job.reason)}` : ''}</span>
-              </span>
-              {#if l.button}<button class="btn small primary" onclick={() => pwPress(l)} disabled={!!pwBusy || !store.online}>{l.button}</button>{/if}
-            </div>
-          {/each}
-        {/if}
-      </div>
-    {/if}
-
     {#if ev.health && ev.health.failing}
       <div class="banner bad"><span><b>Scans failing since {clock(ev.health.firstFailAt)}</b>{ev.health.lastError || ''}</span></div>
     {/if}
@@ -535,7 +423,7 @@
           {/each}
         </div>
       {/if}
-      {#each shown as r (r.id)}<RequestCard {r} />{/each}
+      {#if shown.length}<RequestList list={shown} />{/if}
       {#if !open.length}
         <a class="add-card" href={href.add(key)}><Icon name="plus" size={20} /> Add a request</a>
       {/if}
@@ -544,7 +432,7 @@
       {/if}
       {#if done.length}
         <h2 class="section-title">Done · {done.length}</h2>
-        {#each done as r (r.id)}<RequestCard {r} />{/each}
+        <RequestList list={done} label="Done requests" />
       {/if}
     {:else if cur === 'buy'}
       <StockCard {ev} />
@@ -618,7 +506,7 @@
       <div class="sectors-tab">
         <NamesCheck {ev} />
         <input class="input" type="search" placeholder="Find a sector (E106, tribuna…)" bind:value={q} enterkeyhint="search" />
-        <div class="group sectors">
+        <div class="group sectors grid-rows">
           {#each sectors as s (s.id)}
             <button class="row" onclick={() => router.openSheet({ kind: 'sector', eventKey: key, sectorId: s.id })}>
               <span class="code">{s.code}</span>
@@ -642,6 +530,131 @@
       </div>
     {/if}
 
+    </div>
+    <aside class="evp-side" aria-label="The event's map, stored scans and settings">
+    {#if venue}
+      <a class="stadium" href={href.map(key)} aria-label="Open the {venue.name} map">
+        <div class="pic"><StadiumMap {venue} event={ev} requests={mine} listings={myListings} groups={listedGroups} interactive={false} /></div>
+        <div class="cap"><span><b>{venue.name}</b><span class="muted small">Free seats, your requests and listings by section</span></span><span class="open">Open map <Icon name="chev" size={16} /></span></div>
+      </a>
+    {/if}
+
+    <!-- the team's stored scans of its viagogo and StubHub pages (from the PC drawers), and their daily records -->
+    {#if ev.vgScans || ev.shScans}
+      <div class="group vgscans">
+        {#each [ev.vgScans, ev.shScans].filter(Boolean) as g (g.key)}
+          <a class="row" href={href.vg(g.key)}>
+            <span class="grow"><span class="title">{g.platform} listings</span>
+              <span class="sub">{#if g.latest}stored {when(g.latest.at)} · {plural(g.latest.listings, 'listing')}{g.scans.length > 1 ? ' · what changed since the one before' : ''}{:else}{plural(g.days.length, 'daily record')}{/if}</span></span>
+            <Icon name="chev" size={18} />
+          </a>
+        {/each}
+      </div>
+    {/if}
+
+    <!-- automatic scans: how often PCs scan its viagogo and StubHub pages, and what they read -->
+    {#if ev.listScan && ev.listScan.pages.length}
+      {@const L = ev.listScan}
+      <details class="group autoscan fold">
+        <summary class="as-head">
+          <b>Automatic scans</b>
+          <span class="muted small">{ev.status === 'cancelled' ? 'not while cancelled' : L.every ? L.everyText : 'off'}{L.lastAt ? ` · last stored ${ago(L.lastAt)}${L.lastBy ? ' by ' + L.lastBy : ''}` : ''}</span>
+        </summary>
+        <div class="as-two">
+          <label class="field"><span>How often</span>
+            <select class="input" value={everyValue} onchange={e => setEvery(e.currentTarget.value)} disabled={lsBusy}>
+              <option value="team">Team default ({LS.everyText(LS.teamMinutes(v.settings))})</option>
+              {#each LS.EVERY_CHOICES as n (n)}<option value={String(n)}>{n ? LS.everyText(n).replace(/^every/, 'Every') : 'Off'}</option>{/each}
+            </select></label>
+          <label class="field"><span>What they read</span>
+            <select class="input" value={scopeShown} onchange={e => setScope(e.currentTarget.value)} disabled={lsBusy}>
+              {#each LS.SCOPES as k (k)}<option value={k}>{scopeOption(k)}</option>{/each}
+            </select></label>
+        </div>
+        <label class="field" title="The PC that runs them, in a background tab (shared with the team). Its 'Take part in scheduled listing scans' switch must be on. While it is offline (15 min) or can't scan, the team's PCs take over and its owner is told."><span>Which PC scans</span>
+          <select class="input" value={L.device || ''} onchange={e => setPc(e.currentTarget.value)} disabled={lsBusy}>
+            <option value="">The team's PCs (none picked)</option>
+            {#each L.pcs as p (p.id)}<option value={p.id}>{p.label}</option>{/each}
+            {#if L.device && !L.pcs.some(p => p.id === L.device)}<option value={L.device}>A PC no longer on the list</option>{/if}
+          </select></label>
+        {#if L.pc && L.pc.text && L.every}
+          <p class="small as-line" class:as-warn={L.pc.mode === 'takeover'}>{L.pc.mode === 'takeover' ? L.pc.text : `Scans run ${L.pc.text}`}</p>
+        {/if}
+        {#if L.setting.scope === 'picked' && !picking}
+          <p class="small as-line">{SK.listScan.scopeText({ kind: 'picked', codes: L.setting.codes })} <button class="btn small" onclick={openPick} disabled={lsBusy}>Sectors…</button></p>
+        {/if}
+        {#if L.setting.scope === 'stands' && !L.stands}
+          <p class="small muted as-line">Its venue has no stands yet: give its sections their stands in the venue (Settings → Venues) for this to read anything.</p>
+        {/if}
+        {#if picking}
+          <div class="as-pick">
+            {#if !ev.sectors.length}
+              <p class="small muted">This event has no sectors to pick: give its venue its sections first.</p>
+            {:else}
+              <input class="input" type="search" placeholder="Search a sector" bind:value={pickQ} />
+              <div class="as-list">
+                {#each pickGroups as g (g.stand)}
+                  {@const all = g.list.every(s => picking.has(SK.util.normKey(s.code)))}
+                  <label class="as-stand"><input type="checkbox" checked={all} onchange={e => togglePick(g.list.map(s => s.code), e.currentTarget.checked)} /> {g.stand || 'No stand'} <span class="muted">({g.list.length})</span></label>
+                  {#each g.list as s (s.id)}
+                    <label class="as-sec"><input type="checkbox" checked={picking.has(SK.util.normKey(s.code))} onchange={e => togglePick([s.code], e.currentTarget.checked)} /> <b>{s.code}</b>{#if s.name && s.name !== s.code} <span class="muted">{s.name}</span>{/if}</label>
+                  {/each}
+                {:else}
+                  <p class="small muted">No sector matches "{pickQ.trim()}".</p>
+                {/each}
+              </div>
+            {/if}
+            <div class="as-actions">
+              <span class="muted small grow">{plural(picking.size, 'sector')} picked</span>
+              <button class="btn small" onclick={() => (picking = null)} disabled={lsBusy}>Cancel</button>
+              <button class="btn small primary" onclick={savePick} disabled={lsBusy || !ev.sectors.length}>Save</button>
+            </div>
+          </div>
+        {/if}
+        {#each L.pages as p (p.market)}
+          {#each p.ids as id (id)}
+            {@const en = enrolledOf(p.market, id)}
+            <div class="as-page">
+              <MarketChip market={p.market} />
+              <span class="grow">
+                <span>{id} · {p.why ? `skipped: ${p.why}` : p.text}</span>
+                <span class="muted small">{en ? (en.enrolled ? `on the schedule since ${when(en.since)}` : 'Not on the schedule yet: scan it once by hand in the extension to start') : enrolledFailed ? 'Whether it is on the schedule could not be read' : ''}</span>
+              </span>
+            </div>
+          {/each}
+        {/each}
+      </details>
+    {/if}
+
+    <!-- Price watch (yours): your listings here against the cheapest competitors in their section -->
+    {#if ev.priceWatch}
+      {@const P = ev.priceWatch}
+      <div class="group autoscan pricewatch">
+        <div class="as-head">
+          <b>Price watch</b>
+          <span class="muted small">yours only</span>
+        </div>
+        <label class="field" title="Your price watch PC compares your viagogo listings here with the cheapest competitors in their section, tells you when one is ahead, and offers Update price (Settings → Price watch)"><span>Price watch</span>
+          <select class="input" value={pwValue} onchange={e => pwSet(e.currentTarget.value)} disabled={!!pwBusy || !store.online}>
+            <option value="off">Off</option>
+            <option value="">On · every {PW.settingsOf(v.settings).everyMin} min (your setting)</option>
+            {#each PW.EVERY_CHOICES as n (n)}<option value={String(n)}>On · every {n} min</option>{/each}
+          </select></label>
+        {#if P.line}<p class="small as-line" class:as-warn={P.state === 'waiting'}>{P.line}</p>{/if}
+        {#if P.ticked}
+          {#each P.listings as l (l.id)}
+            <div class="as-page">
+              <span class="grow">
+                <span>{l.section || '—'} · {l.id} · {PW.cash(Number(l.price), l.currency)} listed</span>
+                <span class="muted small">{pwAhead(l.cmp)}{l.cmp ? ` · ${when(Date.parse(l.cmp.at))}` : ''}{l.job && (l.job.status === 'queued' || l.job.status === 'running') ? ` · updating to ${PW.cash(Number(l.job.to_price), l.job.currency)}…` : l.job && l.job.status === 'failed' && l.cmp && String(l.job.comparison_id) === String(l.cmp.id) ? ` · update failed: ${PW.reasonText(l.job.reason)}` : ''}</span>
+              </span>
+              {#if l.button}<button class="btn small primary" onclick={() => pwPress(l)} disabled={!!pwBusy || !store.online}>{l.button}</button>{/if}
+            </div>
+          {/each}
+        {/if}
+      </div>
+    {/if}
+
     {#if hand}
       <!-- phase 3: merge it into the ticket-site event a PC has added -->
       {#if twin}<div class="banner low twin"><span>{twin}</span></div>{/if}
@@ -650,30 +663,51 @@
     {#if inUse}<div class="banner low in-use"><span>{inUse}</span></div>{/if}
     <button class="btn block archive" onclick={archive}><Icon name="archive" size={18} /> {ev.archived ? 'Unarchive' : 'Archive for me'}</button>
     <button class="btn block danger remove" onclick={remove} disabled={deleting}><Icon name="trash" size={18} /> {deleting ? 'Deleting…' : 'Delete event'}</button>
+    </aside>
+    </div>
   {/if}
 </Page>
 
 <style>
+  /* the hero: the event's picture blurred and darkened under when and where */
   .facts {
-    display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 14px 16px;
-    background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line);
+    position: relative; isolation: isolate; overflow: hidden; min-height: 150px;
+    display: flex; align-items: center; gap: 14px; margin-top: 14px; padding: 18px 16px;
+    background: #0d0f14; border-radius: 12px; color: #fff; text-shadow: 0 1px 3px rgba(0, 0, 0, .6);
   }
-  .facts-body { display: grid; gap: 4px; min-width: 0; }
+  .facts :global(.cover) { z-index: -2; filter: blur(4px) brightness(.5) saturate(1.15); transform: scale(1.08); }
+  .facts-shade { position: absolute; inset: 0; z-index: -1; background: linear-gradient(90deg, rgba(0, 0, 0, .45), rgba(0, 0, 0, .1)); }
+  .facts :global(.tile) { background: rgba(20, 22, 28, .78); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), 0 2px 8px rgba(0, 0, 0, .35); text-shadow: none; }
+  .facts :global(.tile .wd) { color: rgba(255, 255, 255, .7); }
+  .facts .muted { color: rgba(255, 255, 255, .7); }
+  .pic-btn {
+    position: absolute; right: 10px; bottom: 10px; display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px;
+    border: 0; border-radius: 99px; cursor: pointer; font: inherit; font-size: var(--fs-sm); font-weight: 600; text-shadow: none;
+    color: #fff; background: rgba(0, 0, 0, .45); backdrop-filter: blur(6px);
+  }
+  .pic-btn:hover, .pic-btn:focus-visible { background: rgba(0, 0, 0, .7); }
+  @media (max-width: 420px) { .pic-btn span { display: none; } }
+  .facts-body { display: grid; gap: 4px; min-width: 0; padding-right: 40px; }
   .when { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
   .line { display: flex; align-items: center; gap: 6px; font-size: 15px; color: var(--muted); min-width: 0; }
+  .facts .line { color: rgba(255, 255, 255, .82); }
+  .facts .hm { color: #fff; }
+  .facts .rel { color: #9cc0ff; }
+  .facts .rel.past { color: rgba(255, 255, 255, .7); }
   .line :global(svg) { flex: none; }
   .hm { color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
   .rel { color: var(--accent); font-weight: 600; }
   .rel.past { color: var(--muted); font-weight: 400; }
   .hm + .rel::before { content: '·'; color: var(--muted); margin-right: 6px; font-weight: 400; }
   .venue span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stadium { display: block; margin-top: 14px; border-radius: var(--r-card); overflow: hidden; background: var(--panel); box-shadow: 0 1px 0 var(--line); color: var(--ink); }
+  .stadium { display: block; margin-top: 14px; border-radius: var(--r-card); overflow: hidden; background: var(--panel); border: 1px solid var(--line); color: var(--ink); }
   .stadium:active { filter: brightness(.97); }
   .pic { height: 210px; background: var(--map-bg); padding: 6px; }
   .cap { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .cap > span:first-child { display: grid; }
   .open { display: inline-flex; align-items: center; gap: 2px; color: var(--accent); font-weight: 650; font-size: 14px; white-space: nowrap; }
   .vgscans { margin-top: 12px; }
+  .vgscans .title, .vgscans .sub { display: block; }
   .autoscan { margin-top: 12px; padding: 12px 14px; display: grid; gap: 10px; }
   .as-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
   .as-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
@@ -694,7 +728,7 @@
   .chip.score.sc-bad { color: var(--bad); }
   .chip.score.sc-ok { color: var(--low); }
   .chip.score.sc-good { color: var(--ok); }
-  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); box-shadow: 0 1px 0 var(--line); }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 99px; background: var(--panel); font-size: 13px; color: var(--muted); border: 1px solid var(--line); }
   .chip.accent { background: var(--accent-soft); color: var(--accent); }
   .chip.feat { border: 0; font: inherit; font-size: 13px; cursor: pointer; }
   .chip.feat.on { background: var(--accent-soft); color: var(--accent); font-weight: 650; }
@@ -740,7 +774,7 @@
   .ls-ask .ls-line { margin: 0; color: var(--muted); }
   .ls-ask .ls-line.ok { color: var(--ok); }
   .ls-ask .ls-line.warn { color: var(--bad); }
-  .sold-map { display: block; color: inherit; text-decoration: none; margin: 4px 0 12px; border-radius: var(--r-card); overflow: hidden; background: var(--panel); box-shadow: 0 1px 0 var(--line); }
+  .sold-map { display: block; color: inherit; text-decoration: none; margin: 4px 0 12px; border-radius: var(--r-card); overflow: hidden; background: var(--panel); border: 1px solid var(--line); }
   .sold-map .pic { height: 240px; }
   .sold-map .cap span:first-child { display: grid; }
   .legend { display: inline-flex; gap: 3px; flex: none; }
@@ -754,7 +788,7 @@
   .filters::-webkit-scrollbar { display: none; }
   .filters button {
     flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px;
-    border: 0; border-radius: 99px; background: var(--panel); box-shadow: 0 1px 0 var(--line);
+    border: 0; border-radius: 99px; background: var(--panel); border: 1px solid var(--line);
     font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer;
   }
   .filters button .num { color: var(--muted); font-weight: 500; }
@@ -774,4 +808,33 @@
   .free { font-weight: 600; font-size: 14px; }
   .linkish { margin-top: 10px; background: none; color: var(--accent); padding: 0; }
   .archive { margin-top: 28px; color: var(--muted); }
+
+  /* with the sidebar the top bar no longer floats over the page: the strip sticks to the top, inside the gutter */
+  @media (min-width: 768px) {
+    .tabs { top: 0; margin-left: 0; margin-right: 0; padding-left: 0; padding-right: 0; background: var(--bg); }
+  }
+  /* the main column and the side (under it on a phone) */
+  .evp { display: grid; gap: 0 var(--sp-5); align-items: start; }
+  .evp-main, .evp-side { min-width: 0; }
+  .evp-side { margin-top: 10px; }
+  @container page (min-width: 1000px) {
+    .evp { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); }
+    .evp-side { margin-top: 0; }
+    .tabs {
+      top: 0; margin: 16px 0 12px; padding: 8px 0;
+      background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none;
+    }
+    .archive { margin-top: 16px; }
+  }
+  /* the automatic scans: settings, folded under their head line */
+  .autoscan.fold { display: block; }
+  .autoscan.fold[open] > .as-head { margin-bottom: 10px; }
+  .autoscan.fold > :global(* + *) { margin-top: 10px; }
+  .fold > summary { list-style: none; cursor: pointer; position: relative; padding-right: 24px; }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::after {
+    content: ''; position: absolute; right: 4px; top: 50%; width: 8px; height: 8px; margin-top: -6px;
+    border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg); transition: transform .2s;
+  }
+  .fold[open] > summary::after { transform: rotate(-135deg); margin-top: -2px; }
 </style>

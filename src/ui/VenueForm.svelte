@@ -20,7 +20,6 @@
   import { SK } from '../lib/sk.js';
   import { store } from '../lib/store.svelte.js';
   import { saveVenue, venueLayouts, shortenVenue } from '../lib/actions.js';
-  import { VENUES } from '../lib/venues.js';
   import { plural } from '../lib/fmt.js';
   import { untrack } from 'svelte';
 
@@ -148,7 +147,7 @@
     } catch (e) { store.toast(e.message, { tone: 'bad' }); } finally { shortenBusy = false; }
   }
 
-  const drawing = $derived(VENUES.find(x => x.id === f.mapId) || null);
+  const drawing = $derived(store.maps.find(x => x.id === f.mapId) || null);
 
   /* the drawing's sections, for a venue that has none typed, with the stand
    * each one is in where the drawing says (Wembley's StubHub zones) */
@@ -193,7 +192,8 @@
     <label class="field"><span>Drawn map</span>
       <select class="input" bind:value={f.mapId}>
         <option value="">None</option>
-        {#each VENUES as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+        {#each store.maps as m (m.id)}<option value={m.id}>{m.name}</option>{/each}
+        {#if f.mapId && !drawing}<option value={f.mapId}>{f.mapId} (not in the database yet)</option>{/if}
       </select></label>
     <label class="field"><span>Sections ({sectionCount}): one a line, "N101" or "E206 · East upper"; "N101-N107" is all seven</span>
       <textarea class="input mono" rows="6" bind:value={f.sectionsText} placeholder={'N101-N107\nE206 · East upper'}></textarea></label>

@@ -11,6 +11,7 @@
    *   qty       tickets in the lot
    *   costL     its Spent in lek (typed, or auto), or null
    *   day       'YYYY-MM-DD': the day it was bought (its rate) */
+  import { decimal } from '../lib/decimal.js';
   import { store } from '../lib/store.svelte.js';
   import { lekOn } from '../lib/model.js';
   import { lek, money } from '../lib/fmt.js';
@@ -33,7 +34,7 @@
 
 <div class="expect">
   <label class="field"><span>Expected payout · all {Math.max(1, Number(qty) || 1)} ticket{Math.max(1, Number(qty) || 1) === 1 ? '' : 's'} ({currency})</span>
-    <input class="input num" type="number" inputmode="decimal" min="0" step="any" bind:value placeholder="—" aria-describedby="expect-line" /></label>
+    <input class="input num" type="text" inputmode="decimal" use:decimal bind:value placeholder="—" aria-describedby="expect-line" /></label>
   <small id="expect-line" class="note" class:set={n !== null}>{line}</small>
 </div>
 

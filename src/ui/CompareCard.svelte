@@ -63,7 +63,7 @@
 </div>
 
 <style>
-  .card { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); box-shadow: 0 1px 0 var(--line), 0 0 0 2px var(--accent-soft); display: grid; gap: 10px; }
+  .card { margin: 0 0 10px; padding: 12px 14px; border-radius: var(--r-card); background: var(--panel); border: 1px solid var(--line), 0 0 0 2px var(--accent-soft); display: grid; gap: 10px; }
   .scroll { overflow-x: auto; }
   table { border-collapse: collapse; width: 100%; font-size: 13px; }
   th, td { padding: 5px 8px; text-align: right; white-space: nowrap; }

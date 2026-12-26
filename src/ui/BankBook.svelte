@@ -98,9 +98,10 @@
 {/if}
 
 <style>
-  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 14px; }
-  .tiles div { background: var(--panel); border-radius: var(--r-card); padding: 12px; display: grid; gap: 2px; box-shadow: 0 1px 0 var(--line); min-width: 0; }
-  .tiles div.warn { box-shadow: inset 3px 0 0 var(--s-low), 0 1px 0 var(--line); }
+  /* the totals: one strip, its cells split by lines */
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tiles div { padding: 12px; display: grid; gap: 2px; align-content: start; min-width: 0; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+  .tiles div.warn { box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line), inset 0 3px 0 var(--s-low); }
   .tiles b { font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tiles span { font-size: 12px; color: var(--muted); }
   .head { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }

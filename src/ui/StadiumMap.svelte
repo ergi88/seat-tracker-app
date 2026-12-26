@@ -299,6 +299,8 @@
   const p = $derived(venue.pitch || { x: 0, y: 0, w: 0, h: 0 });
 </script>
 
+<!-- a drawing that can't be drawn says so here, and the page around it stays (docs/plans/venue-maps.md VM15) -->
+<svelte:boundary>
 <svg bind:this={svg} class="map" class:interactive viewBox="{vb.x} {vb.y} {vb.w} {vb.h}" preserveAspectRatio="xMidYMid meet"
   role={interactive ? 'application' : 'img'} aria-label="{venue.name} map"
   onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up} onwheel={wheel}>
@@ -423,6 +425,8 @@
     </g>
   {/each}
 </svg>
+  {#snippet failed()}<p class="map-broken">This map can't be drawn right now. Its drawing needs fixing; the rest of the page works as usual.</p>{/snippet}
+</svelte:boundary>
 
 <style>
   .map { display: block; width: 100%; height: 100%; user-select: none; -webkit-user-select: none; }
@@ -430,7 +434,7 @@
   .map.interactive:active { cursor: grabbing; }
   .outline { fill: var(--map-bg); stroke: var(--map-edge); stroke-width: 6; }
   .grass { fill: var(--map-grass); }
-  .lines * { fill: none; stroke: rgba(255, 255, 255, .8); stroke-width: 2; }
+  .lines * { fill: none; stroke: var(--map-line); stroke-width: 2; }
 
   .sec .shape { stroke: var(--map-bg); stroke-width: 2; transition: opacity .2s; }
   /* Market: StubHub's own figures, for a sector its scoped scan did not read */
@@ -452,9 +456,9 @@
   .sec.m2 .shape { fill: color-mix(in srgb, var(--s-low) 75%, var(--sec-zero)); }
   .sec.m3 .shape { fill: color-mix(in srgb, var(--s-ok) 55%, var(--sec-zero)); }
   .sec.m4 .shape { fill: var(--s-ok); }
-  .m1 .code, .m1 .free, .m4 .code, .m4 .free { fill: #fff; }
+  .m1 .code, .m1 .free, .m4 .code, .m4 .free { fill: var(--sec-strong-ink); }
   .nosale .code { fill: var(--muted); font-weight: 500; }
-  .h3 .code, .h3 .free, .h4 .code, .h4 .free { fill: #fff; }
+  .h3 .code, .h3 .free, .h4 .code, .h4 .free { fill: var(--sec-strong-ink); }
   .sold-bg { fill: var(--sec-zero); }
   .sold-line { stroke: var(--sec-sold-line); stroke-width: 4; }
   .sec.dim { opacity: .22; }
@@ -471,7 +475,7 @@
   text { text-anchor: middle; dominant-baseline: middle; pointer-events: none; font-family: system-ui, -apple-system, sans-serif; }
   .code { fill: var(--sec-ink); font-weight: 650; }
   .free { fill: var(--sec-ink); font-weight: 800; }
-  .l3 .code, .l3 .free, .l4 .code, .l4 .free { fill: #fff; }
+  .l3 .code, .l3 .free, .l4 .code, .l4 .free { fill: var(--sec-strong-ink); }
   .unread .code { fill: var(--muted); font-weight: 500; }
   .stage rect, .stage polygon { fill: var(--map-stage); }
   .sec.off .shape { fill: var(--sec-off); }
@@ -484,7 +488,7 @@
   .table rect { fill: var(--sec-unread); stroke: var(--map-bg); stroke-width: 1; }
   .table text { fill: var(--muted); font-weight: 600; }
   .table.tfree rect { fill: var(--sec-l3); }
-  .table.tfree text { fill: #fff; font-weight: 800; }
+  .table.tfree text { fill: var(--sec-strong-ink); font-weight: 800; }
   .table.ttaken rect { fill: var(--sec-zero); }
   .table.ttaken text { opacity: .55; }
   .stage text { fill: var(--map-stage-ink); font-weight: 700; letter-spacing: .04em; }
@@ -494,17 +498,18 @@
   .badge { fill: var(--map-listing); stroke: var(--map-bg); stroke-width: 2.5; }
   .badge.req { fill: var(--badge-req); }
   .badge.list { fill: var(--badge-list); }
-  .badge-n { fill: #fff; font-weight: 800; }
+  .badge-n { fill: var(--sec-strong-ink); font-weight: 800; }
   .badge-n.req { fill: var(--badge-req-ink); }
   .badge-n.list { fill: var(--badge-list-ink); }
   /* every request here is bought */
   .badge.held { fill: var(--s-bought); }
-  .badge-n.held { fill: #fff; }
+  .badge-n.held { fill: var(--sec-strong-ink); }
   /* a tribune name over its sections */
   .grp { pointer-events: none; }
   .grp-edge { fill: none; stroke: var(--map-listing); stroke-width: 5; stroke-dasharray: 14 8; stroke-linejoin: round; }
   .grp.sold .grp-edge { stroke: var(--s-bad); }
   .grp-pill { fill: var(--map-listing); stroke: var(--map-bg); stroke-width: 2.5; }
   .grp.sold .grp-pill { fill: var(--s-bad); }
-  .grp-n { fill: #fff; font-weight: 800; }
+  .grp-n { fill: var(--sec-strong-ink); font-weight: 800; }
+  .map-broken { margin: 12px; color: var(--muted); font-size: 14px; }
 </style>

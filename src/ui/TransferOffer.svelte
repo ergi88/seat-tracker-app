@@ -55,7 +55,7 @@
 <style>
   .card {
     display: flex; gap: 12px; padding: 12px 14px; border-radius: var(--r-card);
-    background: var(--panel); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent), 0 1px 0 var(--line);
+    background: var(--panel); color: var(--ink); box-shadow: inset 3px 0 0 var(--accent);
   }
   .em { font-size: 22px; line-height: 1.2; }
   .grow { flex: 1; min-width: 0; display: grid; gap: 4px; }

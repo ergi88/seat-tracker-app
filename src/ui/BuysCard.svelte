@@ -8,6 +8,7 @@
   import { router, href } from '../lib/router.svelte.js';
   import { setEventBuyLimit, setSiteBuyLimit } from '../lib/actions.js';
   import { plural, money } from '../lib/fmt.js';
+  import { SK } from '../lib/sk.js';
 
   let { ev } = $props();
   const b = $derived(ev.buys);
@@ -75,7 +76,7 @@
           <button class="buy" onclick={() => openPurchase(p.id)}>
             <span class="num">{day(p.boughtOn)}</span>
             <b class="num">×{p.qty}</b>
-            <span class="grow muted">{[codeOf(p.sectorId), p.price ? money(p.price, p.currency) + ' each' : '', p.orderRef ? '#' + p.orderRef : ''].filter(Boolean).join(' · ')}</span>
+            <span class="grow muted">{[codeOf(p.sectorId), SK.profit.eachOf(p) ? money(SK.profit.eachOf(p), p.currency) + ' a ticket' : '', p.orderRef ? '#' + p.orderRef : ''].filter(Boolean).join(' · ')}</span>
             <Icon name="chev" size={16} />
           </button>
         {/each}
@@ -104,7 +105,7 @@
     display: inline-flex; align-items: center; gap: 5px; border: 0; background: var(--accent-soft); color: var(--accent);
     padding: 4px 10px; border-radius: 99px; font: inherit; font-size: 12.5px; font-weight: 650; letter-spacing: 0; text-transform: none; cursor: pointer;
   }
-  .card { background: var(--panel); border-radius: var(--r-card); box-shadow: 0 1px 0 var(--line); overflow: hidden; }
+  .card { background: var(--panel); border-radius: var(--r-card); border: 1px solid var(--line); overflow: hidden; }
   .editor { padding: 14px; display: grid; gap: 10px; margin-bottom: 10px; }
   .editor p { margin: 0; }
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }

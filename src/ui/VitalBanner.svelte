@@ -46,12 +46,12 @@
 {#if on}
   <div class="vital" bind:offsetHeight={h} role="alert" aria-live="assertive">
     <button class="bar" onclick={() => { letSound(); open = !open; }} aria-expanded={open}>
-      <span class="siren" aria-hidden="true">🚨</span>
+      <span class="siren" aria-hidden="true"><span class="ring"></span>!</span>
       <span class="txt">
         <b>DOUBLE SALE RISK</b>
         <small>Take {SK.util.plural(tickets, 'ticket')} off {where} now{sound ? '' : ' · tap to let it sound'}</small>
       </span>
-      <span class="fix">{open ? 'Hide' : 'Fix'}</span>
+      <span class="fix">{open ? 'Hide' : 'Fix now'}</span>
     </button>
   </div>
   {#if open}
@@ -62,33 +62,43 @@
 {/if}
 
 <style>
+  /* critical: the one notice that is never quiet. Deep red in the
+   * palette's sand (4.7:1 at its lightest), a live ring, a slow pulse
+   * (none with reduced motion) */
   .vital {
     position: fixed; top: 0; left: 0; right: 0; z-index: 55;
     padding: var(--safe-t) var(--safe-r) 0 var(--safe-l);
-    /* one deep red in both themes: white text stays readable on it */
-    background: #c62828; color: #fff;
-    box-shadow: 0 2px 14px rgba(0, 0, 0, .25);
+    background: var(--sev-crit); color: var(--sev-crit-ink);
+    border-bottom: 1px solid var(--sev-crit-2);
     animation: pulse 1.6s ease-in-out infinite;
   }
   .bar {
-    display: flex; align-items: center; gap: 10px; width: 100%; max-width: 680px; margin: 0 auto;
+    display: flex; align-items: center; gap: 12px; width: 100%;
     min-height: 52px; padding: 6px 16px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
-  .siren { font-size: 22px; }
-  .txt { flex: 1; display: grid; line-height: 1.2; min-width: 0; }
-  .txt b { font-size: 15px; letter-spacing: .02em; }
-  .txt small { font-size: 12.5px; opacity: .95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .fix {
-    flex: none; padding: 6px 14px; border-radius: 99px; background: #fff; color: #c62828;
-    font-weight: 750; font-size: 14px;
+  @media (min-width: 768px) { .bar { padding: 6px 24px; min-height: 48px; } }
+  .siren {
+    position: relative; flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--sev-crit-ink); color: var(--sev-crit); font-weight: 900; font-size: 16px; line-height: 1;
   }
+  .ring { position: absolute; inset: -4px; border-radius: 50%; border: 2px solid var(--sev-crit-ink); opacity: 0; animation: ring 1.6s ease-out infinite; }
+  .txt { flex: 1; display: grid; line-height: 1.2; min-width: 0; }
+  @media (min-width: 768px) { .txt { display: flex; align-items: baseline; gap: 12px; } }
+  .txt b { font-size: 15px; letter-spacing: .04em; white-space: nowrap; }
+  .txt small { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fix {
+    flex: none; padding: 7px 14px; border-radius: var(--r); background: var(--sev-crit-ink); color: var(--sev-crit);
+    font-weight: 800; font-size: 14px;
+  }
+  .bar:focus-visible { outline: 2px solid var(--sev-crit-ink); outline-offset: -4px; }
   .panel {
-    position: fixed; left: 0; right: 0; z-index: 55; max-width: 680px; margin: 0 auto;
+    position: fixed; left: 0; right: 0; z-index: 55; max-width: 720px; margin: 0 auto;
     max-height: 70dvh; overflow-y: auto; overscroll-behavior: contain;
     padding: 10px 16px 14px; background: var(--panel); color: var(--ink);
-    border: 2px solid #c62828; border-top: 0; border-radius: 0 0 14px 14px;
-    box-shadow: 0 12px 32px var(--shadow);
+    border: 2px solid var(--sev-crit); border-top: 0; border-radius: 0 0 var(--r-card) var(--r-card);
   }
-  @keyframes pulse { 0%, 100% { background: #c62828; } 50% { background: #8e1b1b; } }
-  @media (prefers-reduced-motion: reduce) { .vital { animation: none; } }
+  @media (min-width: 768px) { .panel { left: auto; right: 24px; width: min(720px, calc(100vw - var(--nav-w) - 48px)); } }
+  @keyframes pulse { 0%, 100% { background: var(--sev-crit); } 50% { background: var(--sev-crit-2); } }
+  @keyframes ring { 0% { transform: scale(.8); opacity: .9; } 100% { transform: scale(1.5); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .vital, .ring { animation: none; } }
 </style>

@@ -3,12 +3,12 @@
   "files": {
     "core/config.js": "c39ef2e77c863bd4c8bfd752bbb037d70baeea2db85fd16d74fcb66178dd6e33",
     "core/util.js": "a012028efd4b63c60cd32031e5a6957d009682437abc319fa001366653d7b71d",
-    "core/events.js": "1cf0d405ef81adc48405fb2547935f66da7a1f44a216fb19e406780a140975e0",
+    "core/events.js": "1fd0bd044bdc6d68677dd090025e60a378ec6562d6649112aea1b2160a26c870",
     "core/features.js": "0c768f4bbdbf05596c4872942a9d5c335bd762489c3d584397638a5e4839e436",
     "core/rules.js": "86b78f28df61d2115167138ea93f5ab2b112274eed9d5193ee56dc04eef008c0",
     "core/registry.js": "798b4240693d065cceea31937da5607847639a4b538ffdd97558631b40785c3c",
     "core/settings.js": "05ad61b8a4d81bc91dc3b7d49d930d780a764470cd4acf7fee6ae57bb4673f26",
-    "core/profit.js": "de612c57f86049168c6161ce1a2649cc8a6790db8ef04ad3b18e31dd612eda74",
+    "core/profit.js": "150ba9de1e532547ca3cb4de22c65a9e2d5968c7001e0b47ee223e4cd38c75cc",
     "core/names.js": "0127d6774e08042c72169555cc2eeca3fe3c7fed9b85a16d242baf620673a500",
     "core/viagogo.js": "b9a4fc605a77fc6833da0885a5ec2fd877c0750b0b17cf367b57f9ba4c5a5ec6",
     "core/team.js": "ab90d6b359dfe33e00dae648d7ae83a30a7b8fdd4427270d57daa4c4818a1c57",
@@ -30,8 +30,10 @@
     "core/whatsnew.js": "77626b6141aa296d67f9a1db5fb956515439426f06330bbf6a2e6dac8dc4877c",
     "core/returns.js": "58162b15b496ed209e67b00c2302b9f1efbb841461b99cfcb3cbc18f84972f5c",
     "core/reviews.js": "5af1887602b9613fd497342e14f4d6fd6a2d1cfb0e374b1fdee1258bbb97a26d",
+    "core/maps.js": "eece6d8500986c2562b199103732a4f677ee63ca8b851b415bbaf00f928a26a6",
     "sites/ebileta.js": "f0f0582f1f67997a8d3445c13b87b746cf340b9b4e7947e00d7582ef8c93b8b5",
     "sites/efinity.js": "44c4752c02fc2fcfd6c271f999a29a480c42b48355f8d06f35d9df3a47e7e6b1",
-    "sites/posttick.js": "5f271b4a95dca297baefc5db6fa2b2911be0c22f0ef0e788ba5c66c615dba624"
+    "sites/posttick.js": "5f271b4a95dca297baefc5db6fa2b2911be0c22f0ef0e788ba5c66c615dba624",
+    "supabase/maps/air-albania.json": "bd1f7fdd7978e4f9f46d968135b2fe8738ab64615d7a36c7390b971d54676879"
   }
 }

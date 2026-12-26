@@ -45,6 +45,22 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  /* What a price box holds, cleaned as it is typed: a comma (the decimal key
+   * on an iPhone, and on many keyboards outside the US) becomes a dot, only
+   * the first dot stays, and anything but digits goes: "12,5" -> "12.5",
+   * "1.2.5" -> "1.25". Pasted text is read whole, so "1.045,50" and
+   * "1,045.50" -> "1045.5". Always a string; '' when nothing is left. */
+  function typedNumber(raw, pasted) {
+    const s = String(raw == null ? '' : raw);
+    if (pasted) {
+      const n = parseNumber(s);
+      return n === null ? '' : String(Math.abs(n));
+    }
+    const t = s.replace(/,/g, '.').replace(/[^\d.]/g, '');
+    const i = t.indexOf('.');
+    return i < 0 ? t : t.slice(0, i + 1) + t.slice(i + 1).replace(/\./g, '');
+  }
+
   const MONEY = /(US\$|\$|€|£|Lekë|Leke|Lek|RSD|USD|EUR|GBP|ALL)?\s*(\d{1,3}(?:[.,\s ]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)\s*(US\$|\$|€|£|Lekë|Leke|Lek|L\b|RSD|USD|EUR|GBP|ALL|дин\.?)?/i;
 
   /* "$84.00" -> { amount: 84, currency: 'USD' }; currency null when the text has no sign */
@@ -141,6 +157,63 @@
     return `${r >= 10 ? r.toFixed(2) : r.toFixed(4)} L per ${SIGNS[currency] || currency}`;
   }
 
+  /* ---------------- a lot's money (2026-12-24) -----------------------
+   * A lot keeps three amounts, apart:
+   *   price  its face value, one for all its tickets, in its currency
+   *   fees   the order's fees (booking, service, all of them), for the
+   *          whole lot, in its currency: what was paid over the face values
+   *   Spent  what the bank took for it, in lek (purchases.spent_all): typed,
+   *          it beats any rate; else the total paid at the rate of the day
+   *          it was bought
+   * Paid (the order's total, in its currency) = face value × tickets + fees;
+   * what one ticket cost is that ÷ tickets (fees shared evenly). You type the
+   * face value and the total paid: the fees are worked out (lotMoney). */
+  const cents = n => Math.round(Number(n) * 100) / 100;
+
+  /* the order's total in its currency: face × tickets + fees (null: no face value) */
+  function paidOf(lot) {
+    const face = Number(lot && lot.price), qty = Number(lot && lot.qty);
+    if (!(face > 0) || !(qty > 0)) return null;
+    return cents(face * qty + (Number(lot.fees) || 0));
+  }
+
+  /* what one ticket cost in the lot's currency, fees in (null: no face value) */
+  function eachOf(lot) {
+    const paid = paidOf(lot);
+    return paid === null ? null : cents(paid / Number(lot.qty));
+  }
+
+  /* A lot's Spent while it is auto: its total paid at the rate of the day it
+   * was bought ('YYYY-MM-DD'; none: today). null: no face value, or no rate. */
+  function autoSpent(lot, fxByDay, override, now) {
+    const t = now === undefined ? Date.now() : now;
+    const day = String((lot && lot.boughtOn) || '');
+    const at = /^\d{4}-\d{2}-\d{2}$/.test(day) ? Date.parse(day + 'T12:00:00Z') : t;
+    return lekAt(paidOf(lot), (lot && lot.currency) || BASE, fxByDay, override, at, t);
+  }
+
+  /* What the boxes typed come to: face (a ticket) and paid (the order's
+   * total), both in currency, for qty tickets. Paid left empty: no fees.
+   * Face left empty: the total shared over the tickets is the face value.
+   * -> { price, fees, paid, problem } (problem: a total under the face
+   *    values, which is refused: '' when fine) */
+  function lotMoney(face, paid, qty, currency) {
+    const n = Math.max(1, Math.round(Number(qty)) || 1);
+    const f = Number(face) > 0 ? cents(face) : null;
+    const t = Number(paid) > 0 ? cents(paid) : null;
+    if (t === null) return { price: f, fees: 0, paid: f === null ? null : cents(f * n), problem: '' };
+    if (f === null) {
+      const each = Math.floor((t / n) * 100 + 1e-9) / 100;
+      return { price: each, fees: cents(t - each * n), paid: t, problem: '' };
+    }
+    const fees = cents(t - f * n);
+    if (fees < 0) {
+      const c = currency || BASE;
+      return { price: f, fees: 0, paid: t, problem: `The total paid (${formatMoney(t, c)}) is less than the face value of ${n} ticket${n === 1 ? '' : 's'} (${formatMoney(cents(f * n), c)}): check both.` };
+    }
+    return { price: f, fees, paid: t, problem: '' };
+  }
+
   /* ---------------- buy price --------------------------------------- */
 
   /* Where a request's ticket price comes from, most specific first:
@@ -229,11 +302,15 @@
     });
   }
 
-  /* The share of the ask viagogo hands over, learned from the listings of
+  /* The share of the ask a market hands over, learned from the listings of
    * yours it has already paid out on (the middle one, so one odd listing
-   * cannot move it). -> 0..1, or null when there is nothing to learn from */
-  function keepRatio(listings) {
+   * cannot move it). market 'viagogo' | 'stubhub' counts only that market's
+   * listings (one with no market is viagogo's); left out, every listing.
+   * -> 0..1, or null when there is nothing to learn from */
+  const marketOfListing = l => (l && l.market === 'stubhub' ? 'stubhub' : 'viagogo');
+  function keepRatio(listings, market) {
     const rs = (listings || [])
+      .filter(l => !market || marketOfListing(l) === market)
       .map(l => l && l.money && l.money.ratio)
       .filter(r => Number.isFinite(r) && r > 0 && r <= 1)
       .sort((a, b) => a - b);
@@ -476,8 +553,8 @@
   }
 
   SK.profit = {
-    BASE, CURRENCIES, currencyOf, parseNumber, parseMoney, priceRange,
-    dayOf, pickRates, rateOf, lekAt, splitLek, rateText, buyPriceOf, profitOf, atPrice, keepRatio, quote, WIN_TARGETS, breakEvenAsk, askFor,
+    BASE, CURRENCIES, currencyOf, parseNumber, typedNumber, parseMoney, priceRange,
+    dayOf, pickRates, rateOf, lekAt, splitLek, rateText, paidOf, eachOf, autoSpent, lotMoney, buyPriceOf, profitOf, atPrice, keepRatio, quote, WIN_TARGETS, breakEvenAsk, askFor,
     DEFAULT_WIN, KEEP, keepOf, minProfit, minFloor, minimumOf, minCheck, pctText, minLocked, minLine, minState,
     winRateText, formatLek, formatMoney, fxSource, fxStamp, fxNote
   };

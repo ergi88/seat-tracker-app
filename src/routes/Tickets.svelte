@@ -44,7 +44,7 @@
 </script>
 
 <Page title="Tickets" subtitle={g0 ? g0.name || 'one event' : inv ? `${plural(all.reduce((n, r) => n + r.n, 0), 'ticket')} bought` : ''}
-  back={() => router.back(href.inventory())}>
+  back={() => router.back(href.inventory())} wide>
   {#if !v}
     <div class="skeleton"></div><div class="skeleton"></div>
   {:else if !all.length}
@@ -56,9 +56,12 @@
       {/each}
     </div>
 
+    <!-- one group per event; on a wide page the groups sit side by side -->
+    <div class="flow">
     {#each byEvent as x (x.g.key)}
+      <section>
       <h2 class="section-title">{x.g.num ? `[${x.g.num}] ` : ''}{x.g.name || 'event'}<span class="days">{x.g.time !== null ? ` · ${fromToday(x.g.time)}` : ''} · {x.n}</span></h2>
-      <div class="group">
+      <div class="group tk">
         {#each x.rows as r (r.key)}
           <button class="row" onclick={() => open(r)}>
             <span class="grow">
@@ -75,21 +78,34 @@
           </button>
         {/each}
       </div>
+      </section>
     {:else}
       <div class="empty"><p>No ticket like that{g0 ? ' for this event' : ''}.</p>
         <button class="btn small" onclick={() => (only = 'all')}>Show all</button></div>
     {/each}
+    </div>
   {/if}
 </Page>
 
 <style>
   .filters { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 14px 0 4px; padding-bottom: 2px; }
   .filters::-webkit-scrollbar { display: none; }
-  .filters button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--panel); box-shadow: 0 1px 0 var(--line); font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
+  .filters button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border: 0; border-radius: 99px; background: var(--panel); border: 1px solid var(--line); font: inherit; font-size: 14px; font-weight: 600; color: var(--ink); cursor: pointer; }
   .filters button .num { color: var(--muted); font-weight: 500; }
   .filters button.on { background: var(--ink); color: var(--bg); }
   .filters button.on .num { color: inherit; opacity: .7; }
   .days { text-transform: none; font-weight: 500; letter-spacing: 0; }
   .row .grow { display: grid; gap: 3px; }
   .row :global(svg) { flex: none; color: var(--muted); }
+  .flow .section-title { margin-top: 18px; }
+  @media (min-width: 768px) {
+    .filters { flex-wrap: wrap; overflow: visible; }
+  }
+  /* a wide group: the seat, its number and its status on one line */
+  .tk { container: tk / inline-size; }
+  @container tk (min-width: 520px) {
+    .row .grow { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto; align-items: center; column-gap: 14px; }
+    .row { min-height: 48px; }
+    .row .title { white-space: normal; overflow-wrap: anywhere; }
+  }
 </style>

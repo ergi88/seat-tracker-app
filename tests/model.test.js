@@ -96,15 +96,18 @@ test('sales: once in the bank, their share of the deposit, fee and all; the bank
   assert.ok(!usd.sales.some(s => s.status === 'Get Paid'), 'what viagogo has not paid out is not waiting for the bank yet');
 });
 
-test('auto Spent: the lot at the rate of the day it was bought; its tickets at their own prices', () => {
+test('auto Spent: face value × tickets + fees, at the rate of the day it was bought', () => {
   const m = { fx: { '2026-09-01': { EUR: 99 }, '2026-10-01': { EUR: 96 } }, team: { fxOverride: { EUR: 120 } } };
   assert.equal(lekOn(m, 70, 'EUR', '2026-10-05', NOW), 6720, 'the latest day on or before it, not today\'s manual rate');
   assert.equal(lekOn(m, 70, 'EUR', '', NOW), 8400, 'no day: today, where the manual rate counts');
   assert.equal(lekOn(m, 0, 'EUR', '', NOW), null);
   const p = { price: 70, currency: 'EUR', qty: 3, boughtOn: '2026-10-05' };
   assert.equal(autoSpentOf(m, p, [], NOW), 20160);
-  assert.equal(autoSpentOf(m, p, [{ price: 40, currency: 'EUR' }, { price: null }, { price: 2575, currency: 'ALL' }], NOW), 40 * 96 + 70 * 96 + 2575,
-    'each ticket at its own price, else the lot\'s');
+  assert.equal(autoSpentOf(m, Object.assign({}, p, { fees: 10 }), [], NOW), (210 + 10) * 96, 'the order\'s fees in');
+  assert.equal(autoSpentOf(m, p, [{ price: 40, currency: 'EUR' }, { price: null }], NOW), 140 * 96,
+    'a lot of tickets: as many as it has, at the lot\'s face value');
+  assert.equal(autoSpentOf(m, Object.assign({}, p, { price: null }), [{ price: 40 }, { price: null }, { price: 60 }], NOW), 150 * 96,
+    'no face value on the lot: its tickets\' average');
   assert.equal(autoSpentOf(m, Object.assign({}, p, { price: null }), [], NOW), null, 'no price: no Spent');
   assert.equal(autoSpentOf(m, Object.assign({}, p, { currency: 'GBP' }), [], NOW), null, 'no rate: no Spent');
 });

@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PDFDocument, StandardFonts } from 'pdf-lib';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import { pageTexts, splitPages, readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../src/lib/ticketpdf.js';
+import { pageTexts, splitPages, mergePdfs, readPdfs, parseTicketPage, orderRefFromName, matchEvent, matchSector } from '../src/lib/ticketpdf.js';
 
 const kit = async () => ({ pdfjs, PDFDocument });
 const HOLDER = 'Testa Personi';
@@ -20,16 +20,17 @@ test('a page reads as eBileta prints a ticket, and the holder\'s name is never k
   const p = parseTicketPage(page(7));
   assert.deepEqual(p, {
     title: 'Shqiperi - Andorra', competition: 'UEFA NATIONS LEAGUE', venue: 'Air Albania Stadium', eventAt: '2026-11-14T20:45',
-    sectorText: 'TRIBUNA W105', row: 'K', seat: '7', serial: 'ALB 100007', price: 3090, currency: 'ALL', boughtOn: '2026-11-01', ok: true
+    sectorText: 'TRIBUNA W105', row: 'K', seat: '7', serial: 'ALB 100007', price: 3000, fee: 90, currency: 'ALL', boughtOn: '2026-11-01', ok: true
   });
   assert.doesNotMatch(JSON.stringify(p), /Testa|Personi/);
 });
 
-test('prices: thousands with a dot or a space, no fee, euro', () => {
-  assert.equal(parseTicketPage('LEK 2 500,00 + bank fee LEK 75,00').price, 2575);
-  assert.equal(parseTicketPage('LEK 2.500,00').price, 2500);
+test('prices: the face value and the fee apart; thousands with a dot or a space, no fee, euro', () => {
+  const p = parseTicketPage('LEK 2 500,00 + bank fee LEK 75,00');
+  assert.deepEqual([p.price, p.fee], [2500, 75]);
+  assert.deepEqual([parseTicketPage('LEK 2.500,00').price, parseTicketPage('LEK 2.500,00').fee], [2500, 0]);
   const eur = parseTicketPage('EUR 25,00 + bank fee EUR 1,50');
-  assert.deepEqual([eur.price, eur.currency], [26.5, 'EUR']);
+  assert.deepEqual([eur.price, eur.fee, eur.currency], [25, 1.5, 'EUR']);
   assert.equal(parseTicketPage('no price here').price, null);
 });
 
@@ -121,4 +122,22 @@ test('one PDF per ticket: the files read as one list of pages, numbered on, in n
   const more = await readPdfs([{ name: 'ticket-11.pdf', data: await one(5) }], { from: 4 }, kit);
   assert.deepEqual(more.pages.map(x => x.page), [5], 'PDFs added later go on after the pages in');
   assert.deepEqual(await readPdfs([], {}, kit), { pages: [], read: [], failed: [] });
+});
+
+test('a lot saved as one PDF: every page of each file, in the order given', async () => {
+  const one = async (...ns) => {
+    const doc = await PDFDocument.create();
+    const font = await doc.embedFont(StandardFonts.Helvetica);
+    for (const n of ns) {
+      const pg = doc.addPage([300, 460]);
+      page(n).split('\n').forEach((line, i) => pg.drawText(line, { x: 16, y: 440 - i * 16, size: 8, font }));
+    }
+    return doc.save();
+  };
+  const files = [await one(3), await one(1, 2), await one(4)];
+  const bytes = await mergePdfs(files, kit);
+  const texts = await pageTexts(bytes, kit);
+  assert.deepEqual(texts.map(t => parseTicketPage(t).serial), ['ALB 100003', 'ALB 100001', 'ALB 100002', 'ALB 100004'], 'the order given, not sorted');
+  assert.equal((await pageTexts(await mergePdfs([files[0]], kit), kit)).length, 1, 'one ticket is one page');
+  await assert.rejects(mergePdfs([files[0], new Uint8Array([1, 2, 3]), files[2]], kit), e => e.index === 1, 'an unreadable file stops it, by its place');
 });

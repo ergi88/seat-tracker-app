@@ -51,6 +51,10 @@
 
   <p class="count muted">{plural(book.done.length, 'lot')} finished{book.progress.length ? ` · ${book.progress.length} selling` : ''}{book.open.length ? ` · ${book.open.length} not sold yet` : ''}</p>
 
+  <!-- a wide page: the advice and the totals on the left (they stay in view),
+       the analyses on the right -->
+  <div class="rv">
+  <div class="rv-sum">
   <!-- the advice (LR16) -->
   <div class="box advice">
     {#if !book.enough}
@@ -78,7 +82,11 @@
       <div><span>At or above expected</span><b class="num">{t.withExpect ? `${t.hit} of ${t.withExpect}` : '—'}</b><small class="muted">{t.withExpect ? `middle ${pctOr(t.vsExpect, true)}` : 'no expected payouts typed'}</small></div>
       <div><span>Sold</span><b class="num">{pctOr(t.soldPct)}</b><small class="muted">{sizes(t)}</small></div>
     </div>
+  {/if}
+  </div>
 
+  {#if book.done.length}
+  <div class="rv-an">
     <!-- analysis 2: sell at once? -->
     <button class="sec" onclick={() => toggle('timing')} aria-expanded={open.timing}><b>Sell at once, or hold?</b><span class="muted">{book.held.length} groups</span></button>
     {#if open.timing}
@@ -183,13 +191,15 @@
         {/each}
       </div>
     {/if}
+  </div>
   {/if}
+  </div>
 {/if}
 
 <style>
   .seg { display: grid; padding: 3px; border-radius: 11px; background: var(--softer); margin-bottom: 6px; }
   .seg button { min-height: 34px; border: 0; border-radius: 9px; background: none; font: inherit; font-weight: 600; font-size: 14px; color: var(--muted); cursor: pointer; }
-  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: 0 1px 3px var(--shadow); }
+  .seg button.on { background: var(--panel); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
   .seg.periods { grid-template-columns: repeat(3, 1fr); }
   .count { margin: 0 4px 8px; font-size: 13px; }
   .advice { display: grid; gap: 8px; padding: 12px 14px; margin-bottom: 10px; }
@@ -202,8 +212,16 @@
   .mark { width: 26px; height: 26px; border-radius: 6px; border: 0; font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; background: var(--lowbg); color: var(--low); }
   .mark.loss { background: var(--badbg); color: var(--bad); }
   .mark.big { background: var(--okbg); color: var(--ok); }
-  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
-  .tiles > div { background: var(--panel); border-radius: var(--r-card); padding: 10px; display: grid; gap: 2px; min-width: 0; }
+  /* the totals: one strip, its cells split by lines */
+  .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); overflow: hidden; }
+  .tiles > div { padding: 10px; display: grid; gap: 2px; min-width: 0; align-content: start; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); }
+  .rv { display: grid; gap: 0 var(--sp-5); align-items: start; }
+  .rv-sum, .rv-an { min-width: 0; }
+  @container page (min-width: 1000px) {
+    .rv { grid-template-columns: minmax(320px, 1fr) minmax(0, 1.6fr); }
+    .rv-sum { position: sticky; top: 12px; }
+    .rv-an > .sec:first-child { border-top: 0; padding-top: 0; }
+  }
   .tiles span { font-size: 11.5px; font-weight: 650; color: var(--muted); }
   .tiles b { font-size: 16px; }
   .tiles small { font-size: 11.5px; }
@@ -218,7 +236,7 @@
   .bad { color: var(--bad); }
   .ev { display: grid; gap: 4px; }
   .bars { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
-  .cell { display: grid; gap: 1px; background: var(--soft); border-radius: 8px; padding: 4px; min-width: 0; }
+  .cell { display: grid; gap: 1px; padding: 2px 4px; min-width: 0; border-left: 1px solid var(--line); }
   .cell small { font-size: 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cell b { font-size: 12.5px; }
   .rows { padding: 0; gap: 0; }

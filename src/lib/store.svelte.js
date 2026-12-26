@@ -12,6 +12,7 @@ import { supa, must } from './supa.js';
 import { pull, supaDb } from './sync.js';
 import { buildView, scanKey } from './model.js';
 import { placeVenues } from './shapes.js';
+import { mapsOf } from './venues.js';
 import { SK } from './sk.js';
 import { publishOnce } from './notes.js';
 import { updatedNow } from './whatsnew.js';
@@ -51,6 +52,9 @@ class Store {
   view = $derived(this.user && this.mirror
     ? buildView(this.mirror, this.user.id, { scans: this.scans, hidden: this.hidden, hiddenListings: this.hiddenListings, hiddenDeposits: this.hiddenDeposits, deviceSettings: this.deviceSettings, now: this.sync.at || Date.now() })
     : null);
+
+  /* the venues' drawings as the map draws them (lib/venues.js), once per mirror */
+  maps = $derived(mapsOf(this.mirror));
 
   /* ---------------- toasts ---------------------------------------- */
 
