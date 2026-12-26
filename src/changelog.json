@@ -2,6 +2,174 @@
   "product": "app",
   "entries": [
     {
+      "version": "1.1.0",
+      "date": "2026-12-26",
+      "items": [
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "The event page's Sold tab has Get last sale now, like the extension drawer's button: a PC asks viagogo for that event's latest sale and the tab shows the answer, usually within a minute. A new sale joins the list, and if no PC is on to ask, it says \"No PC answered\"."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "The Inventory tab has Sync listings: your Listings sync PC (Settings → Sync listings, else your Price watch PC) reads all your viagogo listings right away, so a listing added or changed on the phone shows without going to a PC. You get a push when it starts and when it ends, through mute and quiet hours, and the result in Inbox. A press fails at once when that PC is offline, and the push says so when it isn't signed in to viagogo."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "On a computer the Calculator tab has a keypad beside it: click its keys or type on your keyboard, and the digits fill They cost and You ask, rising into the keypad's display as you type. Enter moves to the other box and Esc empties it."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "The price calculator shows what StubHub pays you beside what viagogo pays you: the payout, the lek, the profit, the win rate and the break-even for each, and its asks for x1.5 to x3 on each market. Each market's share is learned from your own listings on it, and StubHub's is 88 % until one is read. In the app the Calculator tab is laid out again: the two prices side by side, the asks as one row per market, the two results side by side marked with the one that pays more, and a bigger keypad on a computer."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "Events is now a grid of picture cards (2 across on a phone, 4 on a computer), each with its day, name, time, venue and open requests over the picture, a ribbon when postponed or cancelled, and past and archived events greyed at the end. Anyone can give an event a picture by pasting its web address (on the card, on the event's page or in Edit event); without one, each type shows its own art. The event's page shows the same picture at the top."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "The team's viagogo last-sales scan can now ask about an event as often as every 5 minutes, down from 15, so an event's Sold tab and Just sold on viagogo can show new sales sooner. The interval is set in the extension, per event or for the team."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "New lots fill in their own boxes: a ticket box you leave empty takes the next seat and the same row, sector and price as the ticket before it (shown in grey, yours to type over), and ticket 1's sector picks the lot's Sector and its one open request. In a lot with no PDF, one seat in Seats becomes the run of its tickets (\"20\" for 5 tickets: \"20-24\"), a line under it says what each ticket gets, and saving a seat on a ticket offers to fill the blank seats after it. One order number covers the whole lot: tickets from two orders go in two lots."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "A lot now keeps its face value, its fees and what you paid apart: type the face value a ticket, Paid (what the order came to, fees in) and Spent (L) (what the bank took), and the lot works out the fees and what a ticket cost, which every profit then uses. Lots from before keep their price as the face value with no fees, and you can add them with Edit. The New Lot sheet reads the face value (and any fee) off the PDF, and a Paid under the face values is refused."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "A lot of tickets now has a Save all PDFs button beside its Tickets heading. It saves every ticket of the lot as one PDF file, a page per ticket, on a computer or a phone; tickets with no PDF yet are left out and the message says how many."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "A new lot takes the payout you expect from it, and once it is sold or its event is over its sheet says how it went: against your target, whether it was listed dearer than its section, and whether selling at once would have paid more. Money → Review shows what pays across your finished lots (selling early or holding, venues, cheap or dear tickets, holding the price high) with plain advice once 5 lots have finished."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Every request and listing has a minimum profit per ticket, in lek, set in the app or the extension and seen by you alone; left empty it is x1.3 of what a ticket cost. On viagogo's sell-flow price step and in the Adjust price dialog, a line under the price box warns when your price is under the lowest that keeps it (\"3% under $92.80\"), and a listing priced under it shows Below minimum on its card. It is counted over the whole listing and locks once all of it is sold or the event is over."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "New PDF tools page (Inventory, or Settings > Buying) merges and splits any PDFs, on a computer or a phone. Add several PDFs, tick the pages you want (or \"Page 1 of each file\", for sellers who send every ticket as a two-page PDF) and merge them into one; or split a PDF into one file per page, every N pages, or pages you type such as 1-2, 3, 4-10. The files stay on the device: nothing is uploaded."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Price watch, switched on per viagogo event in the popup's ⋯ menu, the drawer's Auto scans or the event's page in the app: your price watch PC (Settings → Price watch) checks your listings there every 15 minutes and sends \"Competitor ahead\" when a cheaper listing moves ahead of one of yours, with the price that wins your place back and its profit. Its Update price button, on the desktop, the phone or the app's Inbox, has that PC set the new price on viagogo and confirm it with \"Price updated\", or say why with \"Price update failed\"."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "New Lot has a Quick lot: just how many tickets, the event, the sector, what you paid a ticket and what viagogo paid out a ticket (in its own currency, such as USD or EUR), with the paid, payout and profit worked out under them like a calculator. With a payout, the lot is saved as sold today and its money counts in your profit, with no listings or sales to add; left empty, the lot waits for its sale. The account is picked for you (the next with room) and the day is today; no PDFs, listings, sales or order number are asked, and the lot can still get them later."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Return on capital, a new Return tab under Money in the app: each sale shows how hard its money worked, its profit for the lek put in per day the money was locked, counting from the day the tickets were bought to the day they sold and the day the payout reached the bank, weighed with a slider. Rank your sales or group them by lot, event, section, venue, buying site, buying account or month, see which made the smartest use of money (Most efficient) and which made the most (Most profit), and tick two or more to compare them side by side."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Each event can have a picked scan PC, chosen in the popup's ⋯ menu, the drawer's Auto scans or the event's page in the app: that PC runs the event's scheduled listing scans in a minimized window and closes it after, and the team's PCs take over when it has been offline for 15 minutes or can't scan. The PC's owner gets \"Scan PC offline\" and \"Scheduled scan failed\" alerts, and the popup, the event page and the app's PC list show which PC scans each event."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "An event's Sold tab has a List / Charts switch. Charts shows three charts of the same sales as the list: the price per ticket over time (a dot per sale, a line through each day's median), the tickets sold per day split by the top sectors, and the sectors ranked by price per ticket. Tap a dot, a bar or a sector for its figures; the period and sector chips work on the charts too."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "An event's Sold tab has a row of sector chips under All / Today / 7 days: tap one or more sectors to see only their sales, on the map, in the total and in the list. Each chip shows the tickets sold there in the period."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "The O2 in London has a drawn map, traced from StubHub's: the standing floor, the lower tier 101–118, the upper tier 401–422 and the hospitality boxes (decks, lounges, suites, terraces), each in its stand. The team's O2 venue picks it once schema.sql has run, or pick it yourself under Settings → Venues → Drawn map."
+        },
+        {
+          "type": "feature",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Max Amini at Tonhalle Düsseldorf (posttick, 5 January 2027) is tracked and scanned like the other posttick shows, all 36 sections. A posttick event now takes its venue from the hall its page names, so the two Düsseldorf shows (Mitsubishi Electric Halle on 4 January, Tonhalle on 5 January) no longer land on one \"Düsseldorf, Germany\". The app draws the round hall, every block with its short name (\"2F rechts\", \"Rang D\"); the team's Tonhalle venue picks it once schema.sql has run, or pick it yourself under Settings → Venues → Drawn map."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "The app now takes its venue maps from the database, and keeps them for offline use, so a newly added venue shows its map without an app update. If a map can't be drawn, the event page says so and everything else on it still works."
+        },
+        {
+          "type": "feature",
+          "where": "app",
+          "by": "Aldo",
+          "text": "The app uses the whole window on a computer: a sidebar replaces the bottom tabs, lists become tables, and a request, lot or sector opens in a panel beside the list instead of a sheet from the bottom. On the phone each screen shows what needs you first in one tidy list, with the rest folded away. In the light theme some grey, green, amber and blue text is a touch darker, so it reads clearly."
+        },
+        {
+          "type": "fix",
+          "where": "app",
+          "by": "Aldo",
+          "text": "The Air Albania Stadium map is redrawn from eBileta's own stadium map, so every block now has its real size, shape and place: the stair cut-outs in the upper east stand, the notched outer blocks at both ends, the south end's V blocks and the corner wedges. Section codes are unchanged, so requests, scans and sales sit on the same blocks as before."
+        },
+        {
+          "type": "fix",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Every box for a price, a rate or a percentage now takes a comma as well as a dot, so 12,5 is 12.5. Before, a comma (the iPhone's number pad shows one in many countries) left the box empty and the price was lost."
+        },
+        {
+          "type": "fix",
+          "where": "app",
+          "by": "Aldo",
+          "text": "The Now page no longer says every open request can be filled when some of them were never scanned: the Need attention number now says how many are not scanned yet, and \"all can be filled\" only when a scan says OK for every one. The empty \"Needs attention\" box is gone, since that number already says it."
+        },
+        {
+          "type": "fix",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Posttick seats in a category the show sells no ticket for, such as \"NO FOR SALE\", are no longer counted as free, even when posttick's map leaves them open. At Tonhalle Düsseldorf that was 15 seats in 2. Parkett B links, which posttick's cart turns away."
+        },
+        {
+          "type": "fix",
+          "where": "both",
+          "by": "Aldo",
+          "text": "Mapping a section name, in the drawer or in the app, no longer sends the marketplace's section id with it, and stored scans no longer pass it along either. Nothing changes on screen."
+        }
+      ]
+    },
+    {
       "version": "1.0.0",
       "date": "2026-12-14",
       "items": [
