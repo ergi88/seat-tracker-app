@@ -72,8 +72,11 @@ test('the view: notes with names, the count, What\'s new with the app\'s and the
   assert.equal(bug.by, 'Alex');
   assert.equal(bug.assigneeName, 'Sam');
   assert.ok(v.whatsNew.length >= 1);
-  assert.deepEqual([v.whatsNew[0].product, v.whatsNew[0].version], ['extension', '7.18.0'], 'the demo\'s row from the team');
-  assert.deepEqual(v.whatsNew[0].fixed, [{ kind: 'bug', text: 'Price labels overlap on small phones', by: 'Alex' }]);
+  /* found by name: the app's own newest release may be dated after the demo's */
+  const row = v.whatsNew.find(x => x.product === 'extension' && x.version === '7.18.0');
+  assert.ok(row, 'the demo\'s row from the team');
+  assert.ok(v.whatsNew.some(x => x.product === 'app'), 'the app\'s own versions');
+  assert.deepEqual(row.fixed, [{ kind: 'bug', text: 'Price labels overlap on small phones', by: 'Alex' }]);
   assert.ok(v.team.some(t => t.userId === MATE), 'assignable: the team');
 });
 
